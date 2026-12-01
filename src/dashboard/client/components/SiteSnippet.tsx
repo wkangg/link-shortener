@@ -4,14 +4,13 @@ import type { Link } from '../../../shared/types.ts';
 import { api } from '../api.ts';
 import { emailPixelSnippet, noscriptSnippet, scriptSnippet } from '../siteSnippet.ts';
 import { Dialog } from './Dialog.tsx';
-import { useCopy } from './LinkActions.tsx';
-import { useToast } from './Toast.tsx';
+import { useCopy, useToast } from './Toast.tsx';
 
 interface SiteSnippetProps {
     site: Link;
     shortOrigin: string;
     /** After the email pixel is turned on or off. */
-    onChanged: () => void;
+    onChanged: (site: Link) => void;
     onClose: () => void;
 }
 
@@ -37,7 +36,7 @@ export function SiteSnippet({ site, shortOrigin, onChanged, onClose }: SiteSnipp
             const updated = await api.updateLink(site.id, { emailImage: on });
             setSaved(updated.emailImage);
             toast.show(on ? 'Image on' : 'Image off: it no longer records views');
-            onChanged();
+            onChanged(updated);
         } catch (error) {
             toast.show(`Couldn’t save: ${error instanceof Error ? error.message : String(error)}`);
         } finally {

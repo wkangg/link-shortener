@@ -10,9 +10,10 @@ import {
 import type { LinkKind, LinkWithStats } from '../../../shared/types.ts';
 import { api, localTime } from '../api.ts';
 import { CreateBar } from '../components/CreateBar.tsx';
-import { LinkActions, useCopy } from '../components/LinkActions.tsx';
+import { LinkActions } from '../components/LinkActions.tsx';
 import { SearchBox, type SearchSyntax } from '../components/SearchBox.tsx';
 import { Sparkline } from '../components/Sparkline.tsx';
+import { useCopy } from '../components/Toast.tsx';
 import { KIND_LABELS } from '../components/WebhookEditor.tsx';
 import { useConfig } from '../config.tsx';
 import { formatCount, formatDate, hostOf, isExpired } from '../format.ts';

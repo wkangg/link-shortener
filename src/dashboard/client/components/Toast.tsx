@@ -69,3 +69,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 }
 
 export const useToast = () => useContext(ToastContext);
+
+/** Copies text to the clipboard and confirms with a toast. */
+export function useCopy() {
+    const toast = useToast();
+    return async (text: string, message: string) => {
+        try {
+            await navigator.clipboard.writeText(text);
+            toast.show(message);
+        } catch {
+            toast.show('Clipboard is not available here');
+        }
+    };
+}

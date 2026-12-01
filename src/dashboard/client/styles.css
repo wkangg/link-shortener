@@ -1869,6 +1869,12 @@ button.badge {
     width: min(48rem, calc(100vw - 2rem));
 }
 
+/* The install dialog's checkboxes reveal more code, which can make it scroll; keep the
+   scrollbar's room so the content doesn't jump sideways when it appears. */
+.dialog:has(.site-snippet) {
+    scrollbar-gutter: stable;
+}
+
 .dialog::backdrop {
     background: rgb(13 13 15 / 45%);
     backdrop-filter: blur(3px);
