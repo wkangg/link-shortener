@@ -3,6 +3,7 @@ import {
     type ReactNode,
     useCallback,
     useContext,
+    useEffect,
     useMemo,
     useRef,
     useState
@@ -17,9 +18,14 @@ interface ToastContextValue {
 
 const ToastContext = createContext<ToastContextValue>({ show: () => {} });
 
-/** Registers an open modal dialog to show toasts in; returns the cleanup that removes it. */
-type HostToasts = (dialog: HTMLElement, closing: boolean) => () => void;
-const ToastHostContext = createContext<HostToasts>(() => () => {});
+/** Lets an open modal dialog show toasts inside it (see ToastProvider). */
+interface ToastHost {
+    /** Adds the dialog on top; returns the cleanup that removes it. */
+    open: (dialog: HTMLElement) => () => void;
+    /** Marks the dialog as animating out, which holds toasts back until it's gone. */
+    closing: (dialog: HTMLElement) => void;
+}
+const ToastHostContext = createContext<ToastHost>({ open: () => () => {}, closing: () => {} });
 
 interface Host {
     dialog: HTMLElement;
@@ -29,6 +35,10 @@ interface Host {
 const VISIBLE_MS = 2500;
 /** How long the toast takes to leave; matches `.toast-leaving` in styles.css. */
 const LEAVE_MS = 200;
+/** How long a dialog takes to rise in; matches `.dialog[open]` in styles.css. */
+const DIALOG_OPEN_MS = 240;
+/** Long enough for the browser to expose the page again after a dialog closes. */
+const PAGE_SETTLE_MS = 100;
 
 export function ToastProvider({ children }: { children: ReactNode }) {
     const [message, setMessage] = useState<{ text: string; id: number; leaving: boolean } | null>(
@@ -67,15 +77,41 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     // toast back until it's gone, rather than fading it out with the dialog, and the page's
     // region stays mounted so a toast moving into it is still a change that gets announced.
     const [hosts, setHosts] = useState<Host[]>([]);
-    const hostToasts = useCallback<HostToasts>((dialog, closing) => {
-        const host = { dialog, closing };
-        setHosts(current => [...current, host]);
-        return () => setHosts(current => current.filter(other => other !== host));
-    }, []);
+    const toastHost = useMemo<ToastHost>(
+        () => ({
+            open: dialog => {
+                setHosts(current => [...current, { dialog, closing: false }]);
+                return () => setHosts(current => current.filter(host => host.dialog !== dialog));
+            },
+            closing: dialog =>
+                setHosts(current =>
+                    current.map(host =>
+                        host.dialog === dialog ? { ...host, closing: true } : host
+                    )
+                )
+        }),
+        []
+    );
     const top = hosts.at(-1);
 
+    // When the toast changes region, its new region starts out empty for a moment. A
+    // region that turns up (a dialog's) or comes back from inert (the page's, once a
+    // dialog closes) with text already in it may not be announced. Into a dialog it
+    // also waits for the dialog to finish rising in: until then the dialog's transform
+    // would carry the fixed toast with it.
+    const destination = top?.dialog ?? null;
+    const [settled, setSettled] = useState(destination);
+    useEffect(() => {
+        const timer = setTimeout(
+            () => setSettled(destination),
+            destination ? DIALOG_OPEN_MS : PAGE_SETTLE_MS
+        );
+        return () => clearTimeout(timer);
+    }, [destination]);
+    const ready = settled === destination && !top?.closing;
+
     // Keyed so a new message animates in rather than swapping text in place.
-    const toast = message && (
+    const toast = ready && message && (
         <div key={message.id} className={message.leaving ? 'toast toast-leaving' : 'toast'}>
             {message.text}
         </div>
@@ -83,10 +119,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
     return (
         <ToastContext value={value}>
-            <ToastHostContext value={hostToasts}>{children}</ToastHostContext>
+            <ToastHostContext value={toastHost}>{children}</ToastHostContext>
             <ToastRegion>{top ? null : toast}</ToastRegion>
-            {top &&
-                createPortal(<ToastRegion>{top.closing ? null : toast}</ToastRegion>, top.dialog)}
+            {top && createPortal(<ToastRegion>{toast}</ToastRegion>, top.dialog)}
         </ToastContext>
     );
 }
