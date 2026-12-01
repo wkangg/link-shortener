@@ -75,7 +75,8 @@ function getStats<T>(path: string, signal?: AbortSignal): Promise<T> {
 
 interface LinkInput {
     kind?: LinkKind;
-    url: string;
+    /** Required for a short link; a pixel has none. */
+    url?: string;
     slug?: string;
     title?: string | null;
     redirectType?: RedirectType;

@@ -60,6 +60,7 @@ export type TrackMode = 'speed' | 'complete';
  * are views.
  */
 export type LinkKind = 'link' | 'pixel';
+// A pixel's `url` is empty and its `title` is its (required) label.
 
 export interface Link {
     id: number;

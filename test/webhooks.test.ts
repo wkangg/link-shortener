@@ -1049,32 +1049,34 @@ describe('discord formatting', () => {
         expect(embed).not.toHaveProperty('description');
     });
 
-    test("a pixel's page view names the site and the page", () => {
+    test("a pixel's view names its label and the page, without a description or footer", () => {
         const event = sampleEvent({ page: '/pricing' });
         event.data.link = {
             ...event.data.link,
             kind: 'pixel',
             shortUrl: null,
-            url: 'https://blog.example'
+            url: '',
+            title: 'Blog'
         };
-        expect(clickEmbed(event, DASH)).toMatchObject({
-            title: 'View of blog.example/pricing',
+        const embed = clickEmbed(event, DASH);
+        expect(embed).toMatchObject({
+            title: 'View of Blog · /pricing',
             url: 'https://dash.example/pixels/12'
         });
+        expect(embed).not.toHaveProperty('description');
+        expect(embed).not.toHaveProperty('footer');
     });
 
-    test('a pixel without a site address is named by its id, with no footer', () => {
+    test('an email open has no page', () => {
         const event = sampleEvent();
         event.data.link = {
             ...event.data.link,
             kind: 'pixel',
             shortUrl: null,
             url: '',
-            title: null
+            title: 'Newsletter'
         };
-        const embed = clickEmbed(event, DASH);
-        expect(embed.title).toBe(`View of pixel ${event.data.link.slug}`);
-        expect(embed).not.toHaveProperty('footer');
+        expect(clickEmbed(event, DASH).title).toBe('View of Newsletter');
     });
 
     test('flags, UTM, QR and opted-in IP fields show up; visitor text is escaped', () => {

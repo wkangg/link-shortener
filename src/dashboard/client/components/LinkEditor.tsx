@@ -63,7 +63,8 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
     // can land while the editor is still fading out, and the heading shouldn't change then.
     // eslint-disable-next-line react/hook-use-state -- a snapshot; it never changes
     const [openedSlug] = useState(link.slug);
-    // A site has no redirect: no destination UTM tags, redirect type or tracking page.
+    // A pixel has no redirect: a label instead of a destination, and no UTM tags,
+    // redirect type or tracking page.
     const site = link.kind === 'pixel';
 
     const save = async (event: FormEvent) => {
@@ -83,7 +84,7 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
             const saved = await api.updateLink(
                 link.id,
                 site
-                    ? { ...common, url: url.trim() }
+                    ? common
                     : {
                           ...common,
                           url: withUtm(url.trim(), utm),
@@ -122,16 +123,29 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
             wide
         >
             <form className="editor" onSubmit={e => void save(e)}>
-                <label className="field">
-                    <span>{site ? 'Site address (optional)' : 'Destination'}</span>
-                    <input
-                        type="url"
-                        required={!site}
-                        value={url}
-                        onChange={e => setUrl(e.target.value)}
-                    />
-                    {errors.url && <small className="field-error">{errors.url}</small>}
-                </label>
+                {site ? (
+                    <label className="field">
+                        <span>Label</span>
+                        <input
+                            required
+                            maxLength={200}
+                            value={title}
+                            onChange={e => setTitle(e.target.value)}
+                        />
+                        {errors.title && <small className="field-error">{errors.title}</small>}
+                    </label>
+                ) : (
+                    <label className="field">
+                        <span>Destination</span>
+                        <input
+                            type="url"
+                            required
+                            value={url}
+                            onChange={e => setUrl(e.target.value)}
+                        />
+                        {errors.url && <small className="field-error">{errors.url}</small>}
+                    </label>
+                )}
                 <div className="field-row">
                     <label className="field">
                         <span>{site ? 'Pixel id' : 'Short link'}</span>
@@ -147,14 +161,16 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
                         )}
                         {errors.slug && <small className="field-error">{errors.slug}</small>}
                     </label>
-                    <label className="field">
-                        <span>Title</span>
-                        <input
-                            value={title}
-                            placeholder="Optional"
-                            onChange={e => setTitle(e.target.value)}
-                        />
-                    </label>
+                    {!site && (
+                        <label className="field">
+                            <span>Title</span>
+                            <input
+                                value={title}
+                                placeholder="Optional"
+                                onChange={e => setTitle(e.target.value)}
+                            />
+                        </label>
+                    )}
                 </div>
                 <label className="field">
                     <span>Tags</span>

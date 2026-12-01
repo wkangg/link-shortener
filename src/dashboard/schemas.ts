@@ -44,7 +44,7 @@ export function linkSchemas(shortHost: string) {
             .strictObject({
                 // A pixel is a script tag (and email image) instead of a redirect.
                 kind: z.enum(['link', 'pixel']).optional(),
-                // A pixel's site address is optional (one used only in emails has none).
+                // A short link's destination. A pixel has none; its title is its label.
                 url: fields.url.or(z.literal('')).optional(),
                 // Empty or missing: a random slug.
                 slug: root
@@ -59,9 +59,31 @@ export function linkSchemas(shortHost: string) {
                 emailImage: fields.emailImage.optional(),
                 tags: fields.tags.optional()
             })
-            .refine(input => input.kind === 'pixel' || Boolean(input.url), {
-                path: ['url'],
-                error: 'Enter a full http(s) URL'
+            .superRefine((input, ctx) => {
+                if (input.kind !== 'pixel') {
+                    if (!input.url) {
+                        ctx.addIssue({
+                            code: 'custom',
+                            path: ['url'],
+                            message: 'Enter a full http(s) URL'
+                        });
+                    }
+                    return;
+                }
+                if (!input.title) {
+                    ctx.addIssue({
+                        code: 'custom',
+                        path: ['title'],
+                        message: 'Give the pixel a label'
+                    });
+                }
+                if (input.url) {
+                    ctx.addIssue({
+                        code: 'custom',
+                        path: ['url'],
+                        message: 'A pixel has a label, not an address'
+                    });
+                }
             }),
         update: z.strictObject({
             url: fields.url.or(z.literal('')).optional(),

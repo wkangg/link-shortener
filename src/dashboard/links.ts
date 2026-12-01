@@ -70,6 +70,7 @@ const DAY = 86_400_000;
 const SPARK_DAYS = 7;
 /** A site's slug is in its script's path, which has no room for the root link's empty one. */
 const SITE_ROOT = 'A pixel needs an id; it can’t be the root link';
+const PIXEL_LABEL = 'Give the pixel a label';
 
 /** Anything holding cached slugs (the redirect cache). */
 interface SlugInvalidator {
@@ -179,7 +180,9 @@ export class LinkRepo {
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`
         );
         const custom = input.slug ?? null;
-        if (input.kind === 'pixel' && custom === ROOT_SLUG) throw new BadQueryError(SITE_ROOT);
+        const pixel = input.kind === 'pixel';
+        if (pixel && custom === ROOT_SLUG) throw new BadQueryError(SITE_ROOT);
+        if (pixel && !input.title) throw new BadQueryError(PIXEL_LABEL);
 
         for (let attempt = 0; attempt < 8; attempt++) {
             const slug = custom ?? randomSlug();
@@ -188,7 +191,7 @@ export class LinkRepo {
                     const row = insert.get(
                         input.kind ?? 'link',
                         slug,
-                        input.url ?? '',
+                        pixel ? '' : (input.url ?? ''),
                         input.title ?? null,
                         input.redirectType ?? 302,
                         input.expiresAt ?? null,
@@ -220,8 +223,11 @@ export class LinkRepo {
         if (existing.kind === 'pixel' && patch.slug === ROOT_SLUG) {
             throw new BadQueryError(SITE_ROOT);
         }
-        // Only a pixel can go without an address; a short link needs somewhere to go.
-        if (existing.kind !== 'pixel' && patch.url === '') {
+        if (existing.kind === 'pixel') {
+            // A pixel is named by its label and has no address.
+            if (patch.title === null || patch.title === '') throw new BadQueryError(PIXEL_LABEL);
+            if (patch.url) throw new BadQueryError('A pixel has a label, not an address');
+        } else if (patch.url === '') {
             throw new BadQueryError('A short link needs a destination');
         }
 

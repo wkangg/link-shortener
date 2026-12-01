@@ -100,12 +100,13 @@ export function clickEmbed(event: LinkClickedEvent, dashOrigin: string): Discord
     return {
         title: clip(
             site
-                ? `View of ${labelOf(link)}${plain(click.page ?? '')}`
+                ? `View of ${labelOf(link)}${click.page ? ` · ${plain(click.page)}` : ''}`
                 : `Click on ${labelOf(link)}`,
             TITLE_MAX
         ),
         url: `${dashOrigin}/${site ? 'pixels' : 'links'}/${link.id}`,
-        ...(link.title && { description: clip(plain(link.title), FIELD_MAX) }),
+        // A pixel's title is its label, already in the embed's title.
+        ...(!site && link.title && { description: clip(plain(link.title), FIELD_MAX) }),
         color: flags ? COLOR_FLAGGED : COLOR,
         timestamp: click.ts,
         fields,
@@ -113,10 +114,9 @@ export function clickEmbed(event: LinkClickedEvent, dashOrigin: string): Discord
     };
 }
 
-/** The short URL without its scheme, or a pixel's site host (or its title or id, without one). */
+/** The short URL without its scheme, or a pixel's label. */
 function labelOf(link: LinkClickedEvent['data']['link']): string {
     if (link.shortUrl !== null) return link.shortUrl.replace(/^https?:\/\//, '');
-    if (URL.canParse(link.url)) return new URL(link.url).host;
     return link.title ? plain(link.title) : `pixel ${link.slug}`;
 }
 

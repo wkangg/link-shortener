@@ -54,24 +54,31 @@ describe('LinkRepo', () => {
     test('pixels are links of their own kind, listed apart from short links', () => {
         const { repo } = setup();
         const link = repo.create({ url: 'https://a.com' });
-        const site = repo.create({ kind: 'pixel', url: 'https://blog.example', slug: 'blog' });
+        const site = repo.create({ kind: 'pixel', title: 'Blog', slug: 'blog' });
         expect(link.kind).toBe('link');
-        expect(site).toMatchObject({ kind: 'pixel', slug: 'blog', emailImage: false });
+        expect(site).toMatchObject({
+            kind: 'pixel',
+            slug: 'blog',
+            title: 'Blog',
+            url: '',
+            emailImage: false
+        });
         expect(repo.update(site.id, { emailImage: true })?.emailImage).toBe(true);
         expect(repo.list({ kind: 'pixel' }).links.map(l => l.id)).toEqual([site.id]);
         expect(repo.list({ kind: 'link' }).links.map(l => l.id)).toEqual([link.id]);
         expect(repo.list().total).toBe(2);
         // The script's path has no room for the root link's empty slug.
-        expect(() => repo.create({ kind: 'pixel', url: 'https://x.com', slug: '' })).toThrow();
+        expect(() => repo.create({ kind: 'pixel', title: 'X', slug: '' })).toThrow();
         expect(() => repo.update(site.id, { slug: '' })).toThrow();
     });
 
-    test('a pixel can go without a site address; a short link can’t', () => {
+    test('a pixel needs a label and has no address; a short link needs a destination', () => {
         const { repo } = setup();
-        const pixel = repo.create({ kind: 'pixel', slug: 'news' });
-        expect(pixel.url).toBe('');
-        expect(repo.update(pixel.id, { url: 'https://a.com' })?.url).toBe('https://a.com');
-        expect(repo.update(pixel.id, { url: '' })?.url).toBe('');
+        expect(() => repo.create({ kind: 'pixel', slug: 'news' })).toThrow();
+        const pixel = repo.create({ kind: 'pixel', title: 'Newsletter', slug: 'news' });
+        expect(repo.update(pixel.id, { title: 'News' })?.title).toBe('News');
+        expect(() => repo.update(pixel.id, { title: null })).toThrow();
+        expect(() => repo.update(pixel.id, { url: 'https://a.com' })).toThrow();
         const link = repo.create({ url: 'https://a.com' });
         expect(() => repo.update(link.id, { url: '' })).toThrow();
     });
@@ -159,11 +166,15 @@ describe('link validation', () => {
         expect(update.safeParse({ tags: ['bad tag'] }).success).toBe(false);
     });
 
-    test('only a pixel may leave its address out', () => {
-        expect(create.safeParse({ kind: 'pixel' }).success).toBe(true);
-        expect(create.safeParse({ kind: 'pixel', url: '' }).success).toBe(true);
+    test('a pixel takes a label instead of an address', () => {
+        expect(create.safeParse({ kind: 'pixel', title: 'Blog' }).success).toBe(true);
+        expect(create.safeParse({ kind: 'pixel', title: 'Blog', url: '' }).success).toBe(true);
+        expect(create.safeParse({ kind: 'pixel' }).success).toBe(false);
+        expect(create.safeParse({ kind: 'pixel', title: '  ' }).success).toBe(false);
+        expect(
+            create.safeParse({ kind: 'pixel', title: 'Blog', url: 'https://a.com' }).success
+        ).toBe(false);
         expect(create.safeParse({}).success).toBe(false);
         expect(create.safeParse({ url: '' }).success).toBe(false);
-        expect(create.safeParse({ kind: 'pixel', url: 'nope' }).success).toBe(false);
     });
 });
