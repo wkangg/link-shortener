@@ -294,6 +294,7 @@ describe('second review', () => {
     test('unknown links fields stay AND-ed', () => {
         expect(parseSearch('color:red color:blue', LINK_SEARCH_DIALECT)?.kind).toBe('and');
         expect(parseSearch('tag:a tag:b', LINK_SEARCH_DIALECT)?.kind).toBe('or');
+        expect(parseSearch('id:a slug:b', LINK_SEARCH_DIALECT)?.kind).toBe('or');
     });
 
     test('a clicked term goes after open brackets', () => {

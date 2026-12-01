@@ -11,9 +11,9 @@ export const LINK_SEARCH_FIELDS: readonly SearchField[] = [
 ];
 
 /**
- * How the links search's fields read (a `SearchDialect`): `url:` is `destination:`, the
- * Pixels page's `id:` and `label:` are `slug:` and `title:`, and other `name:value` terms
- * are text.
+ * How the links search's fields read (a `SearchDialect`): `url:` is `destination:`, `id:`
+ * and `label:` (the Pixels page's names, accepted on both pages) are `slug:` and `title:`,
+ * and other `name:value` terms are text.
  */
 export const LINK_SEARCH_DIALECT = {
     aliases: { url: 'destination', id: 'slug', label: 'title' } as Record<string, string>,
