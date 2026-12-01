@@ -399,7 +399,7 @@ export interface ClickHistoryResponse {
 
 /**
  * What recorded a pixel's view: its script tag, its image in an email, or the same
- * image in a page's <noscript> fallback (which adds `via=noscript` to tell them apart).
+ * image in a page's <noscript> fallback (the snippets add `v=e` and `v=n` to tell them apart).
  */
 export const PIXEL_VIA = ['script', 'email', 'noscript'] as const;
 

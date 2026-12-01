@@ -402,10 +402,10 @@ describe('site tracking', () => {
         const { get, recorded } = setup({ site1: SITE });
         get(script());
         get('/_/p/site1.gif');
-        get('/_/p/site1.gif?via=email');
-        get('/_/p/site1.gif?via=noscript');
-        get('/_/p.gif?id=site1&via=noscript');
-        get('/_/p/site1.gif?via=other');
+        get('/_/p/site1.gif?v=e');
+        get('/_/p/site1.gif?v=n');
+        get('/_/p.gif?id=site1&v=n');
+        get('/_/p/site1.gif?v=x');
         expect(recorded.map(c => c.via)).toEqual([
             'script',
             null,
