@@ -206,9 +206,9 @@ Add a site under **Sites** with its address (and, optionally, your own id). Its 
             s.async = true;
             s.src =
                 'https://s.example/_/t/<id>.js?u=' +
-                encodeURIComponent(location.href.split('#')[0]) +
+                encodeURIComponent(location.href.split('#')[0].slice(0, 2000)) +
                 '&r=' +
-                encodeURIComponent(d.referrer);
+                encodeURIComponent(d.referrer.slice(0, 2000));
             (d.head || d.documentElement).appendChild(s);
         }
         if (d.prerendering) d.addEventListener('prerenderingchange', load, { once: true });
@@ -223,7 +223,7 @@ Add a site under **Sites** with its address (and, optionally, your own id). Its 
 - **Either URL form.** The id can be in the path (`/_/t/<id>.js`, `/_/p/<id>.gif`) or the query (`/_/t.js?id=<id>`, `/_/p.gif?id=<id>`). They behave the same.
 - **Emails.** Emails can't run scripts, so a site can turn on an image pixel for them under **Emails** on its page (off by default, since anyone with its address can add views), `<img src="https://s.example/_/p/<id>.gif">`. Each open is recorded from the image request alone: no referrer, page or device report. Mail apps that load images through their own servers (Gmail) or ahead of time (Apple Mail Privacy Protection) report the provider's location and network, and Apple's can count unopened emails.
 - **Everything else is shared with links:** tags, archiving (an archived site stops recording), search, CSV export and webhooks. A site's webhook events are `link.clicked` with `link.kind` set to `site`, `link.shortUrl` null and the path in `click.page`.
-- **Content-Security-Policy.** The script doesn't use `eval` and is served with `Cross-Origin-Resource-Policy: cross-origin`. A site with a CSP must allow the short domain in `script-src` and `connect-src`, and also allow the inline loader in `script-src` with a nonce or a hash (or `'unsafe-inline'`). A site that enforces Trusted Types (`require-trusted-types-for 'script'`) also needs a policy that passes the short domain's script URL; without one, the loader can't add the script.
+- **Content-Security-Policy.** The script doesn't use `eval` and is served with `Cross-Origin-Resource-Policy: cross-origin`. A site with a CSP must allow the short domain in `script-src` and `connect-src`, and also allow the inline loader in `script-src` with a nonce or a hash (or `'unsafe-inline'`). A site that enforces Trusted Types (`require-trusted-types-for 'script'`) needs a `default` policy whose `createScriptURL` allows the short domain's script URL (and `default` allowed by its `trusted-types` directive), since the loader assigns a plain string to `script.src`. A named policy works only if you edit the loader to pass the URL through it.
 - **Privacy.** The page's `#fragment` is never sent, and query parameters whose names look like secrets (`token`, `code`, `password`, `session`, `key`, `email`, …, also as `resetToken` or `user[email]`) aren't stored, on the page or the referrer.
 - **Page speed.** The script waits until the page has loaded and the browser is idle before running its device checks, and a prerendered page counts only once it's opened.
 - One view per page load. Single-page apps that change pages with `history.pushState` count only the first page.

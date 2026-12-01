@@ -5,14 +5,14 @@ export function scriptSnippet(shortOrigin: string, slug: string): string {
     // The loader adds the page's URL and referrer, which the script's own request can't
     // carry: browsers send other sites only the page's origin as the Referer. The #fragment
     // stays behind (sign-in flows put tokens there), and a prerendered page counts only
-    // once it's shown.
+    // once it's shown. Both are cut short so the request stays under URL length limits.
     return `<script>
 (function (d) {
     function load() {
         var s = d.createElement('script');
         s.async = true;
-        s.src = '${shortOrigin}/_/t/${slug}.js?u=' + encodeURIComponent(location.href.split('#')[0]) +
-            '&r=' + encodeURIComponent(d.referrer);
+        s.src = '${shortOrigin}/_/t/${slug}.js?u=' + encodeURIComponent(location.href.split('#')[0].slice(0, 2000)) +
+            '&r=' + encodeURIComponent(d.referrer.slice(0, 2000));
         (d.head || d.documentElement).appendChild(s);
     }
     if (d.prerendering) d.addEventListener('prerenderingchange', load, { once: true });

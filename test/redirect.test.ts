@@ -298,6 +298,20 @@ describe('site tracking', () => {
         expect(recorded[0]?.page).toBe('/reset');
     });
 
+    test('a script tag without the loader falls back to the Referer header', () => {
+        const { get, recorded } = setup({ site1: SITE });
+        get('/_/t/site1.js', { headers: { referer: 'https://blog.example/about' } });
+        expect(recorded[0]?.page).toBe('/about');
+    });
+
+    test('referrers from Android apps are kept', () => {
+        const { get, recorded } = setup({ site1: SITE });
+        get(
+            `/_/t/site1.js?u=${encodeURIComponent(page)}&r=${encodeURIComponent('android-app://com.slack/')}`
+        );
+        expect(recorded[0]?.referrer).toBe('android-app://com.slack/');
+    });
+
     test('secret-looking parameters are dropped from the referrer too', () => {
         const { get, recorded } = setup({ site1: SITE });
         const r = 'https://auth.example/cb?code=1&utm_source=x#t=2';
@@ -322,7 +336,14 @@ describe('site tracking', () => {
         'userEmail',
         'user[email]',
         'user[password]',
-        'X-Amz-Signature'
+        'X-Amz-Signature',
+        'CSRFToken',
+        'XSRFToken',
+        'APIToken',
+        'IDToken',
+        'SSOCode',
+        'OTPCode',
+        'PHPSessID'
     ])('%s looks like a secret', name => {
         expect(isSecretParam(name)).toBe(true);
     });
@@ -363,13 +384,13 @@ describe('site tracking', () => {
         expect(recorded[0]?.token).toBeNull();
     });
 
-    test('the pixel records a view from the Referer header and returns a GIF', () => {
+    test('the pixel records a view and returns a GIF; its Referer is the mail app, not a page', () => {
         const { get, recorded } = setup({ site1: SITE });
-        const res = get('/_/p/site1.gif', { headers: { referer: 'https://blog.example/about' } });
+        const res = get('/_/p/site1.gif', { headers: { referer: 'https://webmail.example/' } });
         expect(res.status).toBe(200);
         expect(res.headers.get('content-type')).toBe('image/gif');
         expect(recorded).toHaveLength(1);
-        expect(recorded[0]?.page).toBe('/about');
+        expect(recorded[0]?.page).toBe('');
         expect(recorded[0]?.referrer).toBe('');
         expect(recorded[0]?.token).toBeNull();
     });
@@ -406,7 +427,7 @@ describe('site tracking', () => {
         expect(await res.text()).toContain('D=null');
         expect(recorded[0]).toMatchObject({ linkId: 11, page: '/posts/hello' });
 
-        const gifRes = get('/_/p.gif?id=SITE1', { headers: { referer: 'https://blog.example/a' } });
+        const gifRes = get(`/_/p.gif?id=SITE1&u=${encodeURIComponent('https://blog.example/a')}`);
         expect(gifRes.headers.get('content-type')).toBe('image/gif');
         expect(recorded[1]).toMatchObject({ linkId: 11, page: '/a' });
 

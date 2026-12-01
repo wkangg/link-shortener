@@ -35,15 +35,20 @@ const MAX_PAGE_URL = 2048;
 /**
  * Page query parameters a site's view doesn't keep: their names suggest secrets, like the
  * tokens and codes on password-reset and sign-in pages. Matched as a word of the name
- * (`reset_token`, `user[email]`, and `resetToken` once camelCase is split), or glued
- * forms that are common on their own (`apikey`, `PHPSESSID`).
+ * (`reset_token`, `user[email]`, and `resetToken` or `CSRFToken` once camelCase is split),
+ * or glued forms that are common on their own (`apikey`, `PHPSESSID`, `PHPSessID`).
  */
 const SECRET_PARAM_RE =
     /(?:^|[^a-z\d])(?:token|code|secret|pass(?:word|wd)?|pwd|auth|session|sid|sig(?:nature)?|key|jwt|otp|nonce|state|email|apikey|sessionid|sessid|phpsessid|jsessionid)(?:$|[^a-z\d])/i;
 
 /** Whether a query parameter's name suggests a secret (SECRET_PARAM_RE). */
 export function isSecretParam(name: string): boolean {
-    return SECRET_PARAM_RE.test(name.replaceAll(/([a-z\d])([A-Z])/g, '$1_$2'));
+    // Whole first, for the glued forms; then split into words: an acronym from the word
+    // after it (CSRF|Token), and a lowercase letter or digit from a capital (reset|Token).
+    const words = name
+        .replaceAll(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
+        .replaceAll(/([a-z\d])([A-Z])/g, '$1_$2');
+    return SECRET_PARAM_RE.test(name) || SECRET_PARAM_RE.test(words);
 }
 
 /** Drops a URL's fragment and the query parameters that look like secrets, in place. */
@@ -140,12 +145,16 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         withToken: boolean
     ): string | null {
         const ua = req.headers.get('user-agent') ?? '';
-        // The script sends the page's URL and referrer. The pixel can't, so its page is the
-        // Referer header (often only the site's origin) unless the snippet put it in `u`.
-        const raw = parseUrl(params.get('u') ?? req.headers.get('referer') ?? '');
+        // The script's loader sends the page's URL and referrer; a script tag without them
+        // falls back to the Referer header (often only the site's origin). The pixel's
+        // Referer is the mail app's page, not the site's, so it has a page only from `u`.
+        const raw = parseUrl(
+            params.get('u') ?? (withToken ? (req.headers.get('referer') ?? '') : '')
+        );
         const page = raw && scrub(raw);
         // Another site's URL can carry secrets too, when its Referrer-Policy sends it whole.
-        const from = parseUrl(params.get('r') ?? '');
+        // Android apps refer as android-app://<package>/ (analytics/source.ts names them).
+        const from = parseUrl(params.get('r') ?? '', true);
         // Moving between the site's own pages isn't a referral.
         const referrer = from && from.host !== page?.host ? scrub(from).href : '';
         const token = withToken && !isBot(ua) ? crypto.randomUUID() : null;
@@ -265,12 +274,16 @@ function headerFacts(req: Request, server: PeerInfo | undefined, ua: string) {
     };
 }
 
-/** An http(s) URL (cut to MAX_PAGE_URL), or null. */
-function parseUrl(value: string): URL | null {
+/** An http(s) URL (cut to MAX_PAGE_URL), or null. `app`: also an android-app: referrer. */
+function parseUrl(value: string, app = false): URL | null {
     if (!value) return null;
     try {
         const url = new URL(value.slice(0, MAX_PAGE_URL));
-        return url.protocol === 'https:' || url.protocol === 'http:' ? url : null;
+        return url.protocol === 'https:' ||
+            url.protocol === 'http:' ||
+            (app && url.protocol === 'android-app:')
+            ? url
+            : null;
     } catch {
         return null;
     }
