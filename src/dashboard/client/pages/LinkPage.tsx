@@ -16,6 +16,7 @@ export function LinkPage({ id }: { id: number }) {
     const toast = useToast();
     const [version, setVersion] = useState(0);
     const [webhooksOpen, setWebhooksOpen] = useState(false);
+    const [installOpen, setInstallOpen] = useState(false);
     // The archived state the last toggle started from, so only the label that replaces it
     // animates in: not the old one while the refresh is in flight, and not on load.
     const [toggledFrom, setToggledFrom] = useState<boolean | null>(null);
@@ -105,6 +106,7 @@ export function LinkPage({ id }: { id: number }) {
                         link={link}
                         onChanged={() => setVersion(v => v + 1)}
                         onDeleted={() => navigate(site ? '/pixels' : '/links')}
+                        onInstall={site ? () => setInstallOpen(true) : undefined}
                     />
                     <button
                         type="button"
@@ -131,14 +133,15 @@ export function LinkPage({ id }: { id: number }) {
                     </button>
                 </div>
             </header>
-            {site && (
+            <Analytics linkId={link.id} pages={site} />
+            {site && installOpen && (
                 <SiteSnippet
                     site={link}
                     shortOrigin={shortOrigin}
                     onChanged={() => setVersion(v => v + 1)}
+                    onClose={() => setInstallOpen(false)}
                 />
             )}
-            <Analytics linkId={link.id} pages={site} />
             {webhooksOpen && <LinkWebhooks link={link} onClose={() => setWebhooksOpen(false)} />}
         </main>
     );

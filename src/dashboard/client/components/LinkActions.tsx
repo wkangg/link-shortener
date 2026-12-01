@@ -12,6 +12,8 @@ interface LinkActionsProps {
     link: Link;
     onChanged: (link: Link) => void;
     onDeleted: (link: Link) => void;
+    /** Shows an Install button before Copy (a pixel's page, not the list rows). */
+    onInstall?: () => void;
 }
 
 /** Copies text to the clipboard and confirms with a toast. */
@@ -28,7 +30,7 @@ export function useCopy() {
 }
 
 /** Copy, QR and Edit for one link (a site's Copy is its script tag, and it has no QR). */
-export function LinkActions({ link, onChanged, onDeleted }: LinkActionsProps) {
+export function LinkActions({ link, onChanged, onDeleted, onInstall }: LinkActionsProps) {
     const { shortOrigin } = useConfig();
     const toast = useToast();
     const copy = useCopy();
@@ -37,6 +39,11 @@ export function LinkActions({ link, onChanged, onDeleted }: LinkActionsProps) {
 
     return (
         <div className="link-actions">
+            {onInstall && (
+                <button type="button" className="button small" onClick={onInstall}>
+                    Install
+                </button>
+            )}
             {link.kind === 'pixel' ? (
                 <button
                     type="button"

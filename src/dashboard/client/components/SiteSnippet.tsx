@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { Link } from '../../../shared/types.ts';
 import { api } from '../api.ts';
 import { emailPixelSnippet, noscriptSnippet, scriptSnippet } from '../siteSnippet.ts';
+import { Dialog } from './Dialog.tsx';
 import { useCopy } from './LinkActions.tsx';
 import { useToast } from './Toast.tsx';
 
@@ -11,10 +12,11 @@ interface SiteSnippetProps {
     shortOrigin: string;
     /** After the email pixel is turned on or off. */
     onChanged: () => void;
+    onClose: () => void;
 }
 
-/** How to add a site's tracking to its pages, and to emails. */
-export function SiteSnippet({ site, shortOrigin, onChanged }: SiteSnippetProps) {
+/** How to add a site's tracking to its pages, and to emails, in a dialog. */
+export function SiteSnippet({ site, shortOrigin, onChanged, onClose }: SiteSnippetProps) {
     const copy = useCopy();
     const toast = useToast();
     const [saving, setSaving] = useState(false);
@@ -44,12 +46,9 @@ export function SiteSnippet({ site, shortOrigin, onChanged }: SiteSnippetProps) 
     };
 
     return (
-        <div className="site-snippets">
-            {/* Both collapsed so the stats below are in view; they're only needed when setting up. */}
-            <details className="site-snippet site-collapsible">
-                <summary>
-                    <h2>Install</h2>
-                </summary>
+        <Dialog title="Install" onClose={onClose} wide>
+            <section className="site-snippet">
+                <h3>Website</h3>
                 <p>
                     Paste this into every page you want to track, before <code>&lt;/head&gt;</code>.
                     Each page view is recorded with the same details as a click on a tracked short
@@ -101,11 +100,9 @@ export function SiteSnippet({ site, shortOrigin, onChanged }: SiteSnippetProps) 
                         </button>
                     </>
                 )}
-            </details>
-            <details className="site-snippet site-collapsible">
-                <summary>
-                    <h2>Emails</h2>
-                </summary>
+            </section>
+            <section className="site-snippet">
+                <h3>Emails</h3>
                 <label className="checkbox track-device">
                     <input
                         type="checkbox"
@@ -145,7 +142,7 @@ export function SiteSnippet({ site, shortOrigin, onChanged }: SiteSnippetProps) 
                         </button>
                     </>
                 )}
-            </details>
-        </div>
+            </section>
+        </Dialog>
     );
 }

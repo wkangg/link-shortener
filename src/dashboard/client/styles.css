@@ -1612,20 +1612,17 @@ button.tag {
 /* One disclosure arrow for every expander (<summary> and the Details button), so they
    match: the browser's built-in marker differs in size and color from text arrows. */
 .history-raw summary,
-.click-details-list summary,
-.site-collapsible > summary {
+.click-details-list summary {
     list-style: none;
 }
 
 .history-raw summary::-webkit-details-marker,
-.click-details-list summary::-webkit-details-marker,
-.site-collapsible > summary::-webkit-details-marker {
+.click-details-list summary::-webkit-details-marker {
     display: none;
 }
 
 .history-raw summary::before,
 .click-details-list summary::before,
-.site-collapsible > summary::before,
 .details-toggle::before {
     content: '▶';
     display: inline-block;
@@ -1637,7 +1634,6 @@ button.tag {
 
 .history-raw[open] > summary::before,
 .click-details-list[open] > summary::before,
-.site-collapsible[open] > summary::before,
 .details-toggle[aria-expanded='true']::before {
     content: '▼';
 }
@@ -2026,44 +2022,14 @@ input[type='color'] {
     cursor: grab;
 }
 
-/* ---------- site install snippet ---------- */
+/* ---------- site install dialog ---------- */
 
-.site-snippet {
-    margin: 0 0 2.5rem;
+.site-snippet + .site-snippet {
+    margin-top: 2rem;
 }
 
-/* Closed sections stack tightly; an open one keeps the full gap before the next. The
-   wrapper's margin spaces the last one from the stats below. */
-.site-snippets {
-    margin-bottom: 2.5rem;
-}
-
-.site-collapsible {
-    margin-bottom: 0.75rem;
-}
-
-.site-collapsible[open]:not(:last-child) {
-    margin-bottom: 2.5rem;
-}
-
-.site-collapsible:last-child {
-    margin-bottom: 0;
-}
-
-/* The heading is the toggle; flex puts the arrow beside it. */
-.site-collapsible > summary {
-    display: flex;
-    align-items: baseline;
-    width: fit-content;
-    cursor: pointer;
-}
-
-.site-collapsible > summary h2 {
-    margin: 0;
-}
-
-.site-collapsible[open] > summary {
-    margin-bottom: 0.75rem;
+.site-snippet h3 {
+    margin-top: 0;
 }
 
 .site-snippet .code {
