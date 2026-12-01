@@ -66,11 +66,7 @@ export function LinkPage({ id }: { id: number }) {
             <header className="link-header">
                 <div>
                     <h1 className="slug slug-large">
-                        {site ? (
-                            <span className="slug-host">pixel </span>
-                        ) : (
-                            <span className="slug-host">{hostOf(shortOrigin)}/</span>
-                        )}
+                        {!site && <span className="slug-host">{hostOf(shortOrigin)}/</span>}
                         {link.slug}
                     </h1>
                     <p className="destination">

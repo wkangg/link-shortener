@@ -267,7 +267,6 @@ function LinkRow({
                         title="Copy pixel id"
                         onClick={() => void copy(link.slug, `Copied ${link.slug}`)}
                     >
-                        <span className="slug-host">pixel </span>
                         {link.slug}
                     </button>
                 ) : (
