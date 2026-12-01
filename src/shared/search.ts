@@ -25,6 +25,22 @@ export const LINK_SEARCH_HAS: readonly SearchField[] = [
     { name: 'tracking', hint: 'detailed device tracking is on' }
 ];
 
+/** The same search on the Pixels page: no destination, and the slug is the id. */
+export const PIXEL_SEARCH_FIELDS: readonly SearchField[] = [
+    { name: 'slug', hint: 'pixel id, e.g. slug:blog' },
+    { name: 'title', hint: 'label' },
+    { name: 'tag', hint: 'tag, e.g. tag:promo' },
+    { name: 'webhook', hint: 'webhook name, e.g. webhook:discord' },
+    { name: 'has', hint: 'e.g. has:image' }
+];
+
+/** The Pixels page's `has:` values, where `has:image` replaces `has:tracking`. */
+export const PIXEL_SEARCH_HAS: readonly SearchField[] = [
+    { name: 'webhook', hint: 'sends views to a webhook' },
+    { name: 'tag', hint: 'has at least one tag' },
+    { name: 'image', hint: 'records views with an image (emails, no-JavaScript)' }
+];
+
 export interface SearchField {
     name: string;
     hint: string;
@@ -40,6 +56,7 @@ export const SEARCH_FIELDS: readonly SearchField[] = [
     { name: 'link', hint: 'short link slug' },
     { name: 'source', hint: 'traffic source' },
     { name: 'referrer', hint: 'referring page' },
+    { name: 'page', hint: 'page viewed on a site, e.g. page:/pricing' },
     { name: 'os', hint: 'operating system or version, e.g. os:18.6' },
     { name: 'browser', hint: 'browser' },
     { name: 'device', hint: 'device type or model' },

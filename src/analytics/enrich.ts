@@ -13,6 +13,7 @@ export interface ClickRow {
     city: string | null;
     referrer_host: string | null;
     referrer: string | null;
+    page: string | null;
     source: string;
     via_qr: 0 | 1;
     device: string | null;
@@ -318,7 +319,9 @@ export function enrichClick(click: RawClick, opts: EnrichOptions): ClickRow {
     const utm = clickUtm ?? utmFromUrl(click.url);
 
     let host = referrerHost(click.referrer);
-    if (host === opts.shortHost) host = null;
+    // A click referred by the short domain itself is Direct. A site's page view isn't: it
+    // came through one of our tracked short links, whose device page is the referrer.
+    if (host === opts.shortHost && click.page === undefined) host = null;
 
     const ua = parseUserAgent(click.ua);
     const lang = language(click.language.split(',')[0]?.split(';')[0] ?? '');
@@ -365,7 +368,9 @@ export function enrichClick(click: RawClick, opts: EnrichOptions): ClickRow {
         metro_code: /^\d{1,4}$/.test(click.metroCode.trim()) ? click.metroCode.trim() : null,
         edge_colo: code(click.ray.split('-').at(-1) ?? '', 3),
         asn: asNumber(click.asn),
-        as_org: clean(decodeHeader(click.asOrg).slice(0, 80))
+        as_org: clean(decodeHeader(click.asOrg).slice(0, 80)),
+        // Sites only: the path of the page viewed. Null when the pixel couldn't tell.
+        page: click.page ? clean(click.page.slice(0, MAX_REFERRER)) : null
     };
 }
 

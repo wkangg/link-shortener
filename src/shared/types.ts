@@ -54,8 +54,17 @@ export type RedirectType = 301 | 302 | 307 | 308;
  */
 export type TrackMode = 'speed' | 'complete';
 
+/**
+ * `link`: a short link that redirects. `pixel`: a script tag on a website's own pages
+ * (and optionally an image for emails); its slug is the snippet's id and its clicks
+ * are views.
+ */
+export type LinkKind = 'link' | 'pixel';
+// A pixel's `url` is empty and its `title` is its (required) label.
+
 export interface Link {
     id: number;
+    kind: LinkKind;
     slug: string;
     url: string;
     title: string | null;
@@ -67,6 +76,8 @@ export interface Link {
     trackDevice: boolean;
     /** Whether that page prefers speed or complete data. */
     trackMode: TrackMode;
+    /** Pixels only: the email image records views. */
+    emailImage: boolean;
     tags: string[];
     createdAt: number;
     updatedAt: number;
@@ -120,7 +131,8 @@ export const DIMENSIONS = [
     'qr',
     'param',
     'ip',
-    'fingerprint'
+    'fingerprint',
+    'page'
 ] as const;
 
 export type Dimension = (typeof DIMENSIONS)[number];
@@ -211,6 +223,8 @@ export interface ClickHistoryRow {
     /** The IP's network / AS organization. */
     asOrg: string | null;
     referrer: string | null;
+    /** The path of a site's page the view came from; null on short links. */
+    page: string | null;
     source: string;
     qr: boolean;
     device: string | null;
@@ -418,6 +432,8 @@ export interface RawClick {
     longitude: string;
     /** One-time id the device-signals page reports back with; null for plain redirects. */
     token: string | null;
+    /** A site's page URL the view came from; absent for short links. */
+    page?: string;
 }
 
 export interface ClickSink {

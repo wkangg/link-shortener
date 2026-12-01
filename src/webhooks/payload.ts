@@ -4,13 +4,14 @@ import type { Database } from 'bun:sqlite';
 
 import { SIGNALS_WINDOW_MS } from '../analytics/classify.ts';
 import { EXPIRE_INTERVAL_MS } from '../analytics/clicks.ts';
-import type { WebhookSkipCategory } from '../shared/types.ts';
+import type { LinkKind, WebhookSkipCategory } from '../shared/types.ts';
 
 /** A click as stored, with its link. Link fields are null if the link was deleted. */
 export interface ClickSnapshot {
     id: number;
     ts: number;
     link_id: number;
+    kind: LinkKind | null;
     slug: string | null;
     url: string | null;
     title: string | null;
@@ -20,6 +21,8 @@ export interface ClickSnapshot {
     city: string | null;
     source: string;
     referrer_host: string | null;
+    /** The path of a site's page; null on short links. */
+    page: string | null;
     via_qr: number;
     device: string | null;
     browser: string | null;
@@ -51,8 +54,8 @@ export type ClickReader = (id: number) => ClickSnapshot | null;
 /** Reads a click and its link in one go. */
 export function createClickReader(db: Database): ClickReader {
     const click = db.query<Omit<ClickSnapshot, 'tags'>, [number]>(
-        `SELECT c.id, c.ts, c.link_id, l.slug, l.url, l.title, c.country, c.region, c.city,
-                c.source, c.referrer_host, c.via_qr, c.device, c.browser, c.os, c.os_version, c.platform,
+        `SELECT c.id, c.ts, c.link_id, l.kind, l.slug, l.url, l.title, c.country, c.region, c.city,
+                c.source, c.referrer_host, c.page, c.via_qr, c.device, c.browser, c.os, c.os_version, c.platform,
                 c.language, c.utm_source, c.utm_medium, c.utm_campaign, c.utm_term, c.utm_content,
                 c.visitor_hash, c.js, c.is_bot, c.bot_name, c.is_datacenter, c.vpn, c.scraper,
                 c.abuse_score, c.ip, c.user_agent
@@ -136,8 +139,12 @@ export function lookupVerdictAt(
 
 interface WebhookLink {
     id: number;
+    /** `pixel`: a script tag (and email image); its clicks are views. */
+    kind: LinkKind;
     slug: string;
-    shortUrl: string;
+    /** Null for a pixel, which has no short URL. */
+    shortUrl: string | null;
+    /** The destination; empty for a pixel, which is named by its title. */
     url: string;
     title: string | null;
     tags: string[];
@@ -152,6 +159,8 @@ interface WebhookClick {
     city: string | null;
     source: string;
     referrerHost: string | null;
+    /** The path of the site's page viewed; null on short links. */
+    page: string | null;
     qr: boolean;
     device: string | null;
     browser: string | null;
@@ -226,8 +235,9 @@ export function linkClickedEvent(
         data: {
             link: {
                 id: click.link_id,
+                kind: click.kind ?? 'link',
                 slug: click.slug,
-                shortUrl: shortUrlOf(opts.shortOrigin, click.slug),
+                shortUrl: click.kind === 'pixel' ? null : shortUrlOf(opts.shortOrigin, click.slug),
                 url: click.url,
                 title: click.title,
                 tags: click.tags
@@ -240,6 +250,7 @@ export function linkClickedEvent(
                 city: click.city,
                 source: click.source,
                 referrerHost: click.referrer_host,
+                page: click.page,
                 qr: click.via_qr === 1,
                 device: click.device,
                 browser: click.browser,

@@ -96,16 +96,28 @@ export function clickEmbed(event: LinkClickedEvent, dashOrigin: string): Discord
         field('User agent', click.userAgent && plain(click.userAgent), false);
     }
 
-    const short = link.shortUrl.replace(/^https?:\/\//, '');
+    const site = link.kind === 'pixel';
     return {
-        title: clip(`Click on ${short}`, TITLE_MAX),
-        url: `${dashOrigin}/links/${link.id}`,
-        ...(link.title && { description: clip(plain(link.title), FIELD_MAX) }),
+        title: clip(
+            site
+                ? `View of ${plain(labelOf(link))}${click.page ? ` · ${plain(click.page)}` : ''}`
+                : `Click on ${labelOf(link)}`,
+            TITLE_MAX
+        ),
+        url: `${dashOrigin}/${site ? 'pixels' : 'links'}/${link.id}`,
+        // A pixel's title is its label, already in the embed's title.
+        ...(!site && link.title && { description: clip(plain(link.title), FIELD_MAX) }),
         color: flags ? COLOR_FLAGGED : COLOR,
         timestamp: click.ts,
         fields,
-        footer: { text: `→ ${clip(link.url, FOOTER_URL_MAX)}` }
+        ...(link.url && { footer: { text: `→ ${clip(link.url, FOOTER_URL_MAX)}` } })
     };
+}
+
+/** The short URL without its scheme, or a pixel's label. Not escaped. */
+function labelOf(link: LinkClickedEvent['data']['link']): string {
+    if (link.shortUrl !== null) return link.shortUrl.replace(/^https?:\/\//, '');
+    return link.title ?? `pixel ${link.slug}`;
 }
 
 /** The embed text Discord counts toward MESSAGE_MAX. */
@@ -118,11 +130,15 @@ function textLength(embeds: DiscordEmbed[]): number {
     return n;
 }
 
-/** Counts clicks left out of a message, per short link. */
+/**
+ * Counts clicks left out of a message, per link: a short link by its short URL, a pixel
+ * by its id (unique, where two pixels can share a label).
+ */
 function summaryEmbed(rest: LinkClickedEvent[]): DiscordEmbed {
     const counts = new Map<string, number>();
     for (const e of rest) {
-        const short = e.data.link.shortUrl.replace(/^https?:\/\//, '');
+        const { link } = e.data;
+        const short = link.shortUrl === null ? `pixel ${link.slug}` : labelOf(link);
         counts.set(short, (counts.get(short) ?? 0) + 1);
     }
     const lines = [...counts]

@@ -1,17 +1,25 @@
 import { type FormEvent, useState } from 'react';
 
-import type { Link } from '../../../shared/types.ts';
+import type { Link, LinkKind } from '../../../shared/types.ts';
 import { api, ApiRequestError } from '../api.ts';
 import { hostOf } from '../format.ts';
 import { useToast } from './Toast.tsx';
 
 interface CreateBarProps {
+    /** A short link, or a site to track with a script tag. */
+    kind?: LinkKind;
     shortOrigin: string;
     initialUrl?: string;
     onCreated: (link: Link) => void;
 }
 
-export function CreateBar({ shortOrigin, initialUrl = '', onCreated }: CreateBarProps) {
+export function CreateBar({
+    kind = 'link',
+    shortOrigin,
+    initialUrl = '',
+    onCreated
+}: CreateBarProps) {
+    const site = kind === 'pixel';
     const toast = useToast();
     const [url, setUrl] = useState(initialUrl);
     const [slug, setSlug] = useState('');
@@ -23,13 +31,23 @@ export function CreateBar({ shortOrigin, initialUrl = '', onCreated }: CreateBar
         setBusy(true);
         setError(null);
         try {
-            const link = await api.createLink({ url: url.trim(), slug: slug.trim() });
-            const short = `${shortOrigin}/${link.slug}`;
-            try {
-                await navigator.clipboard.writeText(short);
-                toast.show(`Copied ${hostOf(short)}`);
-            } catch {
-                toast.show(`Created ${hostOf(short)}`);
+            // A pixel's box is its label; a short link's is its destination.
+            const link = await api.createLink(
+                site
+                    ? { kind, title: url.trim(), slug: slug.trim() }
+                    : { kind, url: url.trim(), slug: slug.trim() }
+            );
+            if (site) {
+                // Its page has the script tag to install.
+                toast.show(`Added ${link.title ?? link.slug}`);
+            } else {
+                const short = `${shortOrigin}/${link.slug}`;
+                try {
+                    await navigator.clipboard.writeText(short);
+                    toast.show(`Copied ${hostOf(short)}`);
+                } catch {
+                    toast.show(`Created ${hostOf(short)}`);
+                }
             }
             setUrl('');
             setSlug('');
@@ -48,28 +66,35 @@ export function CreateBar({ shortOrigin, initialUrl = '', onCreated }: CreateBar
     return (
         <form className="create-bar" onSubmit={e => void submit(e)}>
             <label className="create-url">
-                <span className="visually-hidden">Long URL</span>
+                <span className="visually-hidden">{site ? 'Label' : 'Long URL'}</span>
                 <input
-                    type="url"
+                    type={site ? 'text' : 'url'}
                     required
+                    maxLength={site ? 200 : undefined}
                     autoFocus
-                    placeholder="Paste a long link"
+                    placeholder={site ? 'Label, e.g. Blog or Newsletter' : 'Paste a long link'}
                     value={url}
                     onChange={e => setUrl(e.target.value)}
                 />
             </label>
             <label className="create-slug slug-input">
-                <span className="slug-host">{hostOf(shortOrigin)}/</span>
-                <span className="visually-hidden">Custom slug (optional)</span>
+                {!site && <span className="slug-host">{hostOf(shortOrigin)}/</span>}
+                <span className="visually-hidden">
+                    {site ? 'Pixel id (optional)' : 'Custom slug (optional)'}
+                </span>
                 <input
-                    placeholder="random"
-                    title="Leave empty for a random slug, or type / to make this the root link"
+                    placeholder={site ? 'Custom id (optional)' : 'random'}
+                    title={
+                        site
+                            ? 'The id in the pixel’s script tag and image. Leave empty for a random one.'
+                            : 'Leave empty for a random slug, or type / to make this the root link'
+                    }
                     value={slug}
                     onChange={e => setSlug(e.target.value)}
                 />
             </label>
             <button type="submit" className="button primary" disabled={busy}>
-                Shorten
+                {site ? 'Add pixel' : 'Shorten'}
             </button>
             {error && <p className="error create-error">{error}</p>}
         </form>

@@ -249,6 +249,7 @@ h3 {
 ::view-transition-group(nav-pill),
 ::view-transition-group(nav-overview),
 ::view-transition-group(nav-links),
+::view-transition-group(nav-pixels),
 ::view-transition-group(nav-settings) {
     animation-duration: 320ms;
     animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
@@ -269,6 +270,7 @@ h3 {
 /* The tab labels (App.tsx) stay above the sliding pill and fade to their new color with it. */
 ::view-transition-group(nav-overview),
 ::view-transition-group(nav-links),
+::view-transition-group(nav-pixels),
 ::view-transition-group(nav-settings) {
     z-index: 1;
 }
@@ -779,6 +781,11 @@ button.chip {
 .link-row .link-actions {
     position: relative;
     z-index: 1;
+}
+
+/* A pixel's label isn't a control: clicks on it fall through to the row link. */
+.link-row p.destination {
+    pointer-events: none;
 }
 
 .link-row button.slug,
@@ -2013,6 +2020,17 @@ input[type='color'] {
 
 .bookmarklet {
     cursor: grab;
+}
+
+/* ---------- site install snippet ---------- */
+
+.site-snippet {
+    margin: 0 0 2.5rem;
+}
+
+.site-snippet .code {
+    font-size: 0.8125rem;
+    line-height: 1.5;
 }
 
 /* ---------- webhooks ---------- */

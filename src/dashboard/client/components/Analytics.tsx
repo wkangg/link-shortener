@@ -112,9 +112,17 @@ function statsParams(opts: {
 
 interface AnalyticsProps {
     linkId?: number;
+    /** Adds the pages panel, for a site. */
+    pages?: boolean;
 }
 
-export function Analytics({ linkId }: AnalyticsProps) {
+/** A site's pages, shown first. */
+const PAGES_PANEL: (typeof PANELS)[number] = {
+    title: 'Pages',
+    tabs: [{ dim: 'page', label: 'Pages' }]
+};
+
+export function Analytics({ linkId, pages = false }: AnalyticsProps) {
     const [preset, setPreset] = useState<PresetId>('30d');
     const [bots, setBots] = useState(false);
     const [dc, setDc] = useState(false);
@@ -288,7 +296,10 @@ export function Analytics({ linkId }: AnalyticsProps) {
             <Chart data={series.data} error={series.error} range={preset} stale={series.loading} />
 
             <div className="panels">
-                {PANELS.filter(p => !(p.linksOnly && linkId !== undefined)).map(panel => (
+                {[
+                    ...(pages ? [PAGES_PANEL] : []),
+                    ...PANELS.filter(p => !(p.linksOnly && linkId !== undefined))
+                ].map(panel => (
                     <TopList
                         key={panel.title}
                         title={panel.title}

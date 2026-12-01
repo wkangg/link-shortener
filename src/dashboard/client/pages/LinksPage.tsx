@@ -3,9 +3,11 @@ import { useEffect, useState } from 'react';
 import {
     LINK_SEARCH_DIALECT,
     LINK_SEARCH_FIELDS,
-    LINK_SEARCH_HAS
+    LINK_SEARCH_HAS,
+    PIXEL_SEARCH_FIELDS,
+    PIXEL_SEARCH_HAS
 } from '../../../shared/search.ts';
-import type { LinkWithStats } from '../../../shared/types.ts';
+import type { LinkKind, LinkWithStats } from '../../../shared/types.ts';
 import { api, localTime } from '../api.ts';
 import { CreateBar } from '../components/CreateBar.tsx';
 import { LinkActions, useCopy } from '../components/LinkActions.tsx';
@@ -19,7 +21,9 @@ import { useApi } from '../useApi.ts';
 
 const PAGE = 50;
 
-export function LinksPage() {
+/** Short links, or with `kind="pixel"`, the pixels (a script tag and an email image). */
+export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
+    const site = kind === 'pixel';
     const { shortOrigin } = useConfig();
     const { search } = useLocation();
     const [q, setQ] = useState('');
@@ -37,9 +41,9 @@ export function LinksPage() {
     }, []);
 
     // The bookmarklet opens /links?new=<url>.
-    const initialUrl = search.get('new') ?? '';
+    const initialUrl = site ? '' : (search.get('new') ?? '');
 
-    const params = new URLSearchParams({ sort, limit: String(limit), ...localTime() });
+    const params = new URLSearchParams({ kind, sort, limit: String(limit), ...localTime() });
     if (q.trim()) params.set('q', q.trim());
     if (tag) params.set('tag', tag);
     if (archived) params.set('archived', '1');
@@ -48,13 +52,14 @@ export function LinksPage() {
     const { data, error, loading } = useApi(
         `${version}|${params}`,
         () => api.links(params),
-        atDefaults ? 'links' : undefined
+        atDefaults ? `${kind}s` : undefined
     );
     const tags = useApi(`tags|${version}`, () => api.tags(), 'tags');
 
     return (
         <main className="page">
             <CreateBar
+                kind={kind}
                 shortOrigin={shortOrigin}
                 initialUrl={initialUrl}
                 onCreated={() => {
@@ -65,7 +70,12 @@ export function LinksPage() {
 
             <div className="list-controls">
                 <div className="field-inline grow">
-                    <SearchBox value={q} onChange={setQ} onCommit={setQ} syntax={LINK_SYNTAX} />
+                    <SearchBox
+                        value={q}
+                        onChange={setQ}
+                        onCommit={setQ}
+                        syntax={site ? PIXEL_SYNTAX : LINK_SYNTAX}
+                    />
                 </div>
                 <label className="field-inline">
                     <span className="visually-hidden">Sort</span>
@@ -74,7 +84,7 @@ export function LinksPage() {
                         onChange={e => setSort(e.target.value as 'created' | 'clicks')}
                     >
                         <option value="created">Newest first</option>
-                        <option value="clicks">Most clicked</option>
+                        <option value="clicks">{site ? 'Most viewed' : 'Most clicked'}</option>
                     </select>
                 </label>
                 <label className="checkbox">
@@ -106,12 +116,18 @@ export function LinksPage() {
                 </ul>
             )}
 
-            {error && <p className="error">Couldn’t load links: {error.message}</p>}
+            {error && (
+                <p className="error">
+                    Couldn’t load {site ? 'pixels' : 'links'}: {error.message}
+                </p>
+            )}
             {data?.links.length === 0 && !loading && (
                 <p className="empty">
                     {q || tag || archived
-                        ? 'No links match.'
-                        : 'No links yet. Paste one above to make your first.'}
+                        ? `No ${site ? 'pixels' : 'links'} match.`
+                        : site
+                          ? 'No pixels yet. Add one above, then paste its script tag into your pages or its image into emails.'
+                          : 'No links yet. Paste one above to make your first.'}
                 </p>
             )}
 
@@ -143,9 +159,9 @@ export function LinksPage() {
 
 const LINK_VALUE_FIELDS = new Set(['slug', 'destination', 'url', 'title', 'tag', 'webhook']);
 
-/** Slugs, destinations or titles of links matching what's typed, each with a reminder of the link. */
-async function linkValues(field: string, text: string) {
-    const params = new URLSearchParams({ limit: '20' });
+/** Slugs, destinations or titles of links (or pixels) matching what's typed, each with a reminder of the link. */
+async function linkValues(kind: LinkKind, field: string, text: string) {
+    const params = new URLSearchParams({ limit: '20', kind });
     // Search that field only, so the suggestions contain what's typed.
     if (text) params.set('q', `${field}:${text.includes(' ') ? `"${text}"` : text}`);
     const { links } = await api.links(params);
@@ -158,16 +174,9 @@ async function linkValues(field: string, text: string) {
     return [...values].map(([value, hint]) => ({ value, hint }));
 }
 
-/** The links search: slug, destination and title, plus webhook and tracking filters. */
-const LINK_SYNTAX: SearchSyntax = {
-    label: 'Search links',
-    placeholder: 'Search links: slug, destination, title, tag:, webhook:, has:tracking, …',
-    fields: LINK_SEARCH_FIELDS,
-    flags: [],
-    has: LINK_SEARCH_HAS,
-    dialect: LINK_SEARCH_DIALECT,
-    hasValues: field => LINK_VALUE_FIELDS.has(field),
-    loadValues: async (field, text) => {
+/** Suggested values for a field of the links (or pixels) search. */
+function loadValues(kind: LinkKind): SearchSyntax['loadValues'] {
+    return async (field, text) => {
         const typed = text.toLowerCase();
         if (field === 'tag') {
             const tags = await api.tags();
@@ -178,7 +187,7 @@ const LINK_SYNTAX: SearchSyntax = {
                     hint: `${t.count} ${t.count === 1 ? 'link' : 'links'}`
                 }));
         }
-        if (field !== 'webhook') return linkValues(field, text);
+        if (field !== 'webhook') return linkValues(kind, field, text);
         // Webhook names, as the rows and the search know them.
         const endpoints = await api.webhooks();
         return endpoints
@@ -193,8 +202,30 @@ const LINK_SYNTAX: SearchSyntax = {
                     .join(', ')
             }))
             .filter(v => v.value.toLowerCase().includes(typed));
-    },
+    };
+}
+
+/** The links search: slug, destination and title, plus webhook and tracking filters. */
+const LINK_SYNTAX: SearchSyntax = {
+    label: 'Search links',
+    placeholder: 'Search links: slug, destination, title, tag:, webhook:, has:tracking, …',
+    fields: LINK_SEARCH_FIELDS,
+    flags: [],
+    has: LINK_SEARCH_HAS,
+    dialect: LINK_SEARCH_DIALECT,
+    hasValues: field => LINK_VALUE_FIELDS.has(field),
+    loadValues: loadValues('link'),
     key: 'links'
+};
+
+/** The Pixels page's search: the links search, worded for pixels and their email image. */
+const PIXEL_SYNTAX: SearchSyntax = {
+    ...LINK_SYNTAX,
+    label: 'Search pixels',
+    placeholder: 'Search pixels: id, label, tag:, webhook:, has:image, …',
+    fields: PIXEL_SEARCH_FIELDS,
+    has: PIXEL_SEARCH_HAS,
+    loadValues: loadValues('pixel')
 };
 
 /** "→ #clicks", "→ 2 webhooks" or "→ webhook off", naming them all on hover. */
@@ -240,36 +271,58 @@ function LinkRow({
     const { shortOrigin } = useConfig();
     const copy = useCopy();
     const expired = isExpired(link.expiresAt, now);
+    const site = link.kind === 'pixel';
     return (
         <li className="link-row">
             {/* Covers the whole row; the buttons inside sit above it. */}
             <a
                 className="row-link"
-                href={`/links/${link.id}`}
+                href={`/${site ? 'pixels' : 'links'}/${link.id}`}
                 onClick={linkClick}
-                aria-label={`${host}/${link.slug} details`}
+                aria-label={site ? `Pixel ${link.slug} details` : `${host}/${link.slug} details`}
             />
             <div className="link-main">
-                <button
-                    type="button"
-                    className="slug"
-                    title="Copy short link"
-                    onClick={() =>
-                        void copy(`${shortOrigin}/${link.slug}`, `Copied ${host}/${link.slug}`)
-                    }
-                >
-                    <span className="slug-host">{host}/</span>
-                    {link.slug}
-                </button>
-                <button
-                    type="button"
-                    className="destination"
-                    title={`Copy ${link.url}`}
-                    onClick={() => void copy(link.url, 'Copied destination')}
-                >
-                    {link.title && <strong>{link.title} </strong>}
-                    {link.url}
-                </button>
+                {site ? (
+                    <button
+                        type="button"
+                        className="slug"
+                        title="Copy pixel id"
+                        onClick={() => void copy(link.slug, `Copied ${link.slug}`)}
+                    >
+                        {link.slug}
+                    </button>
+                ) : (
+                    <button
+                        type="button"
+                        className="slug"
+                        title="Copy short link"
+                        onClick={() =>
+                            void copy(`${shortOrigin}/${link.slug}`, `Copied ${host}/${link.slug}`)
+                        }
+                    >
+                        <span className="slug-host">{host}/</span>
+                        {link.slug}
+                    </button>
+                )}
+                {link.url ? (
+                    <button
+                        type="button"
+                        className="destination"
+                        title={`Copy ${link.url}`}
+                        onClick={() =>
+                            void copy(link.url, site ? 'Copied address' : 'Copied destination')
+                        }
+                    >
+                        {link.title && <strong>{link.title} </strong>}
+                        {link.url}
+                    </button>
+                ) : (
+                    link.title && (
+                        <p className="destination">
+                            <strong>{link.title}</strong>
+                        </p>
+                    )
+                )}
                 <p className="link-meta">
                     <span>{formatDate(link.createdAt)}</span>
                     {link.expiresAt !== null && (
@@ -279,6 +332,11 @@ function LinkRow({
                     )}
                     {link.redirectType !== 302 && <span>{link.redirectType}</span>}
                     {link.trackDevice && <span title="Detailed device tracking">tracked</span>}
+                    {link.emailImage && (
+                        <span title="Records views with an image (emails and no-JavaScript)">
+                            image
+                        </span>
+                    )}
                     <WebhookMarker webhooks={link.webhooks} />
                     {link.tags.map(t => (
                         <button key={t} type="button" className="tag" onClick={() => onTag(t)}>
@@ -288,10 +346,14 @@ function LinkRow({
                 </p>
             </div>
             <div className="link-stats">
-                <span title="Clicks in the last 7 days">
+                <span title={`${site ? 'Page views' : 'Clicks'} in the last 7 days`}>
                     <Sparkline values={link.spark} />
                 </span>
-                <Stat value={link.clicks} one="click" many="clicks" />
+                {site ? (
+                    <Stat value={link.clicks} one="view" many="views" />
+                ) : (
+                    <Stat value={link.clicks} one="click" many="clicks" />
+                )}
                 <Stat value={link.visitors} one="visitor" many="visitors" />
             </div>
             <LinkActions link={link} onChanged={onChanged} onDeleted={onChanged} />

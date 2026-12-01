@@ -119,6 +119,7 @@ describe('payload', () => {
             data: {
                 link: {
                     id: link.id,
+                    kind: 'link',
                     slug: 'GitHub',
                     shortUrl: 'https://s.example/GitHub',
                     url: 'https://example.com',
@@ -133,6 +134,7 @@ describe('payload', () => {
                     city: 'Toronto',
                     source: 'X',
                     referrerHost: 't.co',
+                    page: null,
                     qr: true,
                     device: 'mobile',
                     browser: 'Safari',
@@ -982,6 +984,7 @@ function sampleEvent(overrides: Partial<LinkClickedEvent['data']['click']> = {})
         data: {
             link: {
                 id: 12,
+                kind: 'link',
                 slug: 'gh',
                 shortUrl: 'https://s.example/gh',
                 url: 'https://github.com/wkangg',
@@ -996,6 +999,7 @@ function sampleEvent(overrides: Partial<LinkClickedEvent['data']['click']> = {})
                 city: 'Toronto',
                 source: 'X',
                 referrerHost: 't.co',
+                page: null,
                 qr: false,
                 device: 'mobile',
                 browser: 'Safari',
@@ -1043,6 +1047,36 @@ describe('discord formatting', () => {
             ['Device', 'Safari · iOS 18.6 · mobile']
         ]);
         expect(embed).not.toHaveProperty('description');
+    });
+
+    test("a pixel's view names its label and the page, without a description or footer", () => {
+        const event = sampleEvent({ page: '/pricing' });
+        event.data.link = {
+            ...event.data.link,
+            kind: 'pixel',
+            shortUrl: null,
+            url: '',
+            title: 'Blog'
+        };
+        const embed = clickEmbed(event, DASH);
+        expect(embed).toMatchObject({
+            title: 'View of Blog · /pricing',
+            url: 'https://dash.example/pixels/12'
+        });
+        expect(embed).not.toHaveProperty('description');
+        expect(embed).not.toHaveProperty('footer');
+    });
+
+    test('an email open has no page', () => {
+        const event = sampleEvent();
+        event.data.link = {
+            ...event.data.link,
+            kind: 'pixel',
+            shortUrl: null,
+            url: '',
+            title: 'Newsletter'
+        };
+        expect(clickEmbed(event, DASH).title).toBe('View of Newsletter');
     });
 
     test('flags, UTM, QR and opted-in IP fields show up; visitor text is escaped', () => {
@@ -1099,6 +1133,29 @@ describe('discord formatting', () => {
         expect(many.embeds.slice(1).map(e => e.title)).toEqual(
             Array.from({ length: 9 }, () => 'Click on s.example/gh')
         );
+    });
+
+    test('the summary counts pixels by id, even when two share a label', () => {
+        // Two pixels both labelled "A_b": the oldest three views are summarized.
+        const events = Array.from({ length: 12 }, (_, i) => {
+            const e = sampleEvent({ id: i });
+            e.data.link = {
+                ...e.data.link,
+                id: i % 2 === 0 ? 1 : 2,
+                slug: i % 2 === 0 ? 'news_1' : 'blog',
+                kind: 'pixel',
+                shortUrl: null,
+                url: '',
+                title: 'A_b'
+            };
+            return e;
+        });
+        const message = clicksMessage(events, DASH);
+        expect(message.embeds[0]?.description).toBe(
+            [String.raw`pixel news\_1: 2`, 'pixel blog: 1'].join('\n')
+        );
+        // A shown view names the pixel by its label, escaped once.
+        expect(message.embeds[1]?.title).toBe(String.raw`View of A\_b`);
     });
 
     test('a batch stays inside the 6000 characters Discord allows per message', () => {

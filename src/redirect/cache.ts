@@ -11,6 +11,10 @@ export interface CachedLink {
     track: boolean;
     /** That page finishes probing before forwarding (track_mode = 'complete'). */
     complete: boolean;
+    /** A pixel (kind = 'pixel'): no redirect, only the script tag and email image. */
+    pixel: boolean;
+    /** A pixel's email image records views. */
+    emailImage: boolean;
 }
 
 const MISS_TTL_MS = 60_000;

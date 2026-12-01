@@ -14,6 +14,7 @@ import { LINK_SEARCH_DIALECT } from '../shared/search.ts';
 import { randomSlug, ROOT_SLUG } from '../shared/slug.ts';
 import type {
     Link,
+    LinkKind,
     LinkListResponse,
     LinkWebhookRef,
     LinkWithStats,
@@ -25,6 +26,7 @@ import type { CreateLinkInput, UpdateLinkInput } from './schemas.ts';
 
 interface LinkRow {
     id: number;
+    kind: LinkKind;
     slug: string;
     url: string;
     title: string | null;
@@ -33,6 +35,7 @@ interface LinkRow {
     archived: number;
     track_device: number;
     track_mode: TrackMode;
+    email_image: number;
     created_at: number;
     updated_at: number;
 }
@@ -53,6 +56,8 @@ export interface ListOptions {
     tag?: string;
     sort?: 'created' | 'clicks';
     archived?: boolean;
+    /** Only short links, or only sites; both when absent. */
+    kind?: LinkKind;
     limit?: number;
     offset?: number;
     /** Minutes to add to UTC for local days (sparklines). */
@@ -63,6 +68,12 @@ export interface ListOptions {
 
 const DAY = 86_400_000;
 const SPARK_DAYS = 7;
+/** A site's slug is in its script's path, which has no room for the root link's empty one. */
+const SITE_ROOT = 'A pixel needs an id; it can’t be the root link';
+const PIXEL_LABEL = 'Give the pixel a label';
+const PIXEL_NO_URL = 'A pixel has a label, not an address';
+const LINK_URL = 'A short link needs a destination';
+const LINK_NO_IMAGE = 'Only a pixel has an email image';
 
 /** Anything holding cached slugs (the redirect cache). */
 interface SlugInvalidator {
@@ -111,6 +122,10 @@ export class LinkRepo {
             const search = compileLinkSearch(opts.q);
             where.push(...search.where);
             params.push(...search.params);
+        }
+        if (opts.kind) {
+            where.push('l.kind = ?');
+            params.push(opts.kind);
         }
         if (opts.tag) {
             where.push('EXISTS (SELECT 1 FROM link_tags t WHERE t.link_id = l.id AND t.tag = ?)');
@@ -164,23 +179,33 @@ export class LinkRepo {
     create(input: CreateLinkInput): Link {
         const now = this.#now();
         const insert = this.#db.query<{ id: number }, (string | number | null)[]>(
-            `INSERT INTO links (slug, url, title, redirect_type, expires_at, track_device, track_mode, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`
+            `INSERT INTO links (kind, slug, url, title, redirect_type, expires_at, track_device, track_mode, email_image, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`
         );
         const custom = input.slug ?? null;
+        if (input.kind === 'pixel') {
+            if (custom === ROOT_SLUG) throw new BadQueryError(SITE_ROOT);
+            if (!input.title?.trim()) throw new BadQueryError(PIXEL_LABEL);
+            if (input.url) throw new BadQueryError(PIXEL_NO_URL);
+        } else {
+            if (!input.url?.trim()) throw new BadQueryError(LINK_URL);
+            if (input.emailImage) throw new BadQueryError(LINK_NO_IMAGE);
+        }
 
         for (let attempt = 0; attempt < 8; attempt++) {
             const slug = custom ?? randomSlug();
             try {
                 const id = this.#db.transaction(() => {
                     const row = insert.get(
+                        input.kind ?? 'link',
                         slug,
-                        input.url,
+                        input.url ?? '',
                         input.title ?? null,
                         input.redirectType ?? 302,
                         input.expiresAt ?? null,
                         input.trackDevice ? 1 : 0,
                         input.trackMode ?? 'speed',
+                        input.emailImage ? 1 : 0,
                         now,
                         now
                     );
@@ -203,6 +228,19 @@ export class LinkRepo {
     update(id: number, patch: UpdateLinkInput): Link | null {
         const existing = this.get(id);
         if (!existing) return null;
+        if (existing.kind === 'pixel' && patch.slug === ROOT_SLUG) {
+            throw new BadQueryError(SITE_ROOT);
+        }
+        if (existing.kind === 'pixel') {
+            // A pixel is named by its label and has no address.
+            if (patch.title !== undefined && !patch.title?.trim()) {
+                throw new BadQueryError(PIXEL_LABEL);
+            }
+            if (patch.url) throw new BadQueryError(PIXEL_NO_URL);
+        } else {
+            if (patch.url !== undefined && !patch.url.trim()) throw new BadQueryError(LINK_URL);
+            if (patch.emailImage) throw new BadQueryError(LINK_NO_IMAGE);
+        }
 
         const sets: string[] = [];
         const params: (string | number | null)[] = [];
@@ -218,6 +256,7 @@ export class LinkRepo {
         if (patch.archived !== undefined) column('archived', patch.archived ? 1 : 0);
         if (patch.trackDevice !== undefined) column('track_device', patch.trackDevice ? 1 : 0);
         if (patch.trackMode !== undefined) column('track_mode', patch.trackMode);
+        if (patch.emailImage !== undefined) column('email_image', patch.emailImage ? 1 : 0);
         column('updated_at', this.#now());
 
         try {
@@ -364,7 +403,7 @@ const LINK_COLUMNS: Record<string, string> = {
 /**
  * The links search: words match the slug, destination or title;
  * `slug:`, `destination:` (or `url:`), `title:` and `tag:` match one of them
- * (`:=` for the whole value); `has:webhook`, `has:tag`, `has:tracking` and
+ * (`:=` for the whole value); `has:webhook`, `has:tag`, `has:tracking`, `has:image` and
  * `webhook:<name>` filter. Terms are AND-ed, except the same field twice
  * (`tag:a tag:b`) is either; a leading `-` negates one; "quoted phrases" stay
  * together; `||`, `&&` and brackets combine them as in the click search.
@@ -386,9 +425,11 @@ function linkTermCondition(term: Term): Condition {
             else if (/^tags?$/i.test(value)) {
                 sql = 'EXISTS (SELECT 1 FROM link_tags t WHERE t.link_id = l.id)';
             } else if (value.toLowerCase() === 'tracking') sql = 'l.track_device = 1';
+            // A pixel whose email image records opens.
+            else if (value.toLowerCase() === 'image') sql = 'l.email_image = 1';
             else {
                 throw new BadQueryError(
-                    `Unknown has:${value}. Try has:webhook, has:tag or has:tracking.`
+                    `Unknown has:${value}. Try has:webhook, has:tag, has:tracking or has:image.`
                 );
             }
             break;
@@ -437,6 +478,7 @@ function linkTermCondition(term: Term): Condition {
 function toLink(row: LinkRow, tags: string[]): Link {
     return {
         id: row.id,
+        kind: row.kind,
         slug: row.slug,
         url: row.url,
         title: row.title,
@@ -445,6 +487,7 @@ function toLink(row: LinkRow, tags: string[]): Link {
         archived: row.archived === 1,
         trackDevice: row.track_device === 1,
         trackMode: row.track_mode,
+        emailImage: row.email_image === 1,
         tags,
         createdAt: row.created_at,
         updatedAt: row.updated_at

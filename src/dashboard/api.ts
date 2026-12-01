@@ -215,11 +215,13 @@ function numberParam(params: URLSearchParams, name: string, fallback: number): n
 
 function parseListQuery(req: Request): ListOptions {
     const p = new URL(req.url).searchParams;
+    const kind = p.get('kind');
     return {
         q: p.get('q') ?? undefined,
         tag: p.get('tag') ?? undefined,
         sort: p.get('sort') === 'clicks' ? 'clicks' : 'created',
         archived: p.get('archived') === '1',
+        kind: kind === 'link' || kind === 'pixel' ? kind : undefined,
         limit: numberParam(p, 'limit', 50),
         offset: numberParam(p, 'offset', 0),
         tz: numberParam(p, 'tz', 0),

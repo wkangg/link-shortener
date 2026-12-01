@@ -29,6 +29,7 @@ export function linkSchemas(shortHost: string) {
         archived: z.boolean(),
         trackDevice: z.boolean(),
         trackMode: z.enum(['speed', 'complete']),
+        emailImage: z.boolean(),
         tags: z
             .array(tag)
             .max(20)
@@ -39,22 +40,53 @@ export function linkSchemas(shortHost: string) {
     const root = z.literal(ROOT_SLUG_INPUT).transform(() => ROOT_SLUG);
 
     return {
-        create: z.strictObject({
-            url: fields.url,
-            // Empty or missing: a random slug.
-            slug: root
-                .or(fields.slug)
-                .or(z.literal('').transform(() => null))
-                .optional(),
-            title: fields.title.optional(),
-            redirectType: fields.redirectType.optional(),
-            expiresAt: fields.expiresAt.optional(),
-            trackDevice: fields.trackDevice.optional(),
-            trackMode: fields.trackMode.optional(),
-            tags: fields.tags.optional()
-        }),
+        create: z
+            .strictObject({
+                // A pixel is a script tag (and email image) instead of a redirect.
+                kind: z.enum(['link', 'pixel']).optional(),
+                // A short link's destination. A pixel has none; its title is its label.
+                url: fields.url.or(z.literal('')).optional(),
+                // Empty or missing: a random slug.
+                slug: root
+                    .or(fields.slug)
+                    .or(z.literal('').transform(() => null))
+                    .optional(),
+                title: fields.title.optional(),
+                redirectType: fields.redirectType.optional(),
+                expiresAt: fields.expiresAt.optional(),
+                trackDevice: fields.trackDevice.optional(),
+                trackMode: fields.trackMode.optional(),
+                emailImage: fields.emailImage.optional(),
+                tags: fields.tags.optional()
+            })
+            .superRefine((input, ctx) => {
+                if (input.kind !== 'pixel') {
+                    if (!input.url) {
+                        ctx.addIssue({
+                            code: 'custom',
+                            path: ['url'],
+                            message: 'Enter a full http(s) URL'
+                        });
+                    }
+                    return;
+                }
+                if (!input.title) {
+                    ctx.addIssue({
+                        code: 'custom',
+                        path: ['title'],
+                        message: 'Give the pixel a label'
+                    });
+                }
+                if (input.url) {
+                    ctx.addIssue({
+                        code: 'custom',
+                        path: ['url'],
+                        message: 'A pixel has a label, not an address'
+                    });
+                }
+            }),
         update: z.strictObject({
-            url: fields.url.optional(),
+            url: fields.url.or(z.literal('')).optional(),
             slug: root.or(fields.slug).optional(),
             title: fields.title.optional(),
             redirectType: fields.redirectType.optional(),
@@ -62,6 +94,7 @@ export function linkSchemas(shortHost: string) {
             archived: fields.archived.optional(),
             trackDevice: fields.trackDevice.optional(),
             trackMode: fields.trackMode.optional(),
+            emailImage: fields.emailImage.optional(),
             tags: fields.tags.optional()
         })
     };

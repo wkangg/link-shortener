@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { Link } from '../../../shared/types.ts';
 import { useConfig } from '../config.tsx';
 import { hostOf } from '../format.ts';
+import { scriptSnippet } from '../siteSnippet.ts';
 import { LinkEditor } from './LinkEditor.tsx';
 import { QrDialog } from './QrDialog.tsx';
 import { useToast } from './Toast.tsx';
@@ -26,7 +27,7 @@ export function useCopy() {
     };
 }
 
-/** Copy, QR and Edit for one link, with the dialogs they open. */
+/** Copy, QR and Edit for one link (a site's Copy is its script tag, and it has no QR). */
 export function LinkActions({ link, onChanged, onDeleted }: LinkActionsProps) {
     const { shortOrigin } = useConfig();
     const toast = useToast();
@@ -36,16 +37,31 @@ export function LinkActions({ link, onChanged, onDeleted }: LinkActionsProps) {
 
     return (
         <div className="link-actions">
-            <button
-                type="button"
-                className="button small"
-                onClick={() => void copy(shortUrl, `Copied ${hostOf(shortUrl)}`)}
-            >
-                Copy
-            </button>
-            <button type="button" className="button small" onClick={() => setOpen('qr')}>
-                QR
-            </button>
+            {link.kind === 'pixel' ? (
+                <button
+                    type="button"
+                    className="button small"
+                    title="Copy the pixel’s script tag"
+                    onClick={() =>
+                        void copy(scriptSnippet(shortOrigin, link.slug), 'Copied the script tag')
+                    }
+                >
+                    Copy
+                </button>
+            ) : (
+                <>
+                    <button
+                        type="button"
+                        className="button small"
+                        onClick={() => void copy(shortUrl, `Copied ${hostOf(shortUrl)}`)}
+                    >
+                        Copy
+                    </button>
+                    <button type="button" className="button small" onClick={() => setOpen('qr')}>
+                        QR
+                    </button>
+                </>
+            )}
             <button type="button" className="button small" onClick={() => setOpen('edit')}>
                 Edit
             </button>

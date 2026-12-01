@@ -4,6 +4,9 @@
 // and probes while that loads, so tracking costs the visitor almost no time. In
 // 'complete' mode it probes and reports first, then forwards. A meta refresh
 // forwards anyway if the script fails or JS is off.
+//
+// The same script runs on tracked sites' own pages (trackerJs), with no destination:
+// it probes once the page has painted and reports, and the visitor stays put.
 
 import { CODECS, FONTS } from '../shared/probes.ts';
 
@@ -27,7 +30,8 @@ const KEY_CODES = [
     'Slash'
 ];
 
-// Runs in the visitor's browser. `D` is the destination, `T` the click token.
+// Runs in the visitor's browser. `D` is the destination (null on a tracked site's page,
+// which isn't left), `T` the click token.
 // Every probe is optional: an API that's missing or throws just leaves its field out.
 const SCRIPT = String.raw`(function(){
 var CODECS=${JSON.stringify(CODECS.map(([mime]) => mime))},FONTS=${JSON.stringify(FONTS)},KEYS=${JSON.stringify(KEY_CODES)};
@@ -42,7 +46,7 @@ function hash(t){var h=0x811c9dc5;for(var i=0;i<t.length;i++){h^=t.charCodeAt(i)
 function go(){
   if(left)return;
   left=true;
-  location.replace(D);
+  if(D)location.replace(D);
   // The synchronous probes wait for the refresh rate's frames (they'd block them), at
   // most 0.1 s; they always wait a task, since the browser only sends the destination
   // request once this one yields.
@@ -99,7 +103,8 @@ var bait=document.createElement('div');
 // Each class needs a generic EasyList hiding rule (##.ad_banner etc.); filter lists drop old bait names.
 bait.className='ad_banner ad-slot ad-unit';
 bait.style.cssText='position:absolute;left:-999px;width:1px;height:1px';
-bait.innerHTML='&nbsp;';
+// textContent, not innerHTML: a site enforcing Trusted Types rejects HTML strings.
+bait.textContent='\u00a0';
 document.body.appendChild(bait);
 // Started before the synchronous probes so the browser works on them meanwhile.
 // Each start is wrapped: an API that throws (a stub from a privacy extension) loses only its field.
@@ -123,6 +128,8 @@ var tasks=[
   new Promise(function(r){setTimeout(r,30)}).then(function(){
     var cs=getComputedStyle(bait);
     s.adBlocker=!bait.offsetHeight||cs.display==='none'||cs.visibility==='hidden';
+    // A tracked site's page stays open, so it shouldn't keep the bait.
+    bait.remove();
   })
 ];
 // The synchronous probes.
@@ -146,7 +153,9 @@ if(c){
 s.gpu=tryit(function(){
   var g=document.createElement('canvas').getContext('webgl');
   var x=g.getExtension('WEBGL_debug_renderer_info');
-  return g.getParameter(x?x.UNMASKED_RENDERER_WEBGL:g.RENDERER);
+  var r=g.getParameter(x?x.UNMASKED_RENDERER_WEBGL:g.RENDERER);
+  lose(g);
+  return r;
 });
 s.codecs=tryit(function(){
   var v=document.createElement('video'),a=document.createElement('audio'),M=window.MediaSource;
@@ -200,7 +209,7 @@ s.webgl=tryit(function(){
   function p(k){return g.getParameter(g[k])}
   function pair(k){var v=p(k);return v[0]+'-'+v[1]}
   var x=g.getExtension('WEBGL_debug_renderer_info'),f=g.getShaderPrecisionFormat(g.FRAGMENT_SHADER,g.HIGH_FLOAT);
-  return {
+  var o={
     version:p('VERSION'),
     shading:p('SHADING_LANGUAGE_VERSION'),
     vendor:x?g.getParameter(x.UNMASKED_VENDOR_WEBGL):p('VENDOR'),
@@ -221,6 +230,8 @@ s.webgl=tryit(function(){
     antialias:g.getContextAttributes().antialias,
     extensions:g.getSupportedExtensions()
   };
+  lose(g);
+  return o;
 });
 s.mediaFeatures=tryit(function(){
   function q(m){return matchMedia(m).matches}
@@ -274,7 +285,8 @@ s.historyLength=history.length;
 s.visibility=document.prerendering?'prerender':document.visibilityState;
 s.navType=tryit(function(){return performance.getEntriesByType('navigation')[0].type});
 s.opener=!!window.opener;
-if(document.referrer)s.pageReferrer=document.referrer.slice(0,500);
+// Not on a tracked site's page: the loader already sent it (as r), where secrets are dropped.
+if(D&&document.referrer)s.pageReferrer=document.referrer.slice(0,500);
 // The real browser behind a Chrome-like user agent.
 s.brand=tryit(function(){
   if(n.brave&&typeof n.brave.isBrave==='function')return 'Brave';
@@ -337,6 +349,8 @@ s.blockedStorage=tryit(function(){
   return b;
 });
 }
+// Frees a probe's WebGL context now, rather than holding one of the page's few.
+function lose(g){tryit(function(){g.getExtension('WEBGL_lose_context').loseContext()})}
 function incognito(){
   var st=n.storage;
   if(!st)return Promise.resolve(null);
@@ -483,6 +497,11 @@ function cloak(src: string): string {
 
 const CLOAKED_SCRIPT = cloak(SCRIPT);
 
+// Not cloaked on tracked sites: their Content-Security-Policy may not allow eval.
+const PLAIN_SCRIPT = new Bun.Transpiler({ loader: 'js', minifyWhitespace: true }).transformSync(
+    SCRIPT
+);
+
 function escapeHtml(value: string): string {
     return value
         .replaceAll('&', '&amp;')
@@ -512,6 +531,19 @@ export function interstitialHtml(destination: string, token: string, complete = 
 <p>Redirecting to <a href="${href}">${escapeHtml(hostOf(destination))}</a>…</p>
 <script>var D=${jsString(destination)},T=${jsString(token)},P=${jsString(SIGNALS_PATH)},C=${complete ? 1 : 0};${CLOAKED_SCRIPT}</script>
 </body></html>`;
+}
+
+/**
+ * The script a tracked site's page loads (redirect/handler.ts records the view as it's
+ * served). It reports the device signals for `token` to `signalsUrl`, on the short
+ * domain. Its variables stay inside one function, so the page's own globals are safe.
+ * The probes hold the main thread for a moment, so they start only once the page has
+ * loaded and the browser is idle (at most 2 s later), out of the way of the site's own
+ * loading and hydration. A visitor who leaves (or hides the page) before then still
+ * reports, with nothing but the token, so the view counts as having run JavaScript.
+ */
+export function trackerJs(token: string, signalsUrl: string): string {
+    return `(function(){var D=null,T=${jsString(token)},P=${jsString(signalsUrl)},C=0,begun=false;function early(){if(begun)return;begun=true;var b=JSON.stringify({t:T,partial:true});if(!(navigator.sendBeacon&&navigator.sendBeacon(P,b)))fetch(P,{method:'POST',body:b,keepalive:true}).catch(function(){})}addEventListener('pagehide',early);document.addEventListener('freeze',early);document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden')early()});function start(){if(begun)return;begun=true;${PLAIN_SCRIPT}}function r(){if(document.readyState!=='complete')return addEventListener('load',r,{once:true});if(window.requestIdleCallback)requestIdleCallback(start,{timeout:2000});else setTimeout(start,1)}r()})();`;
 }
 
 function hostOf(url: string): string {
