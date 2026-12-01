@@ -11,11 +11,12 @@ export const LINK_SEARCH_FIELDS: readonly SearchField[] = [
 ];
 
 /**
- * How the links search's fields read (a `SearchDialect`): `url:` is `destination:`, and
- * other `name:value` terms are text.
+ * How the links search's fields read (a `SearchDialect`): `url:` is `destination:`, the
+ * Pixels page's `id:` and `label:` are `slug:` and `title:`, and other `name:value` terms
+ * are text.
  */
 export const LINK_SEARCH_DIALECT = {
-    aliases: { url: 'destination' },
+    aliases: { url: 'destination', id: 'slug', label: 'title' } as Record<string, string>,
     fields: new Set(['slug', 'destination', 'title', 'tag', 'webhook'])
 };
 
@@ -25,10 +26,10 @@ export const LINK_SEARCH_HAS: readonly SearchField[] = [
     { name: 'tracking', hint: 'detailed device tracking is on' }
 ];
 
-/** The same search on the Pixels page: no destination, and the slug is the id. */
+/** The same search on the Pixels page: no destination, the slug is the id and the title the label. */
 export const PIXEL_SEARCH_FIELDS: readonly SearchField[] = [
-    { name: 'slug', hint: 'pixel id, e.g. slug:blog' },
-    { name: 'title', hint: 'label' },
+    { name: 'id', hint: 'pixel id, e.g. id:blog (or slug:)' },
+    { name: 'label', hint: 'label (or title:)' },
     { name: 'tag', hint: 'tag, e.g. tag:promo' },
     { name: 'webhook', hint: 'webhook name, e.g. webhook:discord' },
     { name: 'has', hint: 'e.g. has:image' }

@@ -396,13 +396,12 @@ const LIKE = String.raw`LIKE ? ESCAPE '\'`;
 const LINK_COLUMNS: Record<string, string> = {
     slug: 'l.slug',
     destination: 'l.url',
-    url: 'l.url',
     title: "COALESCE(l.title, '')"
 };
 
 /**
  * The links search: words match the slug, destination or title;
- * `slug:`, `destination:` (or `url:`), `title:` and `tag:` match one of them
+ * `slug:` (or `id:`), `destination:` (or `url:`), `title:` (or `label:`) and `tag:` match one of them
  * (`:=` for the whole value); `has:webhook`, `has:tag`, `has:tracking`, `has:image` and
  * `webhook:<name>` filter. Terms are AND-ed, except the same field twice
  * (`tag:a tag:b`) is either; a leading `-` negates one; "quoted phrases" stay
@@ -419,7 +418,8 @@ function linkTermCondition(term: Term): Condition {
     const value = term.value.replace(/^=/, '');
     const params: string[] = [];
     let sql: string;
-    switch (term.field ?? '') {
+    const field = term.field && (LINK_SEARCH_DIALECT.aliases[term.field] ?? term.field);
+    switch (field ?? '') {
         case 'has':
             if (/^webhooks?$/i.test(value)) sql = `EXISTS (${LINK_WEBHOOKS})`;
             else if (/^tags?$/i.test(value)) {
@@ -454,9 +454,8 @@ function linkTermCondition(term: Term): Condition {
         }
         case 'slug':
         case 'destination':
-        case 'url':
         case 'title': {
-            const column = LINK_COLUMNS[term.field ?? ''] ?? 'l.slug';
+            const column = LINK_COLUMNS[field ?? ''] ?? 'l.slug';
             const exact = term.value.startsWith('=');
             sql = exact
                 ? `${column} = ?${column === 'l.url' ? '' : ' COLLATE NOCASE'}`

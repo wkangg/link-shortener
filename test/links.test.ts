@@ -68,6 +68,10 @@ describe('LinkRepo', () => {
         expect(repo.list({ q: '-has:image' }).links.map(l => l.id)).toEqual([link.id]);
         expect(repo.list({ kind: 'pixel' }).links.map(l => l.id)).toEqual([site.id]);
         expect(repo.list({ kind: 'link' }).links.map(l => l.id)).toEqual([link.id]);
+        // The Pixels page's id: and label: are slug: and title:.
+        for (const q of ['id:blog', 'slug:blog', 'label:=blog', 'title:=Blog']) {
+            expect(repo.list({ q }).links.map(l => l.id)).toEqual([site.id]);
+        }
         expect(repo.list().total).toBe(2);
         // The script's path has no room for the root link's empty slug.
         expect(() => repo.create({ kind: 'pixel', title: 'X', slug: '' })).toThrow();
