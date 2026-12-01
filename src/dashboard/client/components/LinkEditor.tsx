@@ -54,7 +54,6 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
     const [expires, setExpires] = useState(toLocalInput(link.expiresAt));
     const [trackDevice, setTrackDevice] = useState(link.trackDevice);
     const [trackMode, setTrackMode] = useState<TrackMode>(link.trackMode);
-    const [emailImage, setEmailImage] = useState(link.emailImage);
     const [utm, setUtm] = useState(() => utmOf(link.url));
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [saving, setSaving] = useState(false);
@@ -64,9 +63,6 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
     // can land while the editor is still fading out, and the heading shouldn't change then.
     // eslint-disable-next-line react/hook-use-state -- a snapshot; it never changes
     const [openedSlug] = useState(link.slug);
-    // Likewise the email image it opened with: only a change made here is sent.
-    // eslint-disable-next-line react/hook-use-state -- a snapshot; it never changes
-    const [openedEmailImage] = useState(link.emailImage);
     // A pixel has no redirect: a label instead of a destination, and no UTM tags,
     // redirect type or tracking page.
     const site = link.kind === 'pixel';
@@ -88,10 +84,7 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
             const saved = await api.updateLink(
                 link.id,
                 site
-                    ? {
-                          ...common,
-                          ...(emailImage !== openedEmailImage && { emailImage })
-                      }
+                    ? common
                     : {
                           ...common,
                           url: withUtm(url.trim(), utm),
@@ -233,22 +226,6 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
                         </label>
                     )}
                 </div>
-                {site && (
-                    <label className="checkbox track-device">
-                        <input
-                            type="checkbox"
-                            checked={emailImage}
-                            onChange={e => setEmailImage(e.target.checked)}
-                        />
-                        <span>
-                            Record views with an image (emails and no-JavaScript)
-                            <small>
-                                Off by default: anyone with the image’s address can add views by
-                                loading it.
-                            </small>
-                        </span>
-                    </label>
-                )}
                 {!site && (
                     <label className="checkbox track-device">
                         <input
