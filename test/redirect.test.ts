@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { type CachedLink, LinkCache } from '../src/redirect/cache.ts';
 import {
     createRedirectHandler,
+    isSecretParam,
     mergeQuery,
     pathOf,
     splitUrl,
@@ -295,6 +296,49 @@ describe('site tracking', () => {
         expect(recorded[0]?.query).toBe('utm_source=nl&ref=ig');
         expect(recorded[0]?.url).toBe('https://blog.example/reset?utm_source=nl&ref=ig');
         expect(recorded[0]?.page).toBe('/reset');
+    });
+
+    test('secret-looking parameters are dropped from the referrer too', () => {
+        const { get, recorded } = setup({ site1: SITE });
+        const r = 'https://auth.example/cb?code=1&utm_source=x#t=2';
+        get(`/_/t/site1.js?u=${encodeURIComponent(page)}&r=${encodeURIComponent(r)}`);
+        expect(recorded[0]?.referrer).toBe('https://auth.example/cb?utm_source=x');
+    });
+
+    test.each([
+        'token',
+        'access_token',
+        'accessToken',
+        'idToken',
+        'resetToken',
+        'apiKey',
+        'apikey',
+        'api_key',
+        'sessionId',
+        'sessionid',
+        'PHPSESSID',
+        'jsessionid',
+        'passwd',
+        'userEmail',
+        'user[email]',
+        'user[password]',
+        'X-Amz-Signature'
+    ])('%s looks like a secret', name => {
+        expect(isSecretParam(name)).toBe(true);
+    });
+
+    test.each(['ref', 'utm_source', 'page', 'q', 'lang', 'keyword', 'monkey', 'gclid'])(
+        '%s is kept',
+        name => {
+            expect(isSecretParam(name)).toBe(false);
+        }
+    );
+
+    test('a visitor who leaves before the probes start still reports', async () => {
+        const { get } = setup({ site1: SITE });
+        const js = await get(script()).text();
+        expect(js).toContain("addEventListener('pagehide',early)");
+        expect(js).toContain('partial:true');
     });
 
     test('the tracker waits for the page to load before probing', async () => {

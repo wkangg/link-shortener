@@ -34,10 +34,27 @@ const PIXEL_PATH = '/_/p.gif';
 const MAX_PAGE_URL = 2048;
 /**
  * Page query parameters a site's view doesn't keep: their names suggest secrets, like the
- * tokens and codes on password-reset and sign-in pages.
+ * tokens and codes on password-reset and sign-in pages. Matched as a word of the name
+ * (`reset_token`, `user[email]`, and `resetToken` once camelCase is split), or glued
+ * forms that are common on their own (`apikey`, `PHPSESSID`).
  */
 const SECRET_PARAM_RE =
-    /(?:^|[_-])(?:token|code|secret|pass(?:word)?|pwd|auth|session|sid|sig(?:nature)?|key|jwt|otp|nonce|state|email)(?:$|[_-])/i;
+    /(?:^|[^a-z\d])(?:token|code|secret|pass(?:word|wd)?|pwd|auth|session|sid|sig(?:nature)?|key|jwt|otp|nonce|state|email|apikey|sessionid|sessid|phpsessid|jsessionid)(?:$|[^a-z\d])/i;
+
+/** Whether a query parameter's name suggests a secret (SECRET_PARAM_RE). */
+export function isSecretParam(name: string): boolean {
+    return SECRET_PARAM_RE.test(name.replaceAll(/([a-z\d])([A-Z])/g, '$1_$2'));
+}
+
+/** Drops a URL's fragment and the query parameters that look like secrets, in place. */
+function scrub(url: URL): URL {
+    url.hash = '';
+    // A copy of the keys: deleting while iterating the live list would skip some.
+    for (const key of new Set(url.searchParams.keys())) {
+        if (isSecretParam(key)) url.searchParams.delete(key);
+    }
+    return url;
+}
 
 /** A transparent 1x1 GIF. */
 const PIXEL_GIF = Uint8Array.from(
@@ -125,17 +142,12 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         const ua = req.headers.get('user-agent') ?? '';
         // The script sends the page's URL and referrer. The pixel can't, so its page is the
         // Referer header (often only the site's origin) unless the snippet put it in `u`.
-        const page = parseUrl(params.get('u') ?? req.headers.get('referer') ?? '');
-        if (page) {
-            page.hash = '';
-            // A copy of the keys: deleting while iterating the live list would skip some.
-            for (const key of new Set(page.searchParams.keys())) {
-                if (SECRET_PARAM_RE.test(key)) page.searchParams.delete(key);
-            }
-        }
-        let referrer = (params.get('r') ?? '').slice(0, MAX_PAGE_URL);
+        const raw = parseUrl(params.get('u') ?? req.headers.get('referer') ?? '');
+        const page = raw && scrub(raw);
+        // Another site's URL can carry secrets too, when its Referrer-Policy sends it whole.
+        const from = parseUrl(params.get('r') ?? '');
         // Moving between the site's own pages isn't a referral.
-        if (page && parseUrl(referrer)?.host === page.host) referrer = '';
+        const referrer = from && from.host !== page?.host ? scrub(from).href : '';
         const token = withToken && !isBot(ua) ? crypto.randomUUID() : null;
         clicks.push({
             ...headerFacts(req, server, ua),

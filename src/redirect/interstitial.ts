@@ -285,7 +285,8 @@ s.historyLength=history.length;
 s.visibility=document.prerendering?'prerender':document.visibilityState;
 s.navType=tryit(function(){return performance.getEntriesByType('navigation')[0].type});
 s.opener=!!window.opener;
-if(document.referrer)s.pageReferrer=document.referrer.slice(0,500);
+// Not on a tracked site's page: the loader already sent it (as r), where secrets are dropped.
+if(D&&document.referrer)s.pageReferrer=document.referrer.slice(0,500);
 // The real browser behind a Chrome-like user agent.
 s.brand=tryit(function(){
   if(n.brave&&typeof n.brave.isBrave==='function')return 'Brave';
@@ -538,10 +539,11 @@ export function interstitialHtml(destination: string, token: string, complete = 
  * domain. Its variables stay inside one function, so the page's own globals are safe.
  * The probes hold the main thread for a moment, so they start only once the page has
  * loaded and the browser is idle (at most 2 s later), out of the way of the site's own
- * loading and hydration.
+ * loading and hydration. A visitor who leaves (or hides the page) before then still
+ * reports, with nothing but the token, so the view counts as having run JavaScript.
  */
 export function trackerJs(token: string, signalsUrl: string): string {
-    return `(function(){var D=null,T=${jsString(token)},P=${jsString(signalsUrl)},C=0;function start(){${PLAIN_SCRIPT}}function r(){if(document.readyState!=='complete')return addEventListener('load',r,{once:true});if(window.requestIdleCallback)requestIdleCallback(start,{timeout:2000});else setTimeout(start,1)}r()})();`;
+    return `(function(){var D=null,T=${jsString(token)},P=${jsString(signalsUrl)},C=0,begun=false;function early(){if(begun)return;begun=true;var b=JSON.stringify({t:T,partial:true});if(!(navigator.sendBeacon&&navigator.sendBeacon(P,b)))fetch(P,{method:'POST',body:b,keepalive:true}).catch(function(){})}addEventListener('pagehide',early);document.addEventListener('freeze',early);document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden')early()});function start(){if(begun)return;begun=true;${PLAIN_SCRIPT}}function r(){if(document.readyState!=='complete')return addEventListener('load',r,{once:true});if(window.requestIdleCallback)requestIdleCallback(start,{timeout:2000});else setTimeout(start,1)}r()})();`;
 }
 
 function hostOf(url: string): string {
