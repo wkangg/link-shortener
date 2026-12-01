@@ -111,8 +111,8 @@ const FIELD = String.raw`(?:query|param)\.[\w.~-]+|[a-z_]+`;
 const UNFINISHED_RE = new RegExp(String.raw`^(?:${FIELD}):=?$`, 'i');
 const MAX_PARAM_KEY = 64;
 
-/** Every column free text is matched against. */
-const ALL_TEXT = [...new Set(Object.values(TEXT_FIELDS).flat())];
+/** Every column free text is matched against. `via` is a code (script, email), not text. */
+const ALL_TEXT = [...new Set(Object.values(TEXT_FIELDS).flat())].filter(c => c !== 'c.via');
 const SLUG_LIKE = String.raw`c.link_id IN (SELECT id FROM links WHERE slug LIKE ? ESCAPE '\')`;
 const SLUG_IS = 'c.link_id IN (SELECT id FROM links WHERE slug = ? COLLATE NOCASE)';
 
@@ -472,6 +472,8 @@ function termCondition(
         if (exact !== null) return { sql: SLUG_IS, params: [exact === '/' ? '' : exact] };
         return { sql: SLUG_LIKE, params: [likePattern(term.value)] };
     }
+    // Always exact: `via:script` shouldn't also match noscript.
+    if (name === 'via') return equalsAny(['c.via'], exact ?? term.value);
     const text = TEXT_FIELDS[name];
     if (text) return exact === null ? containsAny(text, term.value) : equalsAny(text, exact);
     const number = NUMBER_FIELDS[name];

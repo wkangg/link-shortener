@@ -316,6 +316,7 @@ describe("what recorded a pixel's view", () => {
     const stats3 = new Stats(db3);
     const T = Date.UTC(2026, 0, 1);
     const qv = (filters: string[] = []): StatsQuery => ({ from: T, to: T + DAY, tz: 0, filters });
+    const search = (q: string) => stats3.summary({ ...qv(), q }).clicks;
 
     beforeAll(() => {
         db3.run(
@@ -338,6 +339,17 @@ describe("what recorded a pixel's view", () => {
             ['noscript', 'No-JavaScript image', 1],
             [null, 'Unknown', 1]
         ]);
+    });
+
+    test('searches match it exactly, and free text leaves it alone', () => {
+        expect(search('via:script')).toBe(2);
+        expect(search('via:noscript')).toBe(1);
+        expect(search('-has:via')).toBe(1);
+        expect(search('script')).toBe(0);
+    });
+
+    test('history says each view is a pixel, so details can show Unknown', () => {
+        expect(stats3.history(qv()).clicks.every(c => c.kind === 'pixel')).toBe(true);
     });
 
     test('can be searched and is in history and the CSV', () => {

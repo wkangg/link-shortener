@@ -385,7 +385,7 @@ export class Stats {
                     Record<Probes | Json, string | null>,
                 Param[]
             >(
-                `SELECT c.id, c.ts, c.link_id AS linkId, l.slug, c.ip, c.user_agent AS userAgent,
+                `SELECT c.id, c.ts, c.link_id AS linkId, l.slug, COALESCE(l.kind, 'link') AS kind, c.ip, c.user_agent AS userAgent,
                         c.country, c.region, c.city, c.referrer, c.page, c.via, c.source, c.via_qr AS qr,
                         c.device, c.browser, c.os, c.os_version AS osVersion, c.is_bot AS bot, c.bot_name AS botName,
                         c.is_datacenter AS isDatacenter, c.vpn, c.scraper, c.fingerprint,
@@ -605,7 +605,7 @@ export class Stats {
 
 function emptyLabel(dim: string): string {
     if (dim === 'referrer') return 'Direct / none';
-    // Views recorded before the pixel kept what recorded them.
+    // Views from before `via` was recorded, and images that didn't say which.
     if (dim === 'via') return 'Unknown';
     return '(none)';
 }

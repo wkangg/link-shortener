@@ -103,6 +103,12 @@ describe('signing', () => {
 });
 
 describe('payload', () => {
+    test("a pixel view's via is read from the database", () => {
+        const { links, insertClick, read } = setup();
+        const link = links.create({ url: 'https://example.com' });
+        expect(read(insertClick(link.id, { via: 'email' }))?.via).toBe('email');
+    });
+
     test('link.clicked carries the link, click and flags, without IP by default', () => {
         const { links, insertClick, read } = setup();
         const link = links.create({ url: 'https://example.com', slug: 'GitHub', tags: ['dev'] });

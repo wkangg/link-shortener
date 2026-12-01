@@ -68,7 +68,7 @@ describe('database', () => {
         db.close();
     });
 
-    test("0005 marks earlier pixel views with a token as the script tag's", () => {
+    test("0005 marks earlier pixel views that had a token as the script tag's", () => {
         const dir = path.join(tmp, 'migrations-0004');
         mkdirSync(dir);
         const copy = (name: string) =>
@@ -81,14 +81,16 @@ describe('database', () => {
             "INSERT INTO links (id, slug, url, kind, title, created_at, updated_at) VALUES (1, 'p', '', 'pixel', 'P', 0, 0), (2, 'l', 'https://a.example', 'link', NULL, 0, 0)"
         );
         db.run(
-            "INSERT INTO clicks (id, link_id, ts, token) VALUES (1, 1, 0, 't1'), (2, 1, 0, NULL), (3, 2, 0, 't3')"
+            // As use leaves them: the token is cleared once the view reports (js = 1) or
+            // expires (js = 0); images and bots never get one (js NULL).
+            'INSERT INTO clicks (id, link_id, ts, js) VALUES (1, 1, 0, 1), (2, 1, 0, 0), (3, 1, 0, NULL), (4, 2, 0, 0)'
         );
         for (const f of files) copy(f);
         migrate(db, dir);
         const via = db
             .query<{ via: string | null }, []>('SELECT via FROM clicks ORDER BY id')
             .all();
-        expect(via.map(r => r.via)).toEqual(['script', null, null]);
+        expect(via.map(r => r.via)).toEqual(['script', 'script', null, null]);
         db.close();
     });
 
