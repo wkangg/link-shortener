@@ -162,7 +162,7 @@ interface WebhookClick {
     referrerHost: string | null;
     /** The path of the site's page viewed; null on short links. */
     page: string | null;
-    /** What recorded a pixel's view: script, email or noscript; null on short links. */
+    /** What recorded a pixel's view: script, email or noscript; null on short links or when unknown. */
     via: PixelVia | null;
     qr: boolean;
     device: string | null;

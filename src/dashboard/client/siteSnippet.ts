@@ -24,7 +24,7 @@ export function scriptSnippet(shortOrigin: string, slug: string): string {
 
 /**
  * The image pixel for emails, which can't run scripts. Inline styles: email clients drop
- * <style>. `via=email` marks its views (one without it, from an older email, counts as one too).
+ * <style>. `via=email` marks its views; an image without it is recorded as unknown.
  */
 export function emailPixelSnippet(shortOrigin: string, slug: string): string {
     return `<img src="${shortOrigin}/_/p/${slug}.gif?via=email" alt="" width="1" height="1" style="display:block;width:1px;height:1px;border:0">`;

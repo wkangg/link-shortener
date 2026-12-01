@@ -226,7 +226,7 @@ export interface ClickHistoryRow {
     referrer: string | null;
     /** The path of a site's page the view came from; null on short links. */
     page: string | null;
-    /** What recorded a pixel's view; null on short links, and on views from before it was kept. */
+    /** What recorded a pixel's view; null on short links, and when it's unknown. */
     via: PixelVia | null;
     source: string;
     qr: boolean;
@@ -452,8 +452,8 @@ export interface RawClick {
     token: string | null;
     /** A site's page URL the view came from; absent for short links. */
     page?: string;
-    /** What recorded a pixel's view; absent for short links. */
-    via?: PixelVia;
+    /** What recorded a pixel's view; absent for short links, null when an image didn't say. */
+    via?: PixelVia | null;
 }
 
 export interface ClickSink {

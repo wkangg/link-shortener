@@ -28,7 +28,8 @@ export interface RedirectHandlerOptions {
 export const TRACKER_PREFIX = '/_/t/';
 /**
  * A tracked site's image pixel, for emails: `/_/p/<slug>.gif`, or `/_/p.gif?id=<slug>`.
- * Its snippets add `via=email`, or `via=noscript` for the <noscript> fallback on a site's pages.
+ * Its snippets add `via=email`, or `via=noscript` for the <noscript> fallback on a site's pages;
+ * an image without either is recorded with no `via`.
  */
 export const PIXEL_PREFIX = '/_/p/';
 const TRACKER_PATH = '/_/t.js';
@@ -62,6 +63,11 @@ function scrub(url: URL): URL {
         if (isSecretParam(key)) url.searchParams.delete(key);
     }
     return url;
+}
+
+/** What loaded a pixel's image, from its `via`; null when it didn't say. */
+function imageVia(via: string | null): PixelVia | null {
+    return via === 'email' || via === 'noscript' ? via : null;
 }
 
 /** A transparent 1x1 GIF. */
@@ -145,7 +151,7 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         site: CachedLink,
         t: number,
         params: URLSearchParams,
-        via: PixelVia
+        via: PixelVia | null
     ): string | null {
         const withToken = via === 'script';
         const ua = req.headers.get('user-agent') ?? '';
@@ -201,9 +207,9 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         if (pixel && !site.emailImage) return gif();
         // HEAD isn't a view, as on short links.
         if (req.method === 'HEAD') return script ? javascript('') : gif();
-        // The snippets say `via=email` or `via=noscript`. Images in emails sent before they
-        // did have neither, so anything else is an email.
-        const via = script ? 'script' : params.get('via') === 'noscript' ? 'noscript' : 'email';
+        // The image's snippets say `via=email` or `via=noscript`. Without either (an email
+        // sent before they did, or a hand-made tag), what loaded it is unknown.
+        const via = script ? 'script' : imageVia(params.get('via'));
         const token = recordView(req, server, site, t, params, via);
         if (pixel) return gif();
         return javascript(token ? trackerJs(token, signalsUrl) : '');

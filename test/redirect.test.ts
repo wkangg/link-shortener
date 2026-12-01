@@ -398,7 +398,7 @@ describe('site tracking', () => {
         expect(recorded[0]?.token).toBeNull();
     });
 
-    test('each view says whether the script tag, an email or the noscript image recorded it', () => {
+    test('each view says whether the script tag, an email or the noscript image recorded it, or null for an unmarked image', () => {
         const { get, recorded } = setup({ site1: SITE });
         get(script());
         get('/_/p/site1.gif');
@@ -408,11 +408,11 @@ describe('site tracking', () => {
         get('/_/p/site1.gif?via=other');
         expect(recorded.map(c => c.via)).toEqual([
             'script',
-            'email',
+            null,
             'email',
             'noscript',
             'noscript',
-            'email'
+            null
         ]);
     });
 

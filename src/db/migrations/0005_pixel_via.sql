@@ -1,6 +1,6 @@
 -- Pixels only: what recorded the view. 'script' is the script tag, 'email' the
 -- image in an email, and 'noscript' the same image in a page's <noscript>
--- fallback. NULL on clicks on short links.
+-- fallback. NULL on clicks on short links, and on images that didn't say which.
 ALTER TABLE clicks ADD COLUMN via TEXT CHECK (via IN ('script', 'email', 'noscript'));
 
 -- Earlier views didn't say. Only the script tag hands out a token, so those are
