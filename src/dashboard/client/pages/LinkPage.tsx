@@ -69,12 +69,16 @@ export function LinkPage({ id }: { id: number }) {
                         {!site && <span className="slug-host">{hostOf(shortOrigin)}/</span>}
                         {link.slug}
                     </h1>
-                    <p className="destination">
-                        {link.title && <strong>{link.title} </strong>}
-                        <a href={link.url} target="_blank" rel="noreferrer">
-                            {link.url}
-                        </a>
-                    </p>
+                    {(link.title || link.url) && (
+                        <p className="destination">
+                            {link.title && <strong>{link.title} </strong>}
+                            {link.url && (
+                                <a href={link.url} target="_blank" rel="noreferrer">
+                                    {link.url}
+                                </a>
+                            )}
+                        </p>
+                    )}
                     <p className="link-meta">
                         <span>Created {formatDateTime(link.createdAt)}</span>
                         {link.expiresAt !== null && (

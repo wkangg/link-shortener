@@ -196,7 +196,7 @@ It runs on the Workers free plan (100,000 requests a day) and redirects pass thr
 
 ## Site tracking
 
-Add a pixel under **Pixels** with your site's address (and, optionally, your own id). Its page has the snippet to paste before `</head>` on every page:
+Add a pixel under **Pixels**, optionally with your site's address (leave it out for one used only in emails) and your own id. Its page has the snippet to paste before `</head>` on every page:
 
 ```html
 <script>

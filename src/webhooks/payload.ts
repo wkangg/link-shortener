@@ -144,7 +144,7 @@ interface WebhookLink {
     slug: string;
     /** Null for a site, which has no short URL. */
     shortUrl: string | null;
-    /** The destination, or a site's address. */
+    /** The destination, or a pixel's site address (empty when it has none). */
     url: string;
     title: string | null;
     tags: string[];

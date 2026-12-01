@@ -188,7 +188,7 @@ export class LinkRepo {
                     const row = insert.get(
                         input.kind ?? 'link',
                         slug,
-                        input.url,
+                        input.url ?? '',
                         input.title ?? null,
                         input.redirectType ?? 302,
                         input.expiresAt ?? null,
@@ -219,6 +219,10 @@ export class LinkRepo {
         if (!existing) return null;
         if (existing.kind === 'pixel' && patch.slug === ROOT_SLUG) {
             throw new BadQueryError(SITE_ROOT);
+        }
+        // Only a pixel can go without an address; a short link needs somewhere to go.
+        if (existing.kind !== 'pixel' && patch.url === '') {
+            throw new BadQueryError('A short link needs a destination');
         }
 
         const sets: string[] = [];

@@ -109,14 +109,15 @@ export function clickEmbed(event: LinkClickedEvent, dashOrigin: string): Discord
         color: flags ? COLOR_FLAGGED : COLOR,
         timestamp: click.ts,
         fields,
-        footer: { text: `→ ${clip(link.url, FOOTER_URL_MAX)}` }
+        ...(link.url && { footer: { text: `→ ${clip(link.url, FOOTER_URL_MAX)}` } })
     };
 }
 
-/** The short URL without its scheme, or a site's host. */
+/** The short URL without its scheme, or a pixel's site host (or its title or id, without one). */
 function labelOf(link: LinkClickedEvent['data']['link']): string {
     if (link.shortUrl !== null) return link.shortUrl.replace(/^https?:\/\//, '');
-    return URL.canParse(link.url) ? new URL(link.url).host : link.url;
+    if (URL.canParse(link.url)) return new URL(link.url).host;
+    return link.title ? plain(link.title) : `pixel ${link.slug}`;
 }
 
 /** The embed text Discord counts toward MESSAGE_MAX. */

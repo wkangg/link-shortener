@@ -40,25 +40,31 @@ export function linkSchemas(shortHost: string) {
     const root = z.literal(ROOT_SLUG_INPUT).transform(() => ROOT_SLUG);
 
     return {
-        create: z.strictObject({
-            // A pixel is a script tag (and email image) instead of a redirect.
-            kind: z.enum(['link', 'pixel']).optional(),
-            url: fields.url,
-            // Empty or missing: a random slug.
-            slug: root
-                .or(fields.slug)
-                .or(z.literal('').transform(() => null))
-                .optional(),
-            title: fields.title.optional(),
-            redirectType: fields.redirectType.optional(),
-            expiresAt: fields.expiresAt.optional(),
-            trackDevice: fields.trackDevice.optional(),
-            trackMode: fields.trackMode.optional(),
-            emailImage: fields.emailImage.optional(),
-            tags: fields.tags.optional()
-        }),
+        create: z
+            .strictObject({
+                // A pixel is a script tag (and email image) instead of a redirect.
+                kind: z.enum(['link', 'pixel']).optional(),
+                // A pixel's site address is optional (one used only in emails has none).
+                url: fields.url.or(z.literal('')).optional(),
+                // Empty or missing: a random slug.
+                slug: root
+                    .or(fields.slug)
+                    .or(z.literal('').transform(() => null))
+                    .optional(),
+                title: fields.title.optional(),
+                redirectType: fields.redirectType.optional(),
+                expiresAt: fields.expiresAt.optional(),
+                trackDevice: fields.trackDevice.optional(),
+                trackMode: fields.trackMode.optional(),
+                emailImage: fields.emailImage.optional(),
+                tags: fields.tags.optional()
+            })
+            .refine(input => input.kind === 'pixel' || Boolean(input.url), {
+                path: ['url'],
+                error: 'Enter a full http(s) URL'
+            }),
         update: z.strictObject({
-            url: fields.url.optional(),
+            url: fields.url.or(z.literal('')).optional(),
             slug: root.or(fields.slug).optional(),
             title: fields.title.optional(),
             redirectType: fields.redirectType.optional(),

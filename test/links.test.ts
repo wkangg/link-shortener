@@ -51,7 +51,7 @@ describe('LinkRepo', () => {
         expect(repo.update(999, { title: 'x' })).toBeNull();
     });
 
-    test('sites are links of their own kind, listed apart from short links', () => {
+    test('pixels are links of their own kind, listed apart from short links', () => {
         const { repo } = setup();
         const link = repo.create({ url: 'https://a.com' });
         const site = repo.create({ kind: 'pixel', url: 'https://blog.example', slug: 'blog' });
@@ -64,6 +64,16 @@ describe('LinkRepo', () => {
         // The script's path has no room for the root link's empty slug.
         expect(() => repo.create({ kind: 'pixel', url: 'https://x.com', slug: '' })).toThrow();
         expect(() => repo.update(site.id, { slug: '' })).toThrow();
+    });
+
+    test('a pixel can go without a site address; a short link can’t', () => {
+        const { repo } = setup();
+        const pixel = repo.create({ kind: 'pixel', slug: 'news' });
+        expect(pixel.url).toBe('');
+        expect(repo.update(pixel.id, { url: 'https://a.com' })?.url).toBe('https://a.com');
+        expect(repo.update(pixel.id, { url: '' })?.url).toBe('');
+        const link = repo.create({ url: 'https://a.com' });
+        expect(() => repo.update(link.id, { url: '' })).toThrow();
     });
 
     test('delete removes the link, its tags and its clicks', () => {
@@ -147,5 +157,13 @@ describe('link validation', () => {
         expect(create.safeParse({ url: 'https://x.com', redirectType: 200 }).success).toBe(false);
         expect(create.safeParse({ url: 'https://x.com', extra: 1 }).success).toBe(false);
         expect(update.safeParse({ tags: ['bad tag'] }).success).toBe(false);
+    });
+
+    test('only a pixel may leave its address out', () => {
+        expect(create.safeParse({ kind: 'pixel' }).success).toBe(true);
+        expect(create.safeParse({ kind: 'pixel', url: '' }).success).toBe(true);
+        expect(create.safeParse({}).success).toBe(false);
+        expect(create.safeParse({ url: '' }).success).toBe(false);
+        expect(create.safeParse({ kind: 'pixel', url: 'nope' }).success).toBe(false);
     });
 });

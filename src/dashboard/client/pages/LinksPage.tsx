@@ -282,17 +282,25 @@ function LinkRow({
                         {link.slug}
                     </button>
                 )}
-                <button
-                    type="button"
-                    className="destination"
-                    title={`Copy ${link.url}`}
-                    onClick={() =>
-                        void copy(link.url, site ? 'Copied address' : 'Copied destination')
-                    }
-                >
-                    {link.title && <strong>{link.title} </strong>}
-                    {link.url}
-                </button>
+                {link.url ? (
+                    <button
+                        type="button"
+                        className="destination"
+                        title={`Copy ${link.url}`}
+                        onClick={() =>
+                            void copy(link.url, site ? 'Copied address' : 'Copied destination')
+                        }
+                    >
+                        {link.title && <strong>{link.title} </strong>}
+                        {link.url}
+                    </button>
+                ) : (
+                    link.title && (
+                        <p className="destination">
+                            <strong>{link.title}</strong>
+                        </p>
+                    )
+                )}
                 <p className="link-meta">
                     <span>{formatDate(link.createdAt)}</span>
                     {link.expiresAt !== null && (

@@ -123,8 +123,13 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
         >
             <form className="editor" onSubmit={e => void save(e)}>
                 <label className="field">
-                    <span>{site ? 'Site address' : 'Destination'}</span>
-                    <input type="url" required value={url} onChange={e => setUrl(e.target.value)} />
+                    <span>{site ? 'Site address (optional)' : 'Destination'}</span>
+                    <input
+                        type="url"
+                        required={!site}
+                        value={url}
+                        onChange={e => setUrl(e.target.value)}
+                    />
                     {errors.url && <small className="field-error">{errors.url}</small>}
                 </label>
                 <div className="field-row">

@@ -1049,7 +1049,7 @@ describe('discord formatting', () => {
         expect(embed).not.toHaveProperty('description');
     });
 
-    test("a site's page view names the site and the page", () => {
+    test("a pixel's page view names the site and the page", () => {
         const event = sampleEvent({ page: '/pricing' });
         event.data.link = {
             ...event.data.link,
@@ -1061,6 +1061,20 @@ describe('discord formatting', () => {
             title: 'View of blog.example/pricing',
             url: 'https://dash.example/pixels/12'
         });
+    });
+
+    test('a pixel without a site address is named by its id, with no footer', () => {
+        const event = sampleEvent();
+        event.data.link = {
+            ...event.data.link,
+            kind: 'pixel',
+            shortUrl: null,
+            url: '',
+            title: null
+        };
+        const embed = clickEmbed(event, DASH);
+        expect(embed.title).toBe(`View of pixel ${event.data.link.slug}`);
+        expect(embed).not.toHaveProperty('footer');
     });
 
     test('flags, UTM, QR and opted-in IP fields show up; visitor text is escaped', () => {

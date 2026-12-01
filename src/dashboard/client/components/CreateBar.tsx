@@ -34,7 +34,7 @@ export function CreateBar({
             const link = await api.createLink({ kind, url: url.trim(), slug: slug.trim() });
             if (site) {
                 // Its page has the script tag to install.
-                toast.show(`Added ${hostOf(link.url)}`);
+                toast.show(`Added ${link.url ? hostOf(link.url) : link.slug}`);
             } else {
                 const short = `${shortOrigin}/${link.slug}`;
                 try {
@@ -61,13 +61,17 @@ export function CreateBar({
     return (
         <form className="create-bar" onSubmit={e => void submit(e)}>
             <label className="create-url">
-                <span className="visually-hidden">{site ? 'Site address' : 'Long URL'}</span>
+                <span className="visually-hidden">
+                    {site ? 'Site address (optional)' : 'Long URL'}
+                </span>
                 <input
                     type="url"
-                    required
+                    required={!site}
                     autoFocus
                     placeholder={
-                        site ? 'Site address, e.g. https://example.com' : 'Paste a long link'
+                        site
+                            ? 'Site address (optional, not needed for emails)'
+                            : 'Paste a long link'
                     }
                     value={url}
                     onChange={e => setUrl(e.target.value)}
