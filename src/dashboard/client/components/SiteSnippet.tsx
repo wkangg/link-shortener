@@ -34,7 +34,7 @@ export function SiteSnippet({ site, shortOrigin, onChanged }: SiteSnippetProps) 
         try {
             const updated = await api.updateLink(site.id, { emailImage: on });
             setSaved(updated.emailImage);
-            toast.show(on ? 'Email image on' : 'Email image off: it no longer records opens');
+            toast.show(on ? 'Image on' : 'Image off: it no longer records views');
             onChanged();
         } catch (error) {
             toast.show(`Couldn’t save: ${error instanceof Error ? error.message : String(error)}`);
@@ -84,8 +84,8 @@ export function SiteSnippet({ site, shortOrigin, onChanged }: SiteSnippetProps) 
                         </p>
                         {!emailImage && (
                             <p className="warn">
-                                It uses the pixel’s image, which records only while “Record email
-                                opens with an image” below is on.
+                                It uses the pixel’s image, which records only while “Record views
+                                with an image” below is on.
                             </p>
                         )}
                         <pre className="code">{noscript}</pre>
@@ -109,7 +109,7 @@ export function SiteSnippet({ site, shortOrigin, onChanged }: SiteSnippetProps) 
                         onChange={e => void togglePixel(e.target.checked)}
                     />
                     <span>
-                        Record email opens with an image
+                        Record views with an image (emails and no-JavaScript)
                         <small>
                             Off by default: anyone with the image’s address can add views by loading
                             it.

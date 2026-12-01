@@ -241,7 +241,7 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
                             onChange={e => setEmailImage(e.target.checked)}
                         />
                         <span>
-                            Record email opens with an image
+                            Record views with an image (emails and no-JavaScript)
                             <small>
                                 Off by default: anyone with the image’s address can add views by
                                 loading it.

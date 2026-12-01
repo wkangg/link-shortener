@@ -333,7 +333,9 @@ function LinkRow({
                     {link.redirectType !== 302 && <span>{link.redirectType}</span>}
                     {link.trackDevice && <span title="Detailed device tracking">tracked</span>}
                     {link.emailImage && (
-                        <span title="Records email opens with an image">email image</span>
+                        <span title="Records views with an image (emails and no-JavaScript)">
+                            image
+                        </span>
                     )}
                     <WebhookMarker webhooks={link.webhooks} />
                     {link.tags.map(t => (

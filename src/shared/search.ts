@@ -38,7 +38,7 @@ export const PIXEL_SEARCH_FIELDS: readonly SearchField[] = [
 export const PIXEL_SEARCH_HAS: readonly SearchField[] = [
     { name: 'webhook', hint: 'sends views to a webhook' },
     { name: 'tag', hint: 'has at least one tag' },
-    { name: 'image', hint: 'records email opens with an image' }
+    { name: 'image', hint: 'records views with an image (emails, no-JavaScript)' }
 ];
 
 export interface SearchField {
