@@ -3,28 +3,25 @@ import { useState } from 'react';
 import type { Link } from '../../../shared/types.ts';
 import { api } from '../api.ts';
 import { emailPixelSnippet, noscriptSnippet, scriptSnippet } from '../siteSnippet.ts';
-import { useCopy } from './LinkActions.tsx';
-import { useToast } from './Toast.tsx';
+import { Dialog } from './Dialog.tsx';
+import { useCopy, useToast } from './Toast.tsx';
 
 interface SiteSnippetProps {
     site: Link;
     shortOrigin: string;
-    /** After the email pixel is turned on or off. */
-    onChanged: () => void;
+    /** After the email image is turned on or off, with the saved pixel. */
+    onChanged: (site: Link) => void;
+    onClose: () => void;
 }
 
-/** How to add a site's tracking to its pages, and to emails. */
-export function SiteSnippet({ site, shortOrigin, onChanged }: SiteSnippetProps) {
+/** How to add a site's tracking to its pages, and to emails, in a dialog. */
+export function SiteSnippet({ site, shortOrigin, onChanged, onClose }: SiteSnippetProps) {
     const copy = useCopy();
     const toast = useToast();
     const [saving, setSaving] = useState(false);
     // Only changes what's shown here; the fallback is the image, so it records while that's on.
     const [withNoscript, setWithNoscript] = useState(false);
-    // The value just saved, shown until the page's refetch brings it back in `site`, so a
-    // quick second click toggles from what's saved rather than from the stale prop.
-    const [saved, setSaved] = useState<boolean | null>(null);
-    if (saved !== null && saved === site.emailImage) setSaved(null);
-    const emailImage = saved ?? site.emailImage;
+    const { emailImage } = site;
     const script = scriptSnippet(shortOrigin, site.slug);
     const pixel = emailPixelSnippet(shortOrigin, site.slug);
     const noscript = noscriptSnippet(shortOrigin, site.slug);
@@ -33,9 +30,8 @@ export function SiteSnippet({ site, shortOrigin, onChanged }: SiteSnippetProps) 
         setSaving(true);
         try {
             const updated = await api.updateLink(site.id, { emailImage: on });
-            setSaved(updated.emailImage);
             toast.show(on ? 'Image on' : 'Image off: it no longer records views');
-            onChanged();
+            onChanged(updated);
         } catch (error) {
             toast.show(`Couldn’t save: ${error instanceof Error ? error.message : String(error)}`);
         } finally {
@@ -44,9 +40,9 @@ export function SiteSnippet({ site, shortOrigin, onChanged }: SiteSnippetProps) 
     };
 
     return (
-        <>
+        <Dialog title={`Install pixel ${site.slug}`} onClose={onClose} wide>
             <section className="site-snippet">
-                <h2>Install</h2>
+                <h3>Website</h3>
                 <p>
                     Paste this into every page you want to track, before <code>&lt;/head&gt;</code>.
                     Each page view is recorded with the same details as a click on a tracked short
@@ -100,7 +96,7 @@ export function SiteSnippet({ site, shortOrigin, onChanged }: SiteSnippetProps) 
                 )}
             </section>
             <section className="site-snippet">
-                <h2>Emails</h2>
+                <h3>Emails</h3>
                 <label className="checkbox track-device">
                     <input
                         type="checkbox"
@@ -141,6 +137,6 @@ export function SiteSnippet({ site, shortOrigin, onChanged }: SiteSnippetProps) 
                     </>
                 )}
             </section>
-        </>
+        </Dialog>
     );
 }

@@ -4,7 +4,6 @@ import { api, ApiRequestError } from '../api.ts';
 import { Analytics } from '../components/Analytics.tsx';
 import { LinkActions } from '../components/LinkActions.tsx';
 import { LinkWebhooks } from '../components/LinkWebhooks.tsx';
-import { SiteSnippet } from '../components/SiteSnippet.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { useConfig } from '../config.tsx';
 import { formatDateTime, hostOf, pageTitle } from '../format.ts';
@@ -131,13 +130,6 @@ export function LinkPage({ id }: { id: number }) {
                     </button>
                 </div>
             </header>
-            {site && (
-                <SiteSnippet
-                    site={link}
-                    shortOrigin={shortOrigin}
-                    onChanged={() => setVersion(v => v + 1)}
-                />
-            )}
             <Analytics linkId={link.id} pages={site} />
             {webhooksOpen && <LinkWebhooks link={link} onClose={() => setWebhooksOpen(false)} />}
         </main>
