@@ -287,6 +287,23 @@ describe('site tracking', () => {
         expect(() => new Bun.Transpiler({ loader: 'js' }).transformSync(js)).not.toThrow();
     });
 
+    test('the fragment and secret-looking query parameters are not kept', () => {
+        const { get, recorded } = setup({ site1: SITE });
+        const u =
+            'https://blog.example/reset?token=abc&utm_source=nl&reset_code=9&ref=ig#access_token=x';
+        get(`/_/t/site1.js?u=${encodeURIComponent(u)}`);
+        expect(recorded[0]?.query).toBe('utm_source=nl&ref=ig');
+        expect(recorded[0]?.url).toBe('https://blog.example/reset?utm_source=nl&ref=ig');
+        expect(recorded[0]?.page).toBe('/reset');
+    });
+
+    test('the tracker waits for the page to load before probing', async () => {
+        const { get } = setup({ site1: SITE });
+        const js = await get(script()).text();
+        expect(js).toContain("addEventListener('load',r");
+        expect(js).toContain('requestIdleCallback');
+    });
+
     test('moving between pages of the site is not a referral', () => {
         const { get, recorded } = setup({ site1: SITE });
         get(
@@ -358,7 +375,10 @@ describe('site tracking', () => {
 
     test('the pixel is off unless the site turns it on', () => {
         const { get, recorded } = setup({ site1: { ...SITE, pixel: false } });
-        expect(get('/_/p/site1.gif').status).toBe(404);
+        // Still an image, so emails already sent don't show a broken one.
+        const res = get('/_/p/site1.gif');
+        expect(res.status).toBe(200);
+        expect(res.headers.get('content-type')).toBe('image/gif');
         expect(recorded).toHaveLength(0);
         // The script tag still works.
         expect(get(script()).status).toBe(200);

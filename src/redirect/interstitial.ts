@@ -103,7 +103,8 @@ var bait=document.createElement('div');
 // Each class needs a generic EasyList hiding rule (##.ad_banner etc.); filter lists drop old bait names.
 bait.className='ad_banner ad-slot ad-unit';
 bait.style.cssText='position:absolute;left:-999px;width:1px;height:1px';
-bait.innerHTML='&nbsp;';
+// textContent, not innerHTML: a site enforcing Trusted Types rejects HTML strings.
+bait.textContent='\u00a0';
 document.body.appendChild(bait);
 // Started before the synchronous probes so the browser works on them meanwhile.
 // Each start is wrapped: an API that throws (a stub from a privacy extension) loses only its field.
@@ -152,7 +153,9 @@ if(c){
 s.gpu=tryit(function(){
   var g=document.createElement('canvas').getContext('webgl');
   var x=g.getExtension('WEBGL_debug_renderer_info');
-  return g.getParameter(x?x.UNMASKED_RENDERER_WEBGL:g.RENDERER);
+  var r=g.getParameter(x?x.UNMASKED_RENDERER_WEBGL:g.RENDERER);
+  lose(g);
+  return r;
 });
 s.codecs=tryit(function(){
   var v=document.createElement('video'),a=document.createElement('audio'),M=window.MediaSource;
@@ -206,7 +209,7 @@ s.webgl=tryit(function(){
   function p(k){return g.getParameter(g[k])}
   function pair(k){var v=p(k);return v[0]+'-'+v[1]}
   var x=g.getExtension('WEBGL_debug_renderer_info'),f=g.getShaderPrecisionFormat(g.FRAGMENT_SHADER,g.HIGH_FLOAT);
-  return {
+  var o={
     version:p('VERSION'),
     shading:p('SHADING_LANGUAGE_VERSION'),
     vendor:x?g.getParameter(x.UNMASKED_VENDOR_WEBGL):p('VENDOR'),
@@ -227,6 +230,8 @@ s.webgl=tryit(function(){
     antialias:g.getContextAttributes().antialias,
     extensions:g.getSupportedExtensions()
   };
+  lose(g);
+  return o;
 });
 s.mediaFeatures=tryit(function(){
   function q(m){return matchMedia(m).matches}
@@ -343,6 +348,8 @@ s.blockedStorage=tryit(function(){
   return b;
 });
 }
+// Frees a probe's WebGL context now, rather than holding one of the page's few.
+function lose(g){tryit(function(){g.getExtension('WEBGL_lose_context').loseContext()})}
 function incognito(){
   var st=n.storage;
   if(!st)return Promise.resolve(null);
@@ -528,11 +535,13 @@ export function interstitialHtml(destination: string, token: string, complete = 
 /**
  * The script a tracked site's page loads (redirect/handler.ts records the view as it's
  * served). It reports the device signals for `token` to `signalsUrl`, on the short
- * domain. Its variables stay inside one function, so the page's own globals are safe,
- * and it waits for <body>, which the probes need.
+ * domain. Its variables stay inside one function, so the page's own globals are safe.
+ * The probes hold the main thread for a moment, so they start only once the page has
+ * loaded and the browser is idle (at most 2 s later), out of the way of the site's own
+ * loading and hydration.
  */
 export function trackerJs(token: string, signalsUrl: string): string {
-    return `(function(){var D=null,T=${jsString(token)},P=${jsString(signalsUrl)},C=0;function r(){if(!document.body)return document.addEventListener('DOMContentLoaded',r);${PLAIN_SCRIPT}}r()})();`;
+    return `(function(){var D=null,T=${jsString(token)},P=${jsString(signalsUrl)},C=0;function start(){${PLAIN_SCRIPT}}function r(){if(document.readyState!=='complete')return addEventListener('load',r,{once:true});if(window.requestIdleCallback)requestIdleCallback(start,{timeout:2000});else setTimeout(start,1)}r()})();`;
 }
 
 function hostOf(url: string): string {

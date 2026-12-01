@@ -506,6 +506,7 @@ export function ClickDetails({ c }: { c: ClickHistoryRow }) {
                 <Section
                     title="Request"
                     rows={[
+                        ['Page', c.page],
                         ['Referrer', c.referrer],
                         ['UTM', pairs(c.utm)],
                         ['Query', pairs(c.query)],

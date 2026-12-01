@@ -32,6 +32,12 @@ const TRACKER_PATH = '/_/t.js';
 const PIXEL_PATH = '/_/p.gif';
 /** Longest page URL or referrer a site's view keeps. */
 const MAX_PAGE_URL = 2048;
+/**
+ * Page query parameters a site's view doesn't keep: their names suggest secrets, like the
+ * tokens and codes on password-reset and sign-in pages.
+ */
+const SECRET_PARAM_RE =
+    /(?:^|[_-])(?:token|code|secret|pass(?:word)?|pwd|auth|session|sid|sig(?:nature)?|key|jwt|otp|nonce|state|email)(?:$|[_-])/i;
 
 /** A transparent 1x1 GIF. */
 const PIXEL_GIF = Uint8Array.from(
@@ -120,6 +126,13 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         // The script sends the page's URL and referrer. The pixel can't, so its page is the
         // Referer header (often only the site's origin) unless the snippet put it in `u`.
         const page = parseUrl(params.get('u') ?? req.headers.get('referer') ?? '');
+        if (page) {
+            page.hash = '';
+            // A copy of the keys: deleting while iterating the live list would skip some.
+            for (const key of new Set(page.searchParams.keys())) {
+                if (SECRET_PARAM_RE.test(key)) page.searchParams.delete(key);
+            }
+        }
         let referrer = (params.get('r') ?? '').slice(0, MAX_PAGE_URL);
         // Moving between the site's own pages isn't a referral.
         if (page && parseUrl(referrer)?.host === page.host) referrer = '';
@@ -155,8 +168,10 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
             : path.slice(TRACKER_PREFIX.length, path.lastIndexOf('.'));
         const t = now();
         const site = findSite(slug, t);
-        // The pixel records views only on sites that turned it on.
-        if (!site || (pixel && !site.pixel)) return notFound();
+        if (!site) return notFound();
+        // The pixel records views only on sites that turned it on. Off, it still answers
+        // with the image, so emails already sent don't show a broken one.
+        if (pixel && !site.pixel) return gif();
         // HEAD isn't a view, as on short links.
         if (req.method === 'HEAD') return script ? javascript('') : gif();
         const token = recordView(req, server, site, t, params, script);

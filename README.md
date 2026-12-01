@@ -200,15 +200,19 @@ Add a site under **Sites** with its address (and, optionally, your own id). Its 
 
 ```html
 <script>
-    (function (d, s) {
-        s = d.createElement('script');
-        s.async = true;
-        s.src =
-            'https://s.example/_/t/<id>.js?u=' +
-            encodeURIComponent(location.href) +
-            '&r=' +
-            encodeURIComponent(d.referrer);
-        (d.head || d.documentElement).appendChild(s);
+    (function (d) {
+        function load() {
+            var s = d.createElement('script');
+            s.async = true;
+            s.src =
+                'https://s.example/_/t/<id>.js?u=' +
+                encodeURIComponent(location.href.split('#')[0]) +
+                '&r=' +
+                encodeURIComponent(d.referrer);
+            (d.head || d.documentElement).appendChild(s);
+        }
+        if (d.prerendering) d.addEventListener('prerenderingchange', load, { once: true });
+        else load();
     })(document);
 </script>
 ```
@@ -219,7 +223,9 @@ Add a site under **Sites** with its address (and, optionally, your own id). Its 
 - **Either URL form.** The id can be in the path (`/_/t/<id>.js`, `/_/p/<id>.gif`) or the query (`/_/t.js?id=<id>`, `/_/p.gif?id=<id>`). They behave the same.
 - **Emails.** Emails can't run scripts, so a site can turn on an image pixel for them under **Emails** on its page (off by default, since anyone with its address can add views), `<img src="https://s.example/_/p/<id>.gif">`. Each open is recorded from the image request alone: no referrer, page or device report. Mail apps that load images through their own servers (Gmail) or ahead of time (Apple Mail Privacy Protection) report the provider's location and network, and Apple's can count unopened emails.
 - **Everything else is shared with links:** tags, archiving (an archived site stops recording), search, CSV export and webhooks. A site's webhook events are `link.clicked` with `link.kind` set to `site`, `link.shortUrl` null and the path in `click.page`.
-- The script is served from the short domain with `Cross-Origin-Resource-Policy: cross-origin`, and doesn't use `eval`, so it works under most Content-Security-Policies once the short domain is allowed in `script-src`, `img-src` and `connect-src`.
+- **Content-Security-Policy.** The script doesn't use `eval` and is served with `Cross-Origin-Resource-Policy: cross-origin`. A site with a CSP must allow the short domain in `script-src` and `connect-src`, and also allow the inline loader in `script-src` with a nonce or a hash (or `'unsafe-inline'`).
+- **Privacy.** The page's `#fragment` is never sent, and query parameters whose names look like secrets (`token`, `code`, `password`, `session`, `key`, `email`, …) aren't stored.
+- **Page speed.** The script waits until the page has loaded and the browser is idle before running its device checks, and a prerendered page counts only once it's opened.
 - One view per page load. Single-page apps that change pages with `history.pushState` count only the first page.
 
 ## Webhooks

@@ -99,7 +99,9 @@ export function clickEmbed(event: LinkClickedEvent, dashOrigin: string): Discord
     const site = link.kind === 'site';
     return {
         title: clip(
-            site ? `View of ${labelOf(link)}${click.page ?? ''}` : `Click on ${labelOf(link)}`,
+            site
+                ? `View of ${labelOf(link)}${plain(click.page ?? '')}`
+                : `Click on ${labelOf(link)}`,
             TITLE_MAX
         ),
         url: `${dashOrigin}/${site ? 'sites' : 'links'}/${link.id}`,
