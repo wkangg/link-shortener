@@ -343,7 +343,9 @@ describe('site tracking', () => {
         'IDToken',
         'SSOCode',
         'OTPCode',
-        'PHPSessID'
+        'PHPSessID',
+        '_csrf',
+        'xsrf_token'
     ])('%s looks like a secret', name => {
         expect(isSecretParam(name)).toBe(true);
     });
@@ -395,11 +397,13 @@ describe('site tracking', () => {
         expect(recorded[0]?.token).toBeNull();
     });
 
-    test('a pixel with no page records the site address and no path', () => {
-        const { get, recorded } = setup({ site1: SITE });
+    test('a pixel with no page records no path and no URL to take UTM tags from', () => {
+        const { get, recorded } = setup({
+            site1: { ...SITE, url: 'https://blog.example/?utm_campaign=launch' }
+        });
         get('/_/p/site1.gif');
         expect(recorded[0]?.page).toBe('');
-        expect(recorded[0]?.url).toBe('https://blog.example/');
+        expect(recorded[0]?.url).toBe('');
     });
 
     test('a site has no redirect, and short links have no script or pixel', () => {

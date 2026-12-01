@@ -39,7 +39,7 @@ const MAX_PAGE_URL = 2048;
  * or glued forms that are common on their own (`apikey`, `PHPSESSID`, `PHPSessID`).
  */
 const SECRET_PARAM_RE =
-    /(?:^|[^a-z\d])(?:token|code|secret|pass(?:word|wd)?|pwd|auth|session|sid|sig(?:nature)?|key|jwt|otp|nonce|state|email|apikey|sessionid|sessid|phpsessid|jsessionid)(?:$|[^a-z\d])/i;
+    /(?:^|[^a-z\d])(?:token|code|secret|pass(?:word|wd)?|pwd|auth|session|sid|sig(?:nature)?|key|jwt|otp|nonce|state|email|csrf|xsrf|apikey|sessionid|sessid|phpsessid|jsessionid)(?:$|[^a-z\d])/i;
 
 /** Whether a query parameter's name suggests a secret (SECRET_PARAM_RE). */
 export function isSecretParam(name: string): boolean {
@@ -162,7 +162,8 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
             ...headerFacts(req, server, ua),
             linkId: site.id,
             ts: t,
-            url: page?.href ?? site.url,
+            // Only the page's own UTM tags, never the site address's (an email open has no page).
+            url: page?.href ?? '',
             referrer,
             qr: false,
             query: page?.search.slice(1) ?? '',

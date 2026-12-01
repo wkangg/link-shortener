@@ -560,6 +560,19 @@ describe('sources', () => {
 });
 
 describe('enrichClick', () => {
+    test('the short domain as referrer is Direct on a link, but kept on a site view', () => {
+        const referrer = 'https://s.example/promo';
+        expect(enrichClick({ ...base, referrer }, opts)).toMatchObject({
+            referrer_host: null,
+            source: 'Direct'
+        });
+        expect(enrichClick({ ...base, referrer, page: '/pricing' }, opts)).toMatchObject({
+            referrer_host: 's.example',
+            source: 's.example',
+            page: '/pricing'
+        });
+    });
+
     test('UTM from the click wins; other params become JSON', () => {
         const row = enrichClick(
             { ...base, query: 'utm_source=nl&utm_campaign=launch&ref=ig&v=2' },

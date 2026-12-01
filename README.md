@@ -206,9 +206,9 @@ Add a site under **Sites** with its address (and, optionally, your own id). Its 
             s.async = true;
             s.src =
                 'https://s.example/_/t/<id>.js?u=' +
-                encodeURIComponent(location.href.split('#')[0].slice(0, 2000)) +
+                encodeURIComponent(location.href.split('#')[0].slice(0, 1500)) +
                 '&r=' +
-                encodeURIComponent(d.referrer.slice(0, 2000));
+                encodeURIComponent(d.referrer.slice(0, 1000));
             (d.head || d.documentElement).appendChild(s);
         }
         if (d.prerendering) d.addEventListener('prerenderingchange', load, { once: true });
