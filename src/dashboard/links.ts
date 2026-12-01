@@ -392,7 +392,7 @@ const LINK_COLUMNS: Record<string, string> = {
 /**
  * The links search: words match the slug, destination or title;
  * `slug:`, `destination:` (or `url:`), `title:` and `tag:` match one of them
- * (`:=` for the whole value); `has:webhook`, `has:tag`, `has:tracking` and
+ * (`:=` for the whole value); `has:webhook`, `has:tag`, `has:tracking`, `has:image` and
  * `webhook:<name>` filter. Terms are AND-ed, except the same field twice
  * (`tag:a tag:b`) is either; a leading `-` negates one; "quoted phrases" stay
  * together; `||`, `&&` and brackets combine them as in the click search.
@@ -414,9 +414,11 @@ function linkTermCondition(term: Term): Condition {
             else if (/^tags?$/i.test(value)) {
                 sql = 'EXISTS (SELECT 1 FROM link_tags t WHERE t.link_id = l.id)';
             } else if (value.toLowerCase() === 'tracking') sql = 'l.track_device = 1';
+            // A pixel whose email image records opens.
+            else if (value.toLowerCase() === 'image') sql = 'l.email_image = 1';
             else {
                 throw new BadQueryError(
-                    `Unknown has:${value}. Try has:webhook, has:tag or has:tracking.`
+                    `Unknown has:${value}. Try has:webhook, has:tag, has:tracking or has:image.`
                 );
             }
             break;

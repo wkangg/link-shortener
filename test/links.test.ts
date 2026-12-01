@@ -64,6 +64,8 @@ describe('LinkRepo', () => {
             emailImage: false
         });
         expect(repo.update(site.id, { emailImage: true })?.emailImage).toBe(true);
+        expect(repo.list({ q: 'has:image' }).links.map(l => l.id)).toEqual([site.id]);
+        expect(repo.list({ q: '-has:image' }).links.map(l => l.id)).toEqual([link.id]);
         expect(repo.list({ kind: 'pixel' }).links.map(l => l.id)).toEqual([site.id]);
         expect(repo.list({ kind: 'link' }).links.map(l => l.id)).toEqual([link.id]);
         expect(repo.list().total).toBe(2);

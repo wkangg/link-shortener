@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import {
     LINK_SEARCH_DIALECT,
     LINK_SEARCH_FIELDS,
-    LINK_SEARCH_HAS
+    LINK_SEARCH_HAS,
+    PIXEL_SEARCH_HAS
 } from '../../../shared/search.ts';
 import type { LinkKind, LinkWithStats } from '../../../shared/types.ts';
 import { api, localTime } from '../api.ts';
@@ -68,7 +69,12 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
 
             <div className="list-controls">
                 <div className="field-inline grow">
-                    <SearchBox value={q} onChange={setQ} onCommit={setQ} syntax={LINK_SYNTAX} />
+                    <SearchBox
+                        value={q}
+                        onChange={setQ}
+                        onCommit={setQ}
+                        syntax={site ? PIXEL_SYNTAX : LINK_SYNTAX}
+                    />
                 </div>
                 <label className="field-inline">
                     <span className="visually-hidden">Sort</span>
@@ -206,6 +212,14 @@ const LINK_SYNTAX: SearchSyntax = {
     key: 'links'
 };
 
+/** The Pixels page's search: the links search, worded for pixels and their email image. */
+const PIXEL_SYNTAX: SearchSyntax = {
+    ...LINK_SYNTAX,
+    label: 'Search pixels',
+    placeholder: 'Search pixels: id, label, tag:, webhook:, has:image, …',
+    has: PIXEL_SEARCH_HAS
+};
+
 /** "→ #clicks", "→ 2 webhooks" or "→ webhook off", naming them all on hover. */
 function WebhookMarker({ webhooks }: { webhooks: LinkWithStats['webhooks'] }) {
     if (webhooks.length === 0) return null;
@@ -310,6 +324,9 @@ function LinkRow({
                     )}
                     {link.redirectType !== 302 && <span>{link.redirectType}</span>}
                     {link.trackDevice && <span title="Detailed device tracking">tracked</span>}
+                    {link.emailImage && (
+                        <span title="Records email opens with an image">email image</span>
+                    )}
                     <WebhookMarker webhooks={link.webhooks} />
                     {link.tags.map(t => (
                         <button key={t} type="button" className="tag" onClick={() => onTag(t)}>

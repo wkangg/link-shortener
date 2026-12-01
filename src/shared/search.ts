@@ -25,6 +25,13 @@ export const LINK_SEARCH_HAS: readonly SearchField[] = [
     { name: 'tracking', hint: 'detailed device tracking is on' }
 ];
 
+/** The same search on the Pixels page, where `has:image` replaces `has:tracking`. */
+export const PIXEL_SEARCH_HAS: readonly SearchField[] = [
+    { name: 'webhook', hint: 'sends views to a webhook' },
+    { name: 'tag', hint: 'has at least one tag' },
+    { name: 'image', hint: 'records email opens with an image' }
+];
+
 export interface SearchField {
     name: string;
     hint: string;
