@@ -1106,6 +1106,8 @@ describe('discord formatting', () => {
         expect(recordedBy('noscript', 'pixel')).toBe('No-JavaScript image');
         expect(recordedBy(null, 'pixel')).toBe('Unknown');
         expect(recordedBy(null, 'link')).toBeUndefined();
+        // A deleted pixel's kind reads as link.
+        expect(recordedBy('script', 'link')).toBe('Script tag');
     });
 
     test('flags, UTM, QR and opted-in IP fields show up; visitor text is escaped', () => {
