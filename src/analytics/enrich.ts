@@ -1,5 +1,5 @@
 import { fixUtf8ReadAsLatin1 } from '../shared/text.ts';
-import type { RawClick } from '../shared/types.ts';
+import type { PixelVia, RawClick } from '../shared/types.ts';
 import { computeFingerprint } from './fingerprint.ts';
 import { deriveSource, referrerHost } from './source.ts';
 import { parseUserAgent } from './ua.ts';
@@ -14,6 +14,8 @@ export interface ClickRow {
     referrer_host: string | null;
     referrer: string | null;
     page: string | null;
+    /** Pixels only: what recorded the view. */
+    via: PixelVia | null;
     source: string;
     via_qr: 0 | 1;
     device: string | null;
@@ -370,7 +372,8 @@ export function enrichClick(click: RawClick, opts: EnrichOptions): ClickRow {
         asn: asNumber(click.asn),
         as_org: clean(decodeHeader(click.asOrg).slice(0, 80)),
         // Sites only: the path of the page viewed. Null when the pixel couldn't tell.
-        page: click.page ? clean(click.page.slice(0, MAX_REFERRER)) : null
+        page: click.page ? clean(click.page.slice(0, MAX_REFERRER)) : null,
+        via: click.via ?? null
     };
 }
 

@@ -310,3 +310,59 @@ describe('datacenter and fingerprint', () => {
         expect(rows.find(c => c.fingerprint === 'fp1')?.isDatacenter).toBe(false);
     });
 });
+
+describe("what recorded a pixel's view", () => {
+    const db3 = openDatabase(':memory:');
+    const stats3 = new Stats(db3);
+    const T = Date.UTC(2026, 0, 1);
+    const qv = (filters: string[] = []): StatsQuery => ({ from: T, to: T + DAY, tz: 0, filters });
+    const search = (q: string) => stats3.summary({ ...qv(), q }).clicks;
+
+    beforeAll(() => {
+        db3.run(
+            "INSERT INTO links (id, slug, url, kind, title, created_at, updated_at) VALUES (1, 'blog', '', 'pixel', 'Blog', 0, 0)"
+        );
+        const ins = db3.query(
+            "INSERT INTO clicks (link_id, ts, source, visitor_hash, via) VALUES (1, ?, 'Direct', ?, ?)"
+        );
+        ins.run(T + HOUR, 'v1', 'script');
+        ins.run(T + 2 * HOUR, 'v2', 'script');
+        ins.run(T + 3 * HOUR, 'v3', 'email');
+        ins.run(T + 4 * HOUR, 'v4', 'noscript');
+        ins.run(T + 5 * HOUR, 'v5', null);
+    });
+
+    test('is a dimension with readable labels', () => {
+        expect(stats3.top(qv(), 'via').rows.map(r => [r.value, r.label, r.clicks])).toEqual([
+            ['script', 'Script tag', 2],
+            ['email', 'Email image', 1],
+            ['noscript', 'No-JavaScript image', 1],
+            [null, 'Unknown', 1]
+        ]);
+    });
+
+    test('searches match it exactly, and free text leaves it alone', () => {
+        expect(search('via:script')).toBe(2);
+        expect(search('via:noscript')).toBe(1);
+        expect(search('-has:via')).toBe(1);
+        expect(search('script')).toBe(0);
+    });
+
+    test('history says each view is a pixel, so details can show Unknown', () => {
+        expect(stats3.history(qv()).clicks.every(c => c.kind === 'pixel')).toBe(true);
+    });
+
+    test('can be searched and is in history and the CSV', () => {
+        expect(stats3.summary(qv(['via:email'])).clicks).toBe(1);
+        expect(stats3.history(qv()).clicks.map(c => c.via)).toEqual([
+            null,
+            'noscript',
+            'email',
+            'script',
+            'script'
+        ]);
+        const csv = [...stats3.csvPages(qv(), 10)].join('');
+        expect(csv.split('\n')[0]?.endsWith(',page,via')).toBe(true);
+        expect(csv).toContain(',noscript\n');
+    });
+});

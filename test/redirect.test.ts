@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
+import { emailPixelSnippet, noscriptSnippet } from '../src/dashboard/client/siteSnippet.ts';
 import { type CachedLink, LinkCache } from '../src/redirect/cache.ts';
 import {
     createRedirectHandler,
@@ -396,6 +397,33 @@ describe('site tracking', () => {
         expect(recorded[0]?.page).toBe('');
         expect(recorded[0]?.referrer).toBe('');
         expect(recorded[0]?.token).toBeNull();
+    });
+
+    test('each view says whether the script tag, an email or the noscript image recorded it, or null for an unmarked image', () => {
+        const { get, recorded } = setup({ site1: SITE });
+        get(script());
+        get('/_/p/site1.gif');
+        get('/_/p/site1.gif?v=e');
+        get('/_/p/site1.gif?v=n');
+        get('/_/p.gif?id=site1&v=n');
+        get('/_/p/site1.gif?v=x');
+        expect(recorded.map(c => c.via)).toEqual([
+            'script',
+            null,
+            'email',
+            'noscript',
+            'noscript',
+            null
+        ]);
+    });
+
+    test("the dashboard's email and noscript snippets record as such", () => {
+        const { get, recorded } = setup({ site1: SITE });
+        for (const snippet of [emailPixelSnippet, noscriptSnippet]) {
+            const src = /src="([^"]+)"/.exec(snippet('https://s.example', 'site1'))?.[1] ?? '';
+            get(src.slice('https://s.example'.length));
+        }
+        expect(recorded.map(c => c.via)).toEqual(['email', 'noscript']);
     });
 
     test('a pixel with no page records no path and no URL to take UTM tags from', () => {

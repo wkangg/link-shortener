@@ -22,16 +22,20 @@ export function scriptSnippet(shortOrigin: string, slug: string): string {
 </script>`;
 }
 
-/** The image pixel for emails, which can't run scripts. Inline styles: email clients drop <style>. */
+/**
+ * The image pixel for emails, which can't run scripts. Inline styles: email clients drop
+ * <style>. `v=e` marks its views; an image without it is recorded as unknown.
+ */
 export function emailPixelSnippet(shortOrigin: string, slug: string): string {
-    return `<img src="${shortOrigin}/_/p/${slug}.gif" alt="" width="1" height="1" style="display:block;width:1px;height:1px;border:0">`;
+    return `<img src="${shortOrigin}/_/p/${slug}.gif?v=e" alt="" width="1" height="1" style="display:block;width:1px;height:1px;border:0">`;
 }
 
 /**
  * The same image for visitors with JavaScript off, who never run the script tag. It
  * goes in <body>: an <img> isn't allowed inside a <noscript> in <head>. Taken out of
- * the flow, so it doesn't add a line or a flex/grid item to the page.
+ * the flow, so it doesn't add a line or a flex/grid item to the page. `v=n`
+ * tells its views apart from email opens.
  */
 export function noscriptSnippet(shortOrigin: string, slug: string): string {
-    return `<noscript><img src="${shortOrigin}/_/p/${slug}.gif" alt="" width="1" height="1" style="position:absolute;width:1px;height:1px;border:0"></noscript>`;
+    return `<noscript><img src="${shortOrigin}/_/p/${slug}.gif?v=n" alt="" width="1" height="1" style="position:absolute;width:1px;height:1px;border:0"></noscript>`;
 }

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-import type { ClickHistoryRow, TraitRecord } from '../../../shared/types.ts';
+import { type ClickHistoryRow, PIXEL_VIA_LABELS, type TraitRecord } from '../../../shared/types.ts';
 import { formatBytes, gpuName, screenLabel } from '../format.ts';
 
 /** Known layouts by their top letter row; anything else shows its first keys. */
@@ -408,6 +408,8 @@ function Chips({ label, items }: { label: string; items: string[] | null | undef
 /** Whether the browser reported anything worth a details panel. */
 export function hasDetails(c: ClickHistoryRow): boolean {
     return [
+        // A pixel's view always says what recorded it, if only "Unknown".
+        c.kind === 'pixel' || c.via !== null ? true : null,
         // Server-side, on every click.
         c.asn,
         c.asOrg,
@@ -507,6 +509,10 @@ export function ClickDetails({ c }: { c: ClickHistoryRow }) {
                     title="Request"
                     rows={[
                         ['Page', c.page],
+                        [
+                            'Recorded by',
+                            c.via ? PIXEL_VIA_LABELS[c.via] : c.kind === 'pixel' ? 'Unknown' : null
+                        ],
                         ['Referrer', c.referrer],
                         ['UTM', pairs(c.utm)],
                         ['Query', pairs(c.query)],

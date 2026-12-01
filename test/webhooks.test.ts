@@ -7,6 +7,8 @@ import { openDatabase } from '../src/db/client.ts';
 import { isDiscordWebhookUrl, maskDiscordUrl } from '../src/shared/discord.ts';
 import {
     DEFAULT_WEBHOOK_SKIP,
+    type LinkKind,
+    type PixelVia,
     type RawClick,
     type WebhookSkipCategory
 } from '../src/shared/types.ts';
@@ -103,6 +105,18 @@ describe('signing', () => {
 });
 
 describe('payload', () => {
+    test("a pixel view's event says what recorded it", () => {
+        const { links, insertClick, read } = setup();
+        const pixel = links.create({ kind: 'pixel', title: 'Blog', slug: 'blog' });
+        const click = read(insertClick(pixel.id, { via: 'email' }));
+        if (!click?.slug || click.url === null) throw new Error('click not found');
+        const event = linkClickedEvent(
+            { ...click, slug: click.slug, url: click.url },
+            { shortOrigin: SHORT, includeIp: false, now: 0 }
+        );
+        expect(event.data.click.via).toBe('email');
+    });
+
     test('link.clicked carries the link, click and flags, without IP by default', () => {
         const { links, insertClick, read } = setup();
         const link = links.create({ url: 'https://example.com', slug: 'GitHub', tags: ['dev'] });
@@ -135,6 +149,7 @@ describe('payload', () => {
                     source: 'X',
                     referrerHost: 't.co',
                     page: null,
+                    via: null,
                     qr: true,
                     device: 'mobile',
                     browser: 'Safari',
@@ -977,6 +992,13 @@ describe('delivery', () => {
 
 const DISCORD_URL = 'https://discord.com/api/webhooks/123456789/abc-DEF_ghi';
 
+/** The Discord embed's "Recorded by" value for a click with this `via` on this kind of link. */
+function recordedBy(via: PixelVia | null, kind: LinkKind): string | undefined {
+    const event = sampleEvent({ via });
+    event.data.link = { ...event.data.link, kind };
+    return clickEmbed(event, DASH).fields?.find(f => f.name === 'Recorded by')?.value;
+}
+
 function sampleEvent(overrides: Partial<LinkClickedEvent['data']['click']> = {}): LinkClickedEvent {
     return {
         type: 'link.clicked',
@@ -1000,6 +1022,7 @@ function sampleEvent(overrides: Partial<LinkClickedEvent['data']['click']> = {})
                 source: 'X',
                 referrerHost: 't.co',
                 page: null,
+                via: null,
                 qr: false,
                 device: 'mobile',
                 browser: 'Safari',
@@ -1077,6 +1100,14 @@ describe('discord formatting', () => {
             title: 'Newsletter'
         };
         expect(clickEmbed(event, DASH).title).toBe('View of Newsletter');
+    });
+
+    test("a pixel's view says what recorded it, or Unknown; a link's click doesn't", () => {
+        expect(recordedBy('noscript', 'pixel')).toBe('No-JavaScript image');
+        expect(recordedBy(null, 'pixel')).toBe('Unknown');
+        expect(recordedBy(null, 'link')).toBeUndefined();
+        // A deleted pixel's kind reads as link.
+        expect(recordedBy('script', 'link')).toBe('Script tag');
     });
 
     test('flags, UTM, QR and opted-in IP fields show up; visitor text is escaped', () => {

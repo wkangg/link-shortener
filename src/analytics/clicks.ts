@@ -57,7 +57,8 @@ const COLUMNS = [
     'edge_colo',
     'asn',
     'as_org',
-    'page'
+    'page',
+    'via'
 ] as const satisfies readonly (keyof ClickRow)[];
 
 const SIGNAL_COLUMNS = [

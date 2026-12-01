@@ -1,5 +1,6 @@
 // Discord webhooks: clicks as embeds, batched to stay inside Discord's rate limits
 // (about 5 requests per 2 s and 30 a minute per webhook).
+import { PIXEL_VIA_LABELS } from '../shared/types.ts';
 import type { LinkClickedEvent } from './payload.ts';
 
 /** Embeds per message (Discord's maximum). */
@@ -81,6 +82,10 @@ export function clickEmbed(event: LinkClickedEvent, dashOrigin: string): Discord
     ]);
     field('UTM', utm && plain(utm));
     if (click.qr) field('QR', 'Scanned');
+    // A deleted pixel reads as a link, but its view still knows what recorded it.
+    if (click.via || link.kind === 'pixel') {
+        field('Recorded by', click.via ? PIXEL_VIA_LABELS[click.via] : 'Unknown');
+    }
     const flags = joined([
         click.flags.bot && `Bot: ${click.flags.bot}`,
         click.flags.vpn && `VPN: ${click.flags.vpn}`,
