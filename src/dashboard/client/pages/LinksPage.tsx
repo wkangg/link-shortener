@@ -158,13 +158,23 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
     );
 }
 
-const LINK_VALUE_FIELDS = new Set(['slug', 'destination', 'url', 'title', 'tag', 'webhook']);
+const LINK_VALUE_FIELDS = new Set([
+    'slug',
+    'id',
+    'destination',
+    'url',
+    'title',
+    'label',
+    'tag',
+    'webhook'
+]);
 
 /** Slugs, destinations or titles of links (or pixels) matching what's typed, each with a reminder of the link. */
-async function linkValues(kind: LinkKind, field: string, text: string) {
+async function linkValues(kind: LinkKind, typedField: string, text: string) {
+    const field = LINK_SEARCH_DIALECT.aliases[typedField] ?? typedField;
     const params = new URLSearchParams({ limit: '20', kind });
     // Search that field only, so the suggestions contain what's typed.
-    if (text) params.set('q', `${field}:${text.includes(' ') ? `"${text}"` : text}`);
+    if (text) params.set('q', `${typedField}:${text.includes(' ') ? `"${text}"` : text}`);
     const { links } = await api.links(params);
     const values = new Map<string, string>();
     for (const link of links) {
