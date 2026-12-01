@@ -174,7 +174,7 @@ async function linkValues(kind: LinkKind, typedField: string, text: string) {
     const field = LINK_SEARCH_DIALECT.aliases[typedField] ?? typedField;
     const params = new URLSearchParams({ limit: '20', kind });
     // Search that field only, so the suggestions contain what's typed.
-    if (text) params.set('q', `${field}:${text.includes(' ') ? `"${text}"` : text}`);
+    if (text) params.set('q', `${typedField}:${text.includes(' ') ? `"${text}"` : text}`);
     const { links } = await api.links(params);
     const values = new Map<string, string>();
     for (const link of links) {
