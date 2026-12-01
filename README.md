@@ -175,7 +175,7 @@ The app is designed to sit behind Cloudflare:
 
 Cloudflare knows each visitor's network (AS number and organization, e.g. `AS812 · Rogers`) but doesn't send it as a header. The small Worker in [`cloudflare/asn-headers`](./cloudflare/asn-headers) adds it as `x-asn` and `x-as-org` on the short domain, overwriting anything the visitor sends. The click details then show the network, and the IP column flags a **network mismatch** when it disagrees with AbuseIPDB's ISP.
 
-1. The deploy routes the Worker to your short domain only, taken from `SHORT_ORIGIN` in the app's `.env`. To use another, set `ROUTE`, e.g. `ROUTE="s.example.com/*" bun run deploy`. Never route it to the dashboard domain.
+1. The deploy routes the Worker to your short domain only, taken from `SHORT_ORIGIN` in the app's `.env`. To use another, set `ROUTE`, e.g. `ROUTE="s.example.com/*" bun run deploy`. If a tracked site loads its script from its own subdomain, list both, comma-separated: `ROUTE="s.example.com/*,t.yoursite.com/*"`. Each deploy replaces the routes, so always include the short domain. Never route it to the dashboard domain.
 2. Deploy it:
 
     ```sh
