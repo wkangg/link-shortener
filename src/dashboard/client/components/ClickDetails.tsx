@@ -409,7 +409,7 @@ function Chips({ label, items }: { label: string; items: string[] | null | undef
 export function hasDetails(c: ClickHistoryRow): boolean {
     return [
         // A pixel's view always says what recorded it, if only "Unknown".
-        c.kind === 'pixel' ? c.kind : null,
+        c.kind === 'pixel' || c.via !== null ? true : null,
         // Server-side, on every click.
         c.asn,
         c.asOrg,
@@ -511,11 +511,7 @@ export function ClickDetails({ c }: { c: ClickHistoryRow }) {
                         ['Page', c.page],
                         [
                             'Recorded by',
-                            c.kind === 'pixel'
-                                ? c.via
-                                    ? PIXEL_VIA_LABELS[c.via]
-                                    : 'Unknown'
-                                : null
+                            c.via ? PIXEL_VIA_LABELS[c.via] : c.kind === 'pixel' ? 'Unknown' : null
                         ],
                         ['Referrer', c.referrer],
                         ['UTM', pairs(c.utm)],

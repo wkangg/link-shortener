@@ -205,7 +205,7 @@ export interface ClickHistoryRow {
     linkId: number;
     /** Null if the link was deleted. */
     slug: string | null;
-    /** Whether it was a click on a short link or a pixel's view. */
+    /** Whether it was a click on a short link or a pixel's view (`link` if the link was deleted). */
     kind: LinkKind;
     ip: string | null;
     userAgent: string | null;

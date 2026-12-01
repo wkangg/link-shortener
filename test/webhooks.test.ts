@@ -103,10 +103,16 @@ describe('signing', () => {
 });
 
 describe('payload', () => {
-    test("a pixel view's via is read from the database", () => {
+    test("a pixel view's event says what recorded it", () => {
         const { links, insertClick, read } = setup();
-        const link = links.create({ url: 'https://example.com' });
-        expect(read(insertClick(link.id, { via: 'email' }))?.via).toBe('email');
+        const pixel = links.create({ kind: 'pixel', title: 'Blog', slug: 'blog' });
+        const click = read(insertClick(pixel.id, { via: 'email' }));
+        if (!click?.slug || click.url === null) throw new Error('click not found');
+        const event = linkClickedEvent(
+            { ...click, slug: click.slug, url: click.url },
+            { shortOrigin: SHORT, includeIp: false, now: 0 }
+        );
+        expect(event.data.click.via).toBe('email');
     });
 
     test('link.clicked carries the link, click and flags, without IP by default', () => {
