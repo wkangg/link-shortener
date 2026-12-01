@@ -7,6 +7,7 @@ import {
     useRef,
     useState
 } from 'react';
+import { createPortal } from 'react-dom';
 
 import { useReducedMotion } from '../motion.ts';
 
@@ -15,6 +16,15 @@ interface ToastContextValue {
 }
 
 const ToastContext = createContext<ToastContextValue>({ show: () => {} });
+
+/** Registers an open modal dialog to show toasts in; returns the cleanup that removes it. */
+type HostToasts = (dialog: HTMLElement, closing: boolean) => () => void;
+const ToastHostContext = createContext<HostToasts>(() => () => {});
+
+interface Host {
+    dialog: HTMLElement;
+    closing: boolean;
+}
 
 const VISIBLE_MS = 2500;
 /** How long the toast takes to leave; matches `.toast-leaving` in styles.css. */
@@ -50,21 +60,42 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     );
     const value = useMemo(() => ({ show }), [show]);
 
+    // A modal dialog sits in the browser's top layer and makes the rest of the page inert,
+    // so a toast outside it is hidden behind the backdrop and never announced. (A popover
+    // doesn't help: it draws above the dialog but stays inert.) So while one is open the
+    // toast goes in a second live region inside the topmost dialog. One closing holds the
+    // toast back until it's gone, rather than fading it out with the dialog, and the page's
+    // region stays mounted so a toast moving into it is still a change that gets announced.
+    const [hosts, setHosts] = useState<Host[]>([]);
+    const hostToasts = useCallback<HostToasts>((dialog, closing) => {
+        const host = { dialog, closing };
+        setHosts(current => [...current, host]);
+        return () => setHosts(current => current.filter(other => other !== host));
+    }, []);
+    const top = hosts.at(-1);
+
+    // Keyed so a new message animates in rather than swapping text in place.
+    const toast = message && (
+        <div key={message.id} className={message.leaving ? 'toast toast-leaving' : 'toast'}>
+            {message.text}
+        </div>
+    );
+
     return (
         <ToastContext value={value}>
-            {children}
-            <div className="toast-region" role="status" aria-live="polite">
-                {/* Keyed so a new message animates in rather than swapping text in place. */}
-                {message && (
-                    <div
-                        key={message.id}
-                        className={message.leaving ? 'toast toast-leaving' : 'toast'}
-                    >
-                        {message.text}
-                    </div>
-                )}
-            </div>
+            <ToastHostContext value={hostToasts}>{children}</ToastHostContext>
+            <ToastRegion>{top ? null : toast}</ToastRegion>
+            {top &&
+                createPortal(<ToastRegion>{top.closing ? null : toast}</ToastRegion>, top.dialog)}
         </ToastContext>
+    );
+}
+
+function ToastRegion({ children }: { children: ReactNode }) {
+    return (
+        <div className="toast-region" role="status" aria-live="polite">
+            {children}
+        </div>
     );
 }
 
@@ -82,3 +113,6 @@ export function useCopy() {
         }
     };
 }
+
+/** For `Dialog`: shows toasts inside the dialog while it's open, so they stay above it. */
+export const useToastHost = () => useContext(ToastHostContext);
