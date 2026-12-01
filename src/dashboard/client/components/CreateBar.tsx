@@ -74,12 +74,12 @@ export function CreateBar({
                 />
             </label>
             <label className="create-slug slug-input">
-                <span className="slug-host">{site ? 'id ' : `${hostOf(shortOrigin)}/`}</span>
+                {!site && <span className="slug-host">{hostOf(shortOrigin)}/</span>}
                 <span className="visually-hidden">
                     {site ? 'Pixel id (optional)' : 'Custom slug (optional)'}
                 </span>
                 <input
-                    placeholder="random"
+                    placeholder={site ? 'Custom id (optional)' : 'random'}
                     title={
                         site
                             ? 'The id in the pixel’s script tag and image. Leave empty for a random one.'
