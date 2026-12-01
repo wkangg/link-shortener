@@ -130,11 +130,15 @@ function textLength(embeds: DiscordEmbed[]): number {
     return n;
 }
 
-/** Counts clicks left out of a message, per short link. */
+/**
+ * Counts clicks left out of a message, per link: a short link by its short URL, a pixel
+ * by its id (unique, where two pixels can share a label).
+ */
 function summaryEmbed(rest: LinkClickedEvent[]): DiscordEmbed {
     const counts = new Map<string, number>();
     for (const e of rest) {
-        const short = labelOf(e.data.link);
+        const { link } = e.data;
+        const short = link.shortUrl === null ? `pixel ${link.slug}` : labelOf(link);
         counts.set(short, (counts.get(short) ?? 0) + 1);
     }
     const lines = [...counts]

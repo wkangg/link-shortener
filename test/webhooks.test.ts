@@ -1135,14 +1135,26 @@ describe('discord formatting', () => {
         );
     });
 
-    test("a pixel's label is escaped once in the summary", () => {
+    test('the summary counts pixels by id, even when two share a label', () => {
+        // Two pixels both labelled "A_b": the oldest three views are summarized.
         const events = Array.from({ length: 12 }, (_, i) => {
             const e = sampleEvent({ id: i });
-            e.data.link = { ...e.data.link, kind: 'pixel', shortUrl: null, url: '', title: 'A_b' };
+            e.data.link = {
+                ...e.data.link,
+                id: i % 2 === 0 ? 1 : 2,
+                slug: i % 2 === 0 ? 'news_1' : 'blog',
+                kind: 'pixel',
+                shortUrl: null,
+                url: '',
+                title: 'A_b'
+            };
             return e;
         });
         const message = clicksMessage(events, DASH);
-        expect(message.embeds[0]?.description).toBe(String.raw`A\_b: 3`);
+        expect(message.embeds[0]?.description).toBe(
+            [String.raw`pixel news\_1: 2`, 'pixel blog: 1'].join('\n')
+        );
+        // A shown view names the pixel by its label, escaped once.
         expect(message.embeds[1]?.title).toBe(String.raw`View of A\_b`);
     });
 
