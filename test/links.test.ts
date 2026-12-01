@@ -77,12 +77,20 @@ describe('LinkRepo', () => {
     test('a pixel needs a label and has no address; a short link needs a destination', () => {
         const { repo } = setup();
         expect(() => repo.create({ kind: 'pixel', slug: 'news' })).toThrow();
+        expect(() => repo.create({ kind: 'pixel', title: '  ', slug: 'news' })).toThrow();
+        expect(() =>
+            repo.create({ kind: 'pixel', title: 'N', url: 'https://a.com', slug: 'news' })
+        ).toThrow();
+        expect(() => repo.create({ slug: 'nowhere' })).toThrow();
+        expect(() => repo.create({ url: 'https://a.com', emailImage: true })).toThrow();
         const pixel = repo.create({ kind: 'pixel', title: 'Newsletter', slug: 'news' });
         expect(repo.update(pixel.id, { title: 'News' })?.title).toBe('News');
         expect(() => repo.update(pixel.id, { title: null })).toThrow();
+        expect(() => repo.update(pixel.id, { title: ' ' })).toThrow();
         expect(() => repo.update(pixel.id, { url: 'https://a.com' })).toThrow();
         const link = repo.create({ url: 'https://a.com' });
         expect(() => repo.update(link.id, { url: '' })).toThrow();
+        expect(() => repo.update(link.id, { emailImage: true })).toThrow();
     });
 
     test('delete removes the link, its tags and its clicks', () => {

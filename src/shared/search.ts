@@ -25,7 +25,16 @@ export const LINK_SEARCH_HAS: readonly SearchField[] = [
     { name: 'tracking', hint: 'detailed device tracking is on' }
 ];
 
-/** The same search on the Pixels page, where `has:image` replaces `has:tracking`. */
+/** The same search on the Pixels page: no destination, and the slug is the id. */
+export const PIXEL_SEARCH_FIELDS: readonly SearchField[] = [
+    { name: 'slug', hint: 'pixel id, e.g. slug:blog' },
+    { name: 'title', hint: 'label' },
+    { name: 'tag', hint: 'tag, e.g. tag:promo' },
+    { name: 'webhook', hint: 'webhook name, e.g. webhook:discord' },
+    { name: 'has', hint: 'e.g. has:image' }
+];
+
+/** The Pixels page's `has:` values, where `has:image` replaces `has:tracking`. */
 export const PIXEL_SEARCH_HAS: readonly SearchField[] = [
     { name: 'webhook', hint: 'sends views to a webhook' },
     { name: 'tag', hint: 'has at least one tag' },

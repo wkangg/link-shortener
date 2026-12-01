@@ -85,7 +85,10 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
             const saved = await api.updateLink(
                 link.id,
                 site
-                    ? { ...common, emailImage }
+                    ? {
+                          ...common,
+                          ...(emailImage !== link.emailImage && { emailImage })
+                      }
                     : {
                           ...common,
                           url: withUtm(url.trim(), utm),

@@ -1,8 +1,8 @@
 -- A link is either a short link that redirects ('link'), or a pixel ('pixel'): a
 -- script tag embedded in a website's own pages, and optionally an image for emails.
--- A pixel has no redirect: its slug is the id the snippet carries, and `url` is the
--- site's address, for display. Its views are stored as clicks, so every report,
--- search, export and webhook works the same for both.
+-- A pixel has no redirect: its slug is the id the snippet carries, its `title` is
+-- its (required) label, and its `url` is empty. Its views are stored as clicks, so
+-- every report, search, export and webhook works the same for both.
 ALTER TABLE links ADD COLUMN kind TEXT NOT NULL DEFAULT 'link'
   CHECK (kind IN ('link', 'pixel'));
 

@@ -783,6 +783,11 @@ button.chip {
     z-index: 1;
 }
 
+/* A pixel's label isn't a control: clicks on it fall through to the row link. */
+.link-row p.destination {
+    pointer-events: none;
+}
+
 .link-row button.slug,
 .link-row button.destination {
     display: block;

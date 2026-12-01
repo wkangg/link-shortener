@@ -139,10 +139,10 @@ export function lookupVerdictAt(
 
 interface WebhookLink {
     id: number;
-    /** `site`: a site tracked with a script tag; its clicks are page views. */
+    /** `pixel`: a script tag (and email image); its clicks are views. */
     kind: LinkKind;
     slug: string;
-    /** Null for a site, which has no short URL. */
+    /** Null for a pixel, which has no short URL. */
     shortUrl: string | null;
     /** The destination; empty for a pixel, which is named by its title. */
     url: string;

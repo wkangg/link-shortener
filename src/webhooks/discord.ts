@@ -100,7 +100,7 @@ export function clickEmbed(event: LinkClickedEvent, dashOrigin: string): Discord
     return {
         title: clip(
             site
-                ? `View of ${labelOf(link)}${click.page ? ` · ${plain(click.page)}` : ''}`
+                ? `View of ${plain(labelOf(link))}${click.page ? ` · ${plain(click.page)}` : ''}`
                 : `Click on ${labelOf(link)}`,
             TITLE_MAX
         ),
@@ -114,10 +114,10 @@ export function clickEmbed(event: LinkClickedEvent, dashOrigin: string): Discord
     };
 }
 
-/** The short URL without its scheme, or a pixel's label. */
+/** The short URL without its scheme, or a pixel's label. Not escaped. */
 function labelOf(link: LinkClickedEvent['data']['link']): string {
     if (link.shortUrl !== null) return link.shortUrl.replace(/^https?:\/\//, '');
-    return link.title ? plain(link.title) : `pixel ${link.slug}`;
+    return link.title ?? `pixel ${link.slug}`;
 }
 
 /** The embed text Discord counts toward MESSAGE_MAX. */

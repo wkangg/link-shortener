@@ -1135,6 +1135,17 @@ describe('discord formatting', () => {
         );
     });
 
+    test("a pixel's label is escaped once in the summary", () => {
+        const events = Array.from({ length: 12 }, (_, i) => {
+            const e = sampleEvent({ id: i });
+            e.data.link = { ...e.data.link, kind: 'pixel', shortUrl: null, url: '', title: 'A_b' };
+            return e;
+        });
+        const message = clicksMessage(events, DASH);
+        expect(message.embeds[0]?.description).toBe(String.raw`A\_b: 3`);
+        expect(message.embeds[1]?.title).toBe(String.raw`View of A\_b`);
+    });
+
     test('a batch stays inside the 6000 characters Discord allows per message', () => {
         const message = clicksMessage(Array.from({ length: 10 }, bigEvent), DASH);
         const text = message.embeds

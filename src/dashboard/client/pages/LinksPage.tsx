@@ -4,6 +4,7 @@ import {
     LINK_SEARCH_DIALECT,
     LINK_SEARCH_FIELDS,
     LINK_SEARCH_HAS,
+    PIXEL_SEARCH_FIELDS,
     PIXEL_SEARCH_HAS
 } from '../../../shared/search.ts';
 import type { LinkKind, LinkWithStats } from '../../../shared/types.ts';
@@ -158,9 +159,9 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
 
 const LINK_VALUE_FIELDS = new Set(['slug', 'destination', 'url', 'title', 'tag', 'webhook']);
 
-/** Slugs, destinations or titles of links matching what's typed, each with a reminder of the link. */
-async function linkValues(field: string, text: string) {
-    const params = new URLSearchParams({ limit: '20' });
+/** Slugs, destinations or titles of links (or pixels) matching what's typed, each with a reminder of the link. */
+async function linkValues(kind: LinkKind, field: string, text: string) {
+    const params = new URLSearchParams({ limit: '20', kind });
     // Search that field only, so the suggestions contain what's typed.
     if (text) params.set('q', `${field}:${text.includes(' ') ? `"${text}"` : text}`);
     const { links } = await api.links(params);
@@ -173,16 +174,9 @@ async function linkValues(field: string, text: string) {
     return [...values].map(([value, hint]) => ({ value, hint }));
 }
 
-/** The links search: slug, destination and title, plus webhook and tracking filters. */
-const LINK_SYNTAX: SearchSyntax = {
-    label: 'Search links',
-    placeholder: 'Search links: slug, destination, title, tag:, webhook:, has:tracking, …',
-    fields: LINK_SEARCH_FIELDS,
-    flags: [],
-    has: LINK_SEARCH_HAS,
-    dialect: LINK_SEARCH_DIALECT,
-    hasValues: field => LINK_VALUE_FIELDS.has(field),
-    loadValues: async (field, text) => {
+/** Suggested values for a field of the links (or pixels) search. */
+function loadValues(kind: LinkKind): SearchSyntax['loadValues'] {
+    return async (field, text) => {
         const typed = text.toLowerCase();
         if (field === 'tag') {
             const tags = await api.tags();
@@ -193,7 +187,7 @@ const LINK_SYNTAX: SearchSyntax = {
                     hint: `${t.count} ${t.count === 1 ? 'link' : 'links'}`
                 }));
         }
-        if (field !== 'webhook') return linkValues(field, text);
+        if (field !== 'webhook') return linkValues(kind, field, text);
         // Webhook names, as the rows and the search know them.
         const endpoints = await api.webhooks();
         return endpoints
@@ -208,7 +202,19 @@ const LINK_SYNTAX: SearchSyntax = {
                     .join(', ')
             }))
             .filter(v => v.value.toLowerCase().includes(typed));
-    },
+    };
+}
+
+/** The links search: slug, destination and title, plus webhook and tracking filters. */
+const LINK_SYNTAX: SearchSyntax = {
+    label: 'Search links',
+    placeholder: 'Search links: slug, destination, title, tag:, webhook:, has:tracking, …',
+    fields: LINK_SEARCH_FIELDS,
+    flags: [],
+    has: LINK_SEARCH_HAS,
+    dialect: LINK_SEARCH_DIALECT,
+    hasValues: field => LINK_VALUE_FIELDS.has(field),
+    loadValues: loadValues('link'),
     key: 'links'
 };
 
@@ -217,7 +223,9 @@ const PIXEL_SYNTAX: SearchSyntax = {
     ...LINK_SYNTAX,
     label: 'Search pixels',
     placeholder: 'Search pixels: id, label, tag:, webhook:, has:image, …',
-    has: PIXEL_SEARCH_HAS
+    fields: PIXEL_SEARCH_FIELDS,
+    has: PIXEL_SEARCH_HAS,
+    loadValues: loadValues('pixel')
 };
 
 /** "→ #clicks", "→ 2 webhooks" or "→ webhook off", naming them all on hover. */
