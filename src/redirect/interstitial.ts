@@ -4,6 +4,9 @@
 // and probes while that loads, so tracking costs the visitor almost no time. In
 // 'complete' mode it probes and reports first, then forwards. A meta refresh
 // forwards anyway if the script fails or JS is off.
+//
+// The same script runs on tracked sites' own pages (trackerJs), with no destination:
+// it probes once the page has painted and reports, and the visitor stays put.
 
 import { CODECS, FONTS } from '../shared/probes.ts';
 
@@ -27,7 +30,8 @@ const KEY_CODES = [
     'Slash'
 ];
 
-// Runs in the visitor's browser. `D` is the destination, `T` the click token.
+// Runs in the visitor's browser. `D` is the destination (null on a tracked site's page,
+// which isn't left), `T` the click token.
 // Every probe is optional: an API that's missing or throws just leaves its field out.
 const SCRIPT = String.raw`(function(){
 var CODECS=${JSON.stringify(CODECS.map(([mime]) => mime))},FONTS=${JSON.stringify(FONTS)},KEYS=${JSON.stringify(KEY_CODES)};
@@ -42,7 +46,7 @@ function hash(t){var h=0x811c9dc5;for(var i=0;i<t.length;i++){h^=t.charCodeAt(i)
 function go(){
   if(left)return;
   left=true;
-  location.replace(D);
+  if(D)location.replace(D);
   // The synchronous probes wait for the refresh rate's frames (they'd block them), at
   // most 0.1 s; they always wait a task, since the browser only sends the destination
   // request once this one yields.
@@ -123,6 +127,8 @@ var tasks=[
   new Promise(function(r){setTimeout(r,30)}).then(function(){
     var cs=getComputedStyle(bait);
     s.adBlocker=!bait.offsetHeight||cs.display==='none'||cs.visibility==='hidden';
+    // A tracked site's page stays open, so it shouldn't keep the bait.
+    bait.remove();
   })
 ];
 // The synchronous probes.
@@ -483,6 +489,11 @@ function cloak(src: string): string {
 
 const CLOAKED_SCRIPT = cloak(SCRIPT);
 
+// Not cloaked on tracked sites: their Content-Security-Policy may not allow eval.
+const PLAIN_SCRIPT = new Bun.Transpiler({ loader: 'js', minifyWhitespace: true }).transformSync(
+    SCRIPT
+);
+
 function escapeHtml(value: string): string {
     return value
         .replaceAll('&', '&amp;')
@@ -512,6 +523,16 @@ export function interstitialHtml(destination: string, token: string, complete = 
 <p>Redirecting to <a href="${href}">${escapeHtml(hostOf(destination))}</a>…</p>
 <script>var D=${jsString(destination)},T=${jsString(token)},P=${jsString(SIGNALS_PATH)},C=${complete ? 1 : 0};${CLOAKED_SCRIPT}</script>
 </body></html>`;
+}
+
+/**
+ * The script a tracked site's page loads (redirect/handler.ts records the view as it's
+ * served). It reports the device signals for `token` to `signalsUrl`, on the short
+ * domain. Its variables stay inside one function, so the page's own globals are safe,
+ * and it waits for <body>, which the probes need.
+ */
+export function trackerJs(token: string, signalsUrl: string): string {
+    return `(function(){var D=null,T=${jsString(token)},P=${jsString(signalsUrl)},C=0;function r(){if(!document.body)return document.addEventListener('DOMContentLoaded',r);${PLAIN_SCRIPT}}r()})();`;
 }
 
 function hostOf(url: string): string {

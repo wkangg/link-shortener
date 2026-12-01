@@ -2,8 +2,8 @@
 // Allowed imports are enforced by test/boundaries.test.ts.
 import { ROOT_SLUG, SLUG_RE } from '../shared/slug.ts';
 import type { ClickSink } from '../shared/types.ts';
-import type { LinkCache } from './cache.ts';
-import { interstitialHtml, SIGNALS_PATH } from './interstitial.ts';
+import type { CachedLink, LinkCache } from './cache.ts';
+import { interstitialHtml, SIGNALS_PATH, trackerJs } from './interstitial.ts';
 import type { LinkLookup } from './lookup.ts';
 
 export interface RedirectHandlerOptions {
@@ -14,7 +14,30 @@ export interface RedirectHandlerOptions {
     isBot?: (ua: string) => boolean;
     /** Injectable clock for tests. */
     now?: () => number;
+    /**
+     * Where a tracked site's script reports device signals: SIGNALS_PATH on the short
+     * domain as an absolute URL, since the script runs on the site's own pages.
+     */
+    signalsUrl?: string;
 }
+
+/**
+ * A tracked site's script tag: `/_/t/<slug>.js?u=<page URL>&r=<referrer>`, or with the
+ * slug in the query, `/_/t.js?id=<slug>&u=…&r=…`.
+ */
+export const TRACKER_PREFIX = '/_/t/';
+/** A tracked site's image pixel, for emails: `/_/p/<slug>.gif`, or `/_/p.gif?id=<slug>`. */
+export const PIXEL_PREFIX = '/_/p/';
+const TRACKER_PATH = '/_/t.js';
+const PIXEL_PATH = '/_/p.gif';
+/** Longest page URL or referrer a site's view keeps. */
+const MAX_PAGE_URL = 2048;
+
+/** A transparent 1x1 GIF. */
+const PIXEL_GIF = Uint8Array.from(
+    atob('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'),
+    c => c.charCodeAt(0)
+);
 
 /** Bun.serve's `server` argument, narrowed to what we use. */
 interface PeerInfo {
@@ -69,6 +92,77 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
     const { cache, lookup, clicks } = opts;
     const now = opts.now ?? Date.now;
     const isBot = opts.isBot ?? (() => false);
+    const signalsUrl = opts.signalsUrl ?? SIGNALS_PATH;
+
+    /** The site with this slug; null for a short link, an unknown slug or an expired site. */
+    function findSite(slug: string, t: number): CachedLink | null {
+        if (!SLUG_RE.test(slug)) return null;
+        const key = slug.toLowerCase();
+        let link = cache.get(key, t);
+        if (link === undefined) {
+            link = lookup(slug);
+            cache.set(key, link, t);
+        }
+        if (!link?.site || (link.expiresAt !== null && link.expiresAt <= t)) return null;
+        return link;
+    }
+
+    /** Records a page view on a site, from its script tag or pixel. Returns its token, if any. */
+    function recordView(
+        req: Request,
+        server: PeerInfo | undefined,
+        site: CachedLink,
+        t: number,
+        params: URLSearchParams,
+        withToken: boolean
+    ): string | null {
+        const ua = req.headers.get('user-agent') ?? '';
+        // The script sends the page's URL and referrer. The pixel can't, so its page is the
+        // Referer header (often only the site's origin) unless the snippet put it in `u`.
+        const page = parseUrl(params.get('u') ?? req.headers.get('referer') ?? '');
+        let referrer = (params.get('r') ?? '').slice(0, MAX_PAGE_URL);
+        // Moving between the site's own pages isn't a referral.
+        if (page && parseUrl(referrer)?.host === page.host) referrer = '';
+        const token = withToken && !isBot(ua) ? crypto.randomUUID() : null;
+        clicks.push({
+            ...headerFacts(req, server, ua),
+            linkId: site.id,
+            ts: t,
+            url: page?.href ?? site.url,
+            referrer,
+            qr: false,
+            query: page?.search.slice(1) ?? '',
+            token,
+            page: page?.pathname ?? ''
+        });
+        return token;
+    }
+
+    /** The script tag and pixel of a tracked site, or null if `path` is neither. */
+    function siteAsset(req: Request, path: string, server?: PeerInfo): Response | null {
+        // The slug is in the query (`/_/t.js?id=blog`) or the path (`/_/t/blog.js`).
+        const inQuery = path === TRACKER_PATH || path === PIXEL_PATH;
+        const script =
+            path === TRACKER_PATH || (path.startsWith(TRACKER_PREFIX) && path.endsWith('.js'));
+        const pixel =
+            !script &&
+            (path === PIXEL_PATH || (path.startsWith(PIXEL_PREFIX) && path.endsWith('.gif')));
+        if (!script && !pixel) return null;
+        const params = new URLSearchParams(splitUrl(req.url)[1]);
+        // Both prefixes are the same length.
+        const slug = inQuery
+            ? (params.get('id') ?? '')
+            : path.slice(TRACKER_PREFIX.length, path.lastIndexOf('.'));
+        const t = now();
+        const site = findSite(slug, t);
+        // The pixel records views only on sites that turned it on.
+        if (!site || (pixel && !site.pixel)) return notFound();
+        // HEAD isn't a view, as on short links.
+        if (req.method === 'HEAD') return script ? javascript('') : gif();
+        const token = recordView(req, server, site, t, params, script);
+        if (pixel) return gif();
+        return javascript(token ? trackerJs(token, signalsUrl) : '');
+    }
 
     return function handleRedirect(req: Request, server?: PeerInfo): Response | Promise<Response> {
         const isHead = req.method === 'HEAD';
@@ -80,6 +174,7 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         }
 
         const [path, rawQuery] = splitUrl(req.url);
+        if (path.startsWith('/_/')) return siteAsset(req, path, server) ?? notFound();
         // `/` is the root link (empty slug): 404 until one is created in the dashboard.
         const slug = path.slice(1);
         if (slug !== ROOT_SLUG && !SLUG_RE.test(slug)) return notFound();
@@ -91,7 +186,8 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
             link = lookup(slug);
             cache.set(key, link, t);
         }
-        if (!link) return notFound();
+        // A site has no redirect; it's reached through its script tag and pixel.
+        if (!link || link.site) return notFound();
         if (link.expiresAt !== null && link.expiresAt <= t) return gone();
 
         const [query, qr] = takeQrFlag(rawQuery);
@@ -99,33 +195,16 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
 
         // HEAD is what link-preview bots and uptime checks send; don't count it.
         if (!isHead) {
-            const h = req.headers;
-            const ua = h.get('user-agent') ?? '';
+            const ua = req.headers.get('user-agent') ?? '';
             const token = link.track && !isBot(ua) ? crypto.randomUUID() : null;
             clicks.push({
+                ...headerFacts(req, server, ua),
                 linkId: link.id,
                 ts: t,
                 url: link.url,
-                ip: h.get('cf-connecting-ip') ?? server?.requestIP(req)?.address ?? '',
-                ua,
-                referrer: h.get('referer') ?? '',
-                country: h.get('cf-ipcountry') ?? '',
-                region: h.get('cf-region') ?? '',
-                city: h.get('cf-ipcity') ?? '',
-                continent: h.get('cf-ipcontinent') ?? '',
-                regionCode: h.get('cf-region-code') ?? '',
-                postalCode: h.get('cf-postal-code') ?? '',
-                metroCode: h.get('cf-metro-code') ?? '',
-                ray: h.get('cf-ray') ?? '',
-                // Set by a Cloudflare Worker or Transform Rule; see the clicks table in migrations/0001_init.sql.
-                asn: h.get('x-asn') ?? '',
-                asOrg: h.get('x-as-org') ?? '',
+                referrer: req.headers.get('referer') ?? '',
                 qr,
                 query,
-                language: h.get('accept-language') ?? '',
-                timezone: h.get('cf-timezone') ?? '',
-                latitude: h.get('cf-iplatitude') ?? '',
-                longitude: h.get('cf-iplongitude') ?? '',
                 token
             });
             if (token) return interstitial(destination, token, link.complete);
@@ -133,6 +212,62 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
 
         return redirect(destination, link.status);
     };
+}
+
+/** What a click or page view records from the request's headers. */
+function headerFacts(req: Request, server: PeerInfo | undefined, ua: string) {
+    const h = req.headers;
+    return {
+        ip: h.get('cf-connecting-ip') ?? server?.requestIP(req)?.address ?? '',
+        ua,
+        country: h.get('cf-ipcountry') ?? '',
+        region: h.get('cf-region') ?? '',
+        city: h.get('cf-ipcity') ?? '',
+        continent: h.get('cf-ipcontinent') ?? '',
+        regionCode: h.get('cf-region-code') ?? '',
+        postalCode: h.get('cf-postal-code') ?? '',
+        metroCode: h.get('cf-metro-code') ?? '',
+        ray: h.get('cf-ray') ?? '',
+        // Set by a Cloudflare Worker or Transform Rule; see the clicks table in migrations/0001_init.sql.
+        asn: h.get('x-asn') ?? '',
+        asOrg: h.get('x-as-org') ?? '',
+        language: h.get('accept-language') ?? '',
+        timezone: h.get('cf-timezone') ?? '',
+        latitude: h.get('cf-iplatitude') ?? '',
+        longitude: h.get('cf-iplongitude') ?? ''
+    };
+}
+
+/** An http(s) URL (cut to MAX_PAGE_URL), or null. */
+function parseUrl(value: string): URL | null {
+    if (!value) return null;
+    try {
+        const url = new URL(value.slice(0, MAX_PAGE_URL));
+        return url.protocol === 'https:' || url.protocol === 'http:' ? url : null;
+    } catch {
+        return null;
+    }
+}
+
+/** Embedded in other sites' pages, so it opts in to being loaded from them. */
+const EMBED_HEADERS = {
+    'Cache-Control': NO_STORE,
+    'Cross-Origin-Resource-Policy': 'cross-origin',
+    'X-Content-Type-Options': 'nosniff'
+};
+
+function javascript(body: string): Response {
+    return new Response(body, {
+        status: 200,
+        headers: { ...EMBED_HEADERS, 'Content-Type': 'text/javascript; charset=utf-8' }
+    });
+}
+
+function gif(): Response {
+    return new Response(PIXEL_GIF, {
+        status: 200,
+        headers: { ...EMBED_HEADERS, 'Content-Type': 'image/gif' }
+    });
 }
 
 async function receiveSignals(req: Request, clicks: ClickSink, ts: number): Promise<Response> {

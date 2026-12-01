@@ -96,16 +96,25 @@ export function clickEmbed(event: LinkClickedEvent, dashOrigin: string): Discord
         field('User agent', click.userAgent && plain(click.userAgent), false);
     }
 
-    const short = link.shortUrl.replace(/^https?:\/\//, '');
+    const site = link.kind === 'site';
     return {
-        title: clip(`Click on ${short}`, TITLE_MAX),
-        url: `${dashOrigin}/links/${link.id}`,
+        title: clip(
+            site ? `View of ${labelOf(link)}${click.page ?? ''}` : `Click on ${labelOf(link)}`,
+            TITLE_MAX
+        ),
+        url: `${dashOrigin}/${site ? 'sites' : 'links'}/${link.id}`,
         ...(link.title && { description: clip(plain(link.title), FIELD_MAX) }),
         color: flags ? COLOR_FLAGGED : COLOR,
         timestamp: click.ts,
         fields,
         footer: { text: `→ ${clip(link.url, FOOTER_URL_MAX)}` }
     };
+}
+
+/** The short URL without its scheme, or a site's host. */
+function labelOf(link: LinkClickedEvent['data']['link']): string {
+    if (link.shortUrl !== null) return link.shortUrl.replace(/^https?:\/\//, '');
+    return URL.canParse(link.url) ? new URL(link.url).host : link.url;
 }
 
 /** The embed text Discord counts toward MESSAGE_MAX. */
@@ -122,7 +131,7 @@ function textLength(embeds: DiscordEmbed[]): number {
 function summaryEmbed(rest: LinkClickedEvent[]): DiscordEmbed {
     const counts = new Map<string, number>();
     for (const e of rest) {
-        const short = e.data.link.shortUrl.replace(/^https?:\/\//, '');
+        const short = labelOf(e.data.link);
         counts.set(short, (counts.get(short) ?? 0) + 1);
     }
     const lines = [...counts]

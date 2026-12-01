@@ -35,7 +35,8 @@ const COLUMNS = {
     utm_term: 'c.utm_term',
     utm_content: 'c.utm_content',
     ip: 'c.ip',
-    fingerprint: 'c.fingerprint'
+    fingerprint: 'c.fingerprint',
+    page: 'c.page'
 } as const satisfies Partial<Record<Dimension, string>>;
 
 type ColumnDimension = keyof typeof COLUMNS;
@@ -380,7 +381,7 @@ export class Stats {
                 Param[]
             >(
                 `SELECT c.id, c.ts, c.link_id AS linkId, l.slug, c.ip, c.user_agent AS userAgent,
-                        c.country, c.region, c.city, c.referrer, c.source, c.via_qr AS qr,
+                        c.country, c.region, c.city, c.referrer, c.page, c.source, c.via_qr AS qr,
                         c.device, c.browser, c.os, c.os_version AS osVersion, c.is_bot AS bot, c.bot_name AS botName,
                         c.is_datacenter AS isDatacenter, c.vpn, c.scraper, c.fingerprint,
                         c.abuse_score AS abuseScore, c.isp,
@@ -546,7 +547,8 @@ export class Stats {
             'memory',
             'cpu_cores',
             'platform',
-            'touch_points'
+            'touch_points',
+            'page'
         ];
         yield `${header.join(',')}
 `;
@@ -557,7 +559,7 @@ export class Stats {
                         c.hostname, c.language, c.timezone, c.bot_name, c.device_model, c.screen,
                         c.orientation, c.battery, c.charging, c.connection, c.gpu, c.incognito,
                         c.ad_blocker, c.latitude, c.longitude, c.memory, c.cpu_cores, c.platform,
-                        c.touch_points
+                        c.touch_points, c.page
                  FROM clicks c LEFT JOIN links l ON l.id = c.link_id
                  WHERE ${where.sql} AND c.id <= ? AND (c.ts < ? OR c.id < ?)
                  ORDER BY c.ts DESC, c.id DESC LIMIT ?`

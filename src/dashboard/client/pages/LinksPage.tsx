@@ -5,7 +5,7 @@ import {
     LINK_SEARCH_FIELDS,
     LINK_SEARCH_HAS
 } from '../../../shared/search.ts';
-import type { LinkWithStats } from '../../../shared/types.ts';
+import type { LinkKind, LinkWithStats } from '../../../shared/types.ts';
 import { api, localTime } from '../api.ts';
 import { CreateBar } from '../components/CreateBar.tsx';
 import { LinkActions, useCopy } from '../components/LinkActions.tsx';
@@ -19,7 +19,9 @@ import { useApi } from '../useApi.ts';
 
 const PAGE = 50;
 
-export function LinksPage() {
+/** Short links, or with `kind="site"`, the sites tracked with a script tag. */
+export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
+    const site = kind === 'site';
     const { shortOrigin } = useConfig();
     const { search } = useLocation();
     const [q, setQ] = useState('');
@@ -37,9 +39,9 @@ export function LinksPage() {
     }, []);
 
     // The bookmarklet opens /links?new=<url>.
-    const initialUrl = search.get('new') ?? '';
+    const initialUrl = site ? '' : (search.get('new') ?? '');
 
-    const params = new URLSearchParams({ sort, limit: String(limit), ...localTime() });
+    const params = new URLSearchParams({ kind, sort, limit: String(limit), ...localTime() });
     if (q.trim()) params.set('q', q.trim());
     if (tag) params.set('tag', tag);
     if (archived) params.set('archived', '1');
@@ -48,13 +50,14 @@ export function LinksPage() {
     const { data, error, loading } = useApi(
         `${version}|${params}`,
         () => api.links(params),
-        atDefaults ? 'links' : undefined
+        atDefaults ? `${kind}s` : undefined
     );
     const tags = useApi(`tags|${version}`, () => api.tags(), 'tags');
 
     return (
         <main className="page">
             <CreateBar
+                kind={kind}
                 shortOrigin={shortOrigin}
                 initialUrl={initialUrl}
                 onCreated={() => {
@@ -74,7 +77,7 @@ export function LinksPage() {
                         onChange={e => setSort(e.target.value as 'created' | 'clicks')}
                     >
                         <option value="created">Newest first</option>
-                        <option value="clicks">Most clicked</option>
+                        <option value="clicks">{site ? 'Most viewed' : 'Most clicked'}</option>
                     </select>
                 </label>
                 <label className="checkbox">
@@ -106,12 +109,18 @@ export function LinksPage() {
                 </ul>
             )}
 
-            {error && <p className="error">Couldn’t load links: {error.message}</p>}
+            {error && (
+                <p className="error">
+                    Couldn’t load {site ? 'sites' : 'links'}: {error.message}
+                </p>
+            )}
             {data?.links.length === 0 && !loading && (
                 <p className="empty">
                     {q || tag || archived
-                        ? 'No links match.'
-                        : 'No links yet. Paste one above to make your first.'}
+                        ? `No ${site ? 'sites' : 'links'} match.`
+                        : site
+                          ? 'No sites yet. Add one above, then paste its script tag into its pages.'
+                          : 'No links yet. Paste one above to make your first.'}
                 </p>
             )}
 
@@ -240,32 +249,47 @@ function LinkRow({
     const { shortOrigin } = useConfig();
     const copy = useCopy();
     const expired = isExpired(link.expiresAt, now);
+    const site = link.kind === 'site';
     return (
         <li className="link-row">
             {/* Covers the whole row; the buttons inside sit above it. */}
             <a
                 className="row-link"
-                href={`/links/${link.id}`}
+                href={`/${site ? 'sites' : 'links'}/${link.id}`}
                 onClick={linkClick}
-                aria-label={`${host}/${link.slug} details`}
+                aria-label={site ? `Site ${link.slug} details` : `${host}/${link.slug} details`}
             />
             <div className="link-main">
-                <button
-                    type="button"
-                    className="slug"
-                    title="Copy short link"
-                    onClick={() =>
-                        void copy(`${shortOrigin}/${link.slug}`, `Copied ${host}/${link.slug}`)
-                    }
-                >
-                    <span className="slug-host">{host}/</span>
-                    {link.slug}
-                </button>
+                {site ? (
+                    <button
+                        type="button"
+                        className="slug"
+                        title="Copy site id"
+                        onClick={() => void copy(link.slug, `Copied ${link.slug}`)}
+                    >
+                        <span className="slug-host">site </span>
+                        {link.slug}
+                    </button>
+                ) : (
+                    <button
+                        type="button"
+                        className="slug"
+                        title="Copy short link"
+                        onClick={() =>
+                            void copy(`${shortOrigin}/${link.slug}`, `Copied ${host}/${link.slug}`)
+                        }
+                    >
+                        <span className="slug-host">{host}/</span>
+                        {link.slug}
+                    </button>
+                )}
                 <button
                     type="button"
                     className="destination"
                     title={`Copy ${link.url}`}
-                    onClick={() => void copy(link.url, 'Copied destination')}
+                    onClick={() =>
+                        void copy(link.url, site ? 'Copied address' : 'Copied destination')
+                    }
                 >
                     {link.title && <strong>{link.title} </strong>}
                     {link.url}
@@ -288,10 +312,14 @@ function LinkRow({
                 </p>
             </div>
             <div className="link-stats">
-                <span title="Clicks in the last 7 days">
+                <span title={`${site ? 'Page views' : 'Clicks'} in the last 7 days`}>
                     <Sparkline values={link.spark} />
                 </span>
-                <Stat value={link.clicks} one="click" many="clicks" />
+                {site ? (
+                    <Stat value={link.clicks} one="view" many="views" />
+                ) : (
+                    <Stat value={link.clicks} one="click" many="clicks" />
+                )}
                 <Stat value={link.visitors} one="visitor" many="visitors" />
             </div>
             <LinkActions link={link} onChanged={onChanged} onDeleted={onChanged} />

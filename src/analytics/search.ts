@@ -47,6 +47,7 @@ const TEXT_FIELDS: Record<string, readonly string[]> = {
     region: ['c.region'],
     city: ['c.city'],
     referrer: ['c.referrer', 'c.referrer_host'],
+    page: ['c.page'],
     source: ['c.source'],
     os: ['c.os', 'c.os_version'],
     browser: ['c.browser'],

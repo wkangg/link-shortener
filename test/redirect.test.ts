@@ -16,7 +16,17 @@ const LINK: CachedLink = {
     status: 302,
     expiresAt: null,
     track: false,
-    complete: false
+    complete: false,
+    site: false,
+    pixel: false
+};
+
+const SITE: CachedLink = {
+    ...LINK,
+    id: 11,
+    url: 'https://blog.example/',
+    site: true,
+    pixel: true
 };
 
 function setup(links: Record<string, CachedLink>, now = 1_000_000) {
@@ -243,6 +253,122 @@ describe('device tracking', () => {
         expect(signals).toEqual([{ token: 'abc-123', body, ts: 1_000_000 }]);
         expect(await post('/_/signals', '{}')).toBe(204);
         expect(signals).toHaveLength(1);
+    });
+});
+
+describe('site tracking', () => {
+    const page = 'https://blog.example/posts/hello?utm_source=nl&ref=ig';
+    const script = (
+        q = `u=${encodeURIComponent(page)}&r=${encodeURIComponent('https://news.example/x')}`
+    ) => `/_/t/site1.js?${q}`;
+
+    test('the script tag records a view of the page and serves the probes with a token', async () => {
+        const { get, recorded } = setup({ site1: SITE });
+        const res = get(script(), { headers: { 'user-agent': 'Mozilla/5.0' } });
+        expect(res.status).toBe(200);
+        expect(res.headers.get('content-type')).toContain('javascript');
+        expect(res.headers.get('cache-control')).toBe('private, no-store');
+        expect(res.headers.get('cross-origin-resource-policy')).toBe('cross-origin');
+        expect(recorded).toHaveLength(1);
+        const view = recorded[0];
+        expect(view?.linkId).toBe(11);
+        expect(view?.page).toBe('/posts/hello');
+        expect(view?.url).toBe(page);
+        expect(view?.query).toBe('utm_source=nl&ref=ig');
+        expect(view?.referrer).toBe('https://news.example/x');
+        expect(view?.qr).toBe(false);
+        expect(view?.token).toBeString();
+        const js = await res.text();
+        expect(js).toContain(JSON.stringify(view?.token));
+        // Never leaves the page, and keeps no eval (site CSPs may forbid it).
+        expect(js).toContain('D=null');
+        expect(js).not.toContain('(0,eval)');
+        // Runs as a script: it parses.
+        expect(() => new Bun.Transpiler({ loader: 'js' }).transformSync(js)).not.toThrow();
+    });
+
+    test('moving between pages of the site is not a referral', () => {
+        const { get, recorded } = setup({ site1: SITE });
+        get(
+            script(`u=${encodeURIComponent(page)}&r=${encodeURIComponent('https://blog.example/')}`)
+        );
+        expect(recorded[0]?.referrer).toBe('');
+    });
+
+    test('bots are recorded without a token and get an empty script', async () => {
+        const { get, recorded } = setup({ site1: SITE });
+        const res = get(script(), { headers: { 'user-agent': 'Googlebot' } });
+        expect(await res.text()).toBe('');
+        expect(recorded[0]?.token).toBeNull();
+    });
+
+    test('the pixel records a view from the Referer header and returns a GIF', () => {
+        const { get, recorded } = setup({ site1: SITE });
+        const res = get('/_/p/site1.gif', { headers: { referer: 'https://blog.example/about' } });
+        expect(res.status).toBe(200);
+        expect(res.headers.get('content-type')).toBe('image/gif');
+        expect(recorded).toHaveLength(1);
+        expect(recorded[0]?.page).toBe('/about');
+        expect(recorded[0]?.referrer).toBe('');
+        expect(recorded[0]?.token).toBeNull();
+    });
+
+    test('a pixel with no page records the site address and no path', () => {
+        const { get, recorded } = setup({ site1: SITE });
+        get('/_/p/site1.gif');
+        expect(recorded[0]?.page).toBe('');
+        expect(recorded[0]?.url).toBe('https://blog.example/');
+    });
+
+    test('a site has no redirect, and short links have no script or pixel', () => {
+        const { get, recorded } = setup({ site1: SITE, abc: LINK });
+        expect(get('/site1').status).toBe(404);
+        expect(get('/_/t/abc.js').status).toBe(404);
+        expect(get('/_/p/abc.gif').status).toBe(404);
+        expect(get('/_/t/nope.js').status).toBe(404);
+        expect(get('/_/t/site1.css').status).toBe(404);
+        expect(get('/_/x/site1.js').status).toBe(404);
+        expect(recorded).toHaveLength(0);
+    });
+
+    test('HEAD is not a view', () => {
+        const { get, recorded } = setup({ site1: SITE });
+        expect(get(script(), { method: 'HEAD' }).status).toBe(200);
+        expect(get('/_/p/site1.gif', { method: 'HEAD' }).status).toBe(200);
+        expect(recorded).toHaveLength(0);
+    });
+
+    test('the id can be in the query instead of the path', async () => {
+        const { get, recorded } = setup({ site1: SITE, abc: LINK });
+        const res = get(`/_/t.js?id=site1&u=${encodeURIComponent(page)}`);
+        expect(res.status).toBe(200);
+        expect(await res.text()).toContain('D=null');
+        expect(recorded[0]).toMatchObject({ linkId: 11, page: '/posts/hello' });
+
+        const gifRes = get('/_/p.gif?id=SITE1', { headers: { referer: 'https://blog.example/a' } });
+        expect(gifRes.headers.get('content-type')).toBe('image/gif');
+        expect(recorded[1]).toMatchObject({ linkId: 11, page: '/a' });
+
+        // Same rules as the path form.
+        expect(get('/_/t.js').status).toBe(404);
+        expect(get('/_/t.js?id=abc').status).toBe(404);
+        expect(get('/_/p.gif?id=nope').status).toBe(404);
+        expect(recorded).toHaveLength(2);
+    });
+
+    test('the pixel is off unless the site turns it on', () => {
+        const { get, recorded } = setup({ site1: { ...SITE, pixel: false } });
+        expect(get('/_/p/site1.gif').status).toBe(404);
+        expect(recorded).toHaveLength(0);
+        // The script tag still works.
+        expect(get(script()).status).toBe(200);
+        expect(recorded).toHaveLength(1);
+    });
+
+    test('an expired site records nothing', () => {
+        const { get, recorded } = setup({ site1: { ...SITE, expiresAt: 1 } });
+        expect(get(script()).status).toBe(404);
+        expect(recorded).toHaveLength(0);
     });
 });
 

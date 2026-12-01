@@ -4,6 +4,7 @@ import type {
     ClickHistoryResponse,
     ConfigResponse,
     Link,
+    LinkKind,
     LinkListResponse,
     RedirectType,
     SuggestResponse,
@@ -73,6 +74,7 @@ function getStats<T>(path: string, signal?: AbortSignal): Promise<T> {
 }
 
 interface LinkInput {
+    kind?: LinkKind;
     url: string;
     slug?: string;
     title?: string | null;
@@ -82,6 +84,7 @@ interface LinkInput {
     archived?: boolean;
     trackDevice?: boolean;
     trackMode?: TrackMode;
+    pixel?: boolean;
 }
 
 interface WebhookInput {

@@ -119,6 +119,7 @@ describe('payload', () => {
             data: {
                 link: {
                     id: link.id,
+                    kind: 'link',
                     slug: 'GitHub',
                     shortUrl: 'https://s.example/GitHub',
                     url: 'https://example.com',
@@ -133,6 +134,7 @@ describe('payload', () => {
                     city: 'Toronto',
                     source: 'X',
                     referrerHost: 't.co',
+                    page: null,
                     qr: true,
                     device: 'mobile',
                     browser: 'Safari',
@@ -982,6 +984,7 @@ function sampleEvent(overrides: Partial<LinkClickedEvent['data']['click']> = {})
         data: {
             link: {
                 id: 12,
+                kind: 'link',
                 slug: 'gh',
                 shortUrl: 'https://s.example/gh',
                 url: 'https://github.com/wkangg',
@@ -996,6 +999,7 @@ function sampleEvent(overrides: Partial<LinkClickedEvent['data']['click']> = {})
                 city: 'Toronto',
                 source: 'X',
                 referrerHost: 't.co',
+                page: null,
                 qr: false,
                 device: 'mobile',
                 browser: 'Safari',
@@ -1043,6 +1047,20 @@ describe('discord formatting', () => {
             ['Device', 'Safari · iOS 18.6 · mobile']
         ]);
         expect(embed).not.toHaveProperty('description');
+    });
+
+    test("a site's page view names the site and the page", () => {
+        const event = sampleEvent({ page: '/pricing' });
+        event.data.link = {
+            ...event.data.link,
+            kind: 'site',
+            shortUrl: null,
+            url: 'https://blog.example'
+        };
+        expect(clickEmbed(event, DASH)).toMatchObject({
+            title: 'View of blog.example/pricing',
+            url: 'https://dash.example/sites/12'
+        });
     });
 
     test('flags, UTM, QR and opted-in IP fields show up; visitor text is escaped', () => {

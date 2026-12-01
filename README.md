@@ -12,7 +12,7 @@ One process, one SQLite file, no external services required.
 [![SQLite](https://img.shields.io/badge/database-SQLite-003b57?logo=sqlite&logoColor=white)](https://sqlite.org)
 [![Docker](https://img.shields.io/badge/deploy-Docker-2496ed?logo=docker&logoColor=white)](./Dockerfile)
 
-[Features](#features) · [Quick start](#quick-start) · [Configuration](#configuration) · [Deployment](#deployment) · [Webhooks](#webhooks) · [Architecture](#architecture) · [Development](#development)
+[Features](#features) · [Quick start](#quick-start) · [Configuration](#configuration) · [Deployment](#deployment) · [Site tracking](#site-tracking) · [Webhooks](#webhooks) · [Architecture](#architecture) · [Development](#development)
 
 </div>
 
@@ -73,6 +73,10 @@ It records:
 - Private browsing and ad-blocker detection
 - A **device fingerprint** that groups one device's clicks across days and IP changes, built from the browser version, languages, regional formats, timezone, display, GPU and WebGL details, keyboard layout, media codecs, installed fonts and browser settings
 - Per click: canvas, audio and math hashes, speech voices, emoji version, display features (HDR, color gamut, pointer), cameras and microphones, permissions, multiple monitors, WebGPU adapter and window size
+
+### 🧷 Site tracking
+
+Track your own websites with a script tag, like Google Analytics. Each page view records everything a click on a tracked short link does (location, network, device, referrer, UTM tags, the full device report and fingerprint), plus the page's path. See [Site tracking](#site-tracking).
 
 ### 🔳 QR codes
 
@@ -190,6 +194,34 @@ It runs on the Workers free plan (100,000 requests a day) and redirects pass thr
 
 ---
 
+## Site tracking
+
+Add a site under **Sites** with its address (and, optionally, your own id). Its page has the snippet to paste before `</head>` on every page:
+
+```html
+<script>
+    (function (d, s) {
+        s = d.createElement('script');
+        s.async = true;
+        s.src =
+            'https://s.example/_/t/<id>.js?u=' +
+            encodeURIComponent(location.href) +
+            '&r=' +
+            encodeURIComponent(d.referrer);
+        (d.head || d.documentElement).appendChild(s);
+    })(document);
+</script>
+```
+
+- **What's recorded.** Loading the script records the view, from the same headers as a redirect, with the page's URL and referrer. The script then runs the device checks that [detailed device tracking](#-detailed-device-tracking-opt-in-per-link) runs, and reports them as the page loads. Nothing on the page waits for it.
+- **Pages.** A site's dashboard adds a **Pages** panel, and `page:/pricing` searches by path. Query parameters on the page (UTM tags and others) are reported as they are for links.
+- **Referrers.** Moving between the site's own pages isn't counted as a referral.
+- **Either URL form.** The id can be in the path (`/_/t/<id>.js`, `/_/p/<id>.gif`) or the query (`/_/t.js?id=<id>`, `/_/p.gif?id=<id>`). They behave the same.
+- **Emails.** Emails can't run scripts, so a site can turn on an image pixel for them under **Emails** on its page (off by default, since anyone with its address can add views), `<img src="https://s.example/_/p/<id>.gif">`. Each open is recorded from the image request alone: no referrer, page or device report. Mail apps that load images through their own servers (Gmail) or ahead of time (Apple Mail Privacy Protection) report the provider's location and network, and Apple's can count unopened emails.
+- **Everything else is shared with links:** tags, archiving (an archived site stops recording), search, CSV export and webhooks. A site's webhook events are `link.clicked` with `link.kind` set to `site`, `link.shortUrl` null and the path in `click.page`.
+- The script is served from the short domain with `Cross-Origin-Resource-Policy: cross-origin`, and doesn't use `eval`, so it works under most Content-Security-Policies once the short domain is allowed in `script-src`, `img-src` and `connect-src`.
+- One view per page load. Single-page apps that change pages with `history.pushState` count only the first page.
+
 ## Webhooks
 
 Add endpoints under **Settings → Webhooks**, or from a link's page with **Webhooks → Add a webhook for this link**.
@@ -296,7 +328,7 @@ A `link.clicked` event looks like this:
 
 | Module                             | Responsibility                                                                                                                                                                                          |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`src/redirect`](./src/redirect)   | Slug lookup (LRU cache, then one prepared statement), the device-tracking page and click capture. `HEAD` requests redirect without counting; expired links return `410`.                                |
+| [`src/redirect`](./src/redirect)   | Slug lookup (LRU cache, then one prepared statement), the device-tracking page, site script tags and pixels, and click capture. `HEAD` requests redirect without counting; expired links return `410`.  |
 | [`src/analytics`](./src/analytics) | Once a second, enriches queued clicks (UA parsing, bot, VPN and datacenter detection, referrer → source, UTM tags, visitor hash) and writes them in one transaction. Also stats, search and reputation. |
 | [`src/dashboard`](./src/dashboard) | JSON API on `Bun.serve` routes, Cloudflare Access auth and a React SPA. Editing a link clears its cache entry immediately.                                                                              |
 | [`src/webhooks`](./src/webhooks)   | Webhook endpoints, the outbox written with each click batch, and the deliverer: signed JSON, Discord embeds, retries and rate limits.                                                                   |
@@ -318,7 +350,7 @@ This is an analytics tool, and it records a lot about each click. Know what's st
 - **IP addresses are stored** with each click, along with ISP, reverse DNS hostname and abuse score, for the click history and reputation checks.
 - **Unique visitors** are counted with a hash of your `VISITOR_SALT`, the IP and the user agent. The same IP and browser count as one visitor across any date range.
 - **Location** comes from Cloudflare's headers. There's no GeoIP database.
-- **Device signals and fingerprints** are collected only on links with detailed tracking turned on. A fingerprint is a hash of browser properties for grouping clicks, not an identifier for a person.
+- **Device signals and fingerprints** are collected only on links with detailed tracking turned on, and on every page view of a tracked site. A fingerprint is a hash of browser properties for grouping clicks, not an identifier for a person.
 - Every click lives in one SQLite file you control. No data goes to third parties, except IP lookups to AbuseIPDB when you configure a key, and the webhooks you add yourself.
 - **Webhooks** send coarse location, device, source and the visitor hash by default. IP addresses and user agents go only to endpoints you turn that on for.
 

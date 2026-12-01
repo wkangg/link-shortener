@@ -1,0 +1,99 @@
+import { useState } from 'react';
+
+import type { Link } from '../../../shared/types.ts';
+import { api } from '../api.ts';
+import { emailPixelSnippet, scriptSnippet } from '../siteSnippet.ts';
+import { useCopy } from './LinkActions.tsx';
+import { useToast } from './Toast.tsx';
+
+interface SiteSnippetProps {
+    site: Link;
+    shortOrigin: string;
+    /** After the email pixel is turned on or off. */
+    onChanged: () => void;
+}
+
+/** How to add a site's tracking to its pages, and to emails. */
+export function SiteSnippet({ site, shortOrigin, onChanged }: SiteSnippetProps) {
+    const copy = useCopy();
+    const toast = useToast();
+    const [saving, setSaving] = useState(false);
+    const script = scriptSnippet(shortOrigin, site.slug);
+    const pixel = emailPixelSnippet(shortOrigin, site.slug);
+
+    const togglePixel = async (on: boolean) => {
+        setSaving(true);
+        try {
+            await api.updateLink(site.id, { pixel: on });
+            toast.show(on ? 'Email pixel on' : 'Email pixel off: it no longer records opens');
+            onChanged();
+        } catch (error) {
+            toast.show(`Couldn’t save: ${error instanceof Error ? error.message : String(error)}`);
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    return (
+        <>
+            <section className="site-snippet">
+                <h2>Install</h2>
+                <p>
+                    Paste this into every page of the site, before <code>&lt;/head&gt;</code>. Each
+                    page view is recorded with the same details as a click on a tracked short link:
+                    location, network, device, browser, referrer, UTM tags and the device report.
+                </p>
+                <pre className="code">{script}</pre>
+                <button
+                    type="button"
+                    className="button small"
+                    onClick={() => void copy(script, 'Copied the script tag')}
+                >
+                    Copy script tag
+                </button>
+            </section>
+            <section className="site-snippet">
+                <h2>Emails</h2>
+                <label className="checkbox track-device">
+                    <input
+                        type="checkbox"
+                        checked={site.pixel}
+                        disabled={saving}
+                        onChange={e => void togglePixel(e.target.checked)}
+                    />
+                    <span>
+                        Record email opens with an image pixel
+                        <small>
+                            Off by default: anyone with the pixel’s address can add views by loading
+                            it.
+                        </small>
+                    </span>
+                </label>
+                {site.pixel && (
+                    <>
+                        <p>
+                            Emails can’t run scripts, so add this image to the email’s HTML instead.
+                            Each open is recorded as a view from the image request alone: no
+                            referrer, page or device report.
+                        </p>
+                        <p className="muted">
+                            Some mail apps load images through their own servers (Gmail) or ahead of
+                            time (Apple Mail Privacy Protection). Those opens show the mail
+                            provider’s location and network rather than the reader’s, and Apple’s
+                            may count emails nobody opened. Opens are missed when images are
+                            blocked.
+                        </p>
+                        <pre className="code">{pixel}</pre>
+                        <button
+                            type="button"
+                            className="button small"
+                            onClick={() => void copy(pixel, 'Copied the email pixel')}
+                        >
+                            Copy email pixel
+                        </button>
+                    </>
+                )}
+            </section>
+        </>
+    );
+}

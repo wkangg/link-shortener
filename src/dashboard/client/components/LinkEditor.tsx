@@ -63,25 +63,35 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
     // can land while the editor is still fading out, and the heading shouldn't change then.
     // eslint-disable-next-line react/hook-use-state -- a snapshot; it never changes
     const [openedSlug] = useState(link.slug);
+    // A site has no redirect: no destination UTM tags, redirect type or tracking page.
+    const site = link.kind === 'site';
 
     const save = async (event: FormEvent) => {
         event.preventDefault();
         setSaving(true);
         setErrors({});
         try {
-            const saved = await api.updateLink(link.id, {
-                url: withUtm(url.trim(), utm),
+            const common = {
                 slug: slug.trim(),
                 title: title.trim() || null,
                 tags: tags
                     .split(',')
                     .map(t => t.trim())
                     .filter(t => t !== ''),
-                redirectType,
-                trackDevice,
-                trackMode,
                 expiresAt: expires ? new Date(expires).getTime() : null
-            });
+            };
+            const saved = await api.updateLink(
+                link.id,
+                site
+                    ? { ...common, url: url.trim() }
+                    : {
+                          ...common,
+                          url: withUtm(url.trim(), utm),
+                          redirectType,
+                          trackDevice,
+                          trackMode
+                      }
+            );
             onSaved(saved);
             // Animates out like Cancel; its onClose then unmounts it.
             dialog.current?.close();
@@ -107,23 +117,28 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
     return (
         <Dialog
             ref={dialog}
-            title={`Edit ${hostOf(shortOrigin)}/${openedSlug}`}
+            title={site ? `Edit site ${openedSlug}` : `Edit ${hostOf(shortOrigin)}/${openedSlug}`}
             onClose={onClose}
             wide
         >
             <form className="editor" onSubmit={e => void save(e)}>
                 <label className="field">
-                    <span>Destination</span>
+                    <span>{site ? 'Site address' : 'Destination'}</span>
                     <input type="url" required value={url} onChange={e => setUrl(e.target.value)} />
                     {errors.url && <small className="field-error">{errors.url}</small>}
                 </label>
                 <div className="field-row">
                     <label className="field">
-                        <span>Short link</span>
+                        <span>{site ? 'Site id' : 'Short link'}</span>
                         <span className="slug-input">
-                            <span className="slug-host">{hostOf(shortOrigin)}/</span>
+                            {!site && <span className="slug-host">{hostOf(shortOrigin)}/</span>}
                             <input value={slug} onChange={e => setSlug(e.target.value)} />
                         </span>
+                        {site && (
+                            <small className="muted">
+                                Changing it changes the script tag; update the site’s pages too.
+                            </small>
+                        )}
                         {errors.slug && <small className="field-error">{errors.slug}</small>}
                     </label>
                     <label className="field">
@@ -144,21 +159,23 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
                     />
                     {errors.tags && <small className="field-error">{errors.tags}</small>}
                 </label>
-                <fieldset className="utm">
-                    <legend>UTM parameters added to the destination</legend>
-                    {UTM_FIELDS.map(key => (
-                        <label className="field" key={key}>
-                            <span>{key}</span>
-                            <input
-                                value={utm[key] ?? ''}
-                                onChange={e => {
-                                    const value = e.target.value;
-                                    setUtm(current => ({ ...current, [key]: value }));
-                                }}
-                            />
-                        </label>
-                    ))}
-                </fieldset>
+                {!site && (
+                    <fieldset className="utm">
+                        <legend>UTM parameters added to the destination</legend>
+                        {UTM_FIELDS.map(key => (
+                            <label className="field" key={key}>
+                                <span>{key}</span>
+                                <input
+                                    value={utm[key] ?? ''}
+                                    onChange={e => {
+                                        const value = e.target.value;
+                                        setUtm(current => ({ ...current, [key]: value }));
+                                    }}
+                                />
+                            </label>
+                        ))}
+                    </fieldset>
+                )}
                 <div className="field-row">
                     <label className="field field-expires">
                         <span>Expires</span>
@@ -168,37 +185,43 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
                             onChange={e => setExpires(e.target.value)}
                         />
                     </label>
-                    <label className="field field-redirect">
-                        <span>Redirect type</span>
-                        <select
-                            value={redirectType}
-                            onChange={e => setRedirectType(Number(e.target.value) as RedirectType)}
-                        >
-                            <option value={302}>302 temporary (every click counted)</option>
-                            <option value={307}>307 temporary, keeps method</option>
-                            <option value={301}>
-                                301 permanent (browsers cache it, undercounts)
-                            </option>
-                            <option value={308}>308 permanent, keeps method</option>
-                        </select>
-                    </label>
+                    {!site && (
+                        <label className="field field-redirect">
+                            <span>Redirect type</span>
+                            <select
+                                value={redirectType}
+                                onChange={e =>
+                                    setRedirectType(Number(e.target.value) as RedirectType)
+                                }
+                            >
+                                <option value={302}>302 temporary (every click counted)</option>
+                                <option value={307}>307 temporary, keeps method</option>
+                                <option value={301}>
+                                    301 permanent (browsers cache it, undercounts)
+                                </option>
+                                <option value={308}>308 permanent, keeps method</option>
+                            </select>
+                        </label>
+                    )}
                 </div>
-                <label className="checkbox track-device">
-                    <input
-                        type="checkbox"
-                        checked={trackDevice}
-                        onChange={e => setTrackDevice(e.target.checked)}
-                    />
-                    <span>
-                        Detailed device tracking
-                        <small>
-                            Shows a brief redirect page that records battery, screen, GPU,
-                            connection and more before forwarding. Adds a short delay; bots still
-                            get a plain redirect.
-                        </small>
-                    </span>
-                </label>
-                {trackDevice && (
+                {!site && (
+                    <label className="checkbox track-device">
+                        <input
+                            type="checkbox"
+                            checked={trackDevice}
+                            onChange={e => setTrackDevice(e.target.checked)}
+                        />
+                        <span>
+                            Detailed device tracking
+                            <small>
+                                Shows a brief redirect page that records battery, screen, GPU,
+                                connection and more before forwarding. Adds a short delay; bots
+                                still get a plain redirect.
+                            </small>
+                        </span>
+                    </label>
+                )}
+                {!site && trackDevice && (
                     <label className="field track-mode">
                         <span>Tracking priority</span>
                         <select
@@ -222,7 +245,9 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
                 <div className="button-row spread">
                     {confirmDelete ? (
                         <span className="confirm">
-                            Delete this link and all its clicks?
+                            {site
+                                ? 'Delete this site and all its page views?'
+                                : 'Delete this link and all its clicks?'}
                             <button
                                 type="button"
                                 className="button danger"
@@ -244,7 +269,7 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
                             className="text-button danger"
                             onClick={() => setConfirmDelete(true)}
                         >
-                            Delete link
+                            {site ? 'Delete site' : 'Delete link'}
                         </button>
                     )}
                     <span className="button-row">

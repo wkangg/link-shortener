@@ -14,6 +14,7 @@ import { LINK_SEARCH_DIALECT } from '../shared/search.ts';
 import { randomSlug, ROOT_SLUG } from '../shared/slug.ts';
 import type {
     Link,
+    LinkKind,
     LinkListResponse,
     LinkWebhookRef,
     LinkWithStats,
@@ -25,6 +26,7 @@ import type { CreateLinkInput, UpdateLinkInput } from './schemas.ts';
 
 interface LinkRow {
     id: number;
+    kind: LinkKind;
     slug: string;
     url: string;
     title: string | null;
@@ -33,6 +35,7 @@ interface LinkRow {
     archived: number;
     track_device: number;
     track_mode: TrackMode;
+    pixel: number;
     created_at: number;
     updated_at: number;
 }
@@ -53,6 +56,8 @@ export interface ListOptions {
     tag?: string;
     sort?: 'created' | 'clicks';
     archived?: boolean;
+    /** Only short links, or only sites; both when absent. */
+    kind?: LinkKind;
     limit?: number;
     offset?: number;
     /** Minutes to add to UTC for local days (sparklines). */
@@ -63,6 +68,8 @@ export interface ListOptions {
 
 const DAY = 86_400_000;
 const SPARK_DAYS = 7;
+/** A site's slug is in its script's path, which has no room for the root link's empty one. */
+const SITE_ROOT = 'A site needs an id; it can’t be the root link';
 
 /** Anything holding cached slugs (the redirect cache). */
 interface SlugInvalidator {
@@ -111,6 +118,10 @@ export class LinkRepo {
             const search = compileLinkSearch(opts.q);
             where.push(...search.where);
             params.push(...search.params);
+        }
+        if (opts.kind) {
+            where.push('l.kind = ?');
+            params.push(opts.kind);
         }
         if (opts.tag) {
             where.push('EXISTS (SELECT 1 FROM link_tags t WHERE t.link_id = l.id AND t.tag = ?)');
@@ -164,16 +175,18 @@ export class LinkRepo {
     create(input: CreateLinkInput): Link {
         const now = this.#now();
         const insert = this.#db.query<{ id: number }, (string | number | null)[]>(
-            `INSERT INTO links (slug, url, title, redirect_type, expires_at, track_device, track_mode, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`
+            `INSERT INTO links (kind, slug, url, title, redirect_type, expires_at, track_device, track_mode, pixel, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`
         );
         const custom = input.slug ?? null;
+        if (input.kind === 'site' && custom === ROOT_SLUG) throw new BadQueryError(SITE_ROOT);
 
         for (let attempt = 0; attempt < 8; attempt++) {
             const slug = custom ?? randomSlug();
             try {
                 const id = this.#db.transaction(() => {
                     const row = insert.get(
+                        input.kind ?? 'link',
                         slug,
                         input.url,
                         input.title ?? null,
@@ -181,6 +194,7 @@ export class LinkRepo {
                         input.expiresAt ?? null,
                         input.trackDevice ? 1 : 0,
                         input.trackMode ?? 'speed',
+                        input.pixel ? 1 : 0,
                         now,
                         now
                     );
@@ -203,6 +217,9 @@ export class LinkRepo {
     update(id: number, patch: UpdateLinkInput): Link | null {
         const existing = this.get(id);
         if (!existing) return null;
+        if (existing.kind === 'site' && patch.slug === ROOT_SLUG) {
+            throw new BadQueryError(SITE_ROOT);
+        }
 
         const sets: string[] = [];
         const params: (string | number | null)[] = [];
@@ -218,6 +235,7 @@ export class LinkRepo {
         if (patch.archived !== undefined) column('archived', patch.archived ? 1 : 0);
         if (patch.trackDevice !== undefined) column('track_device', patch.trackDevice ? 1 : 0);
         if (patch.trackMode !== undefined) column('track_mode', patch.trackMode);
+        if (patch.pixel !== undefined) column('pixel', patch.pixel ? 1 : 0);
         column('updated_at', this.#now());
 
         try {
@@ -437,6 +455,7 @@ function linkTermCondition(term: Term): Condition {
 function toLink(row: LinkRow, tags: string[]): Link {
     return {
         id: row.id,
+        kind: row.kind,
         slug: row.slug,
         url: row.url,
         title: row.title,
@@ -445,6 +464,7 @@ function toLink(row: LinkRow, tags: string[]): Link {
         archived: row.archived === 1,
         trackDevice: row.track_device === 1,
         trackMode: row.track_mode,
+        pixel: row.pixel === 1,
         tags,
         createdAt: row.created_at,
         updatedAt: row.updated_at

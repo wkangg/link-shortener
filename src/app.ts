@@ -14,6 +14,7 @@ import { LinkRepo } from './dashboard/links.ts';
 import { linkSchemas } from './dashboard/schemas.ts';
 import { startDashboardServer } from './dashboard/server.ts';
 import { LinkCache } from './redirect/cache.ts';
+import { SIGNALS_PATH } from './redirect/interstitial.ts';
 import { createLinkLookup } from './redirect/lookup.ts';
 import { startRedirectServer } from './redirect/server.ts';
 import { WebhookDeliverer, type WebhookFetch } from './webhooks/deliverer.ts';
@@ -108,7 +109,8 @@ export function startApp(opts: AppOptions) {
         cache,
         lookup: createLinkLookup(db),
         clicks,
-        isBot: ua => parseUserAgent(ua).isBot
+        isBot: ua => parseUserAgent(ua).isBot,
+        signalsUrl: new URL(SIGNALS_PATH, config.shortOrigin).href
     });
 
     const stats = new StatsReader(db, {
