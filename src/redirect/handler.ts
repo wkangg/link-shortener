@@ -28,7 +28,7 @@ export interface RedirectHandlerOptions {
 export const TRACKER_PREFIX = '/_/t/';
 /**
  * A tracked site's image pixel, for emails: `/_/p/<slug>.gif`, or `/_/p.gif?id=<slug>`.
- * Its <noscript> fallback on a site's pages adds `via=noscript`.
+ * Its snippets add `via=email`, or `via=noscript` for the <noscript> fallback on a site's pages.
  */
 export const PIXEL_PREFIX = '/_/p/';
 const TRACKER_PATH = '/_/t.js';
@@ -201,7 +201,8 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         if (pixel && !site.emailImage) return gif();
         // HEAD isn't a view, as on short links.
         if (req.method === 'HEAD') return script ? javascript('') : gif();
-        // The <noscript> fallback is the email image with `via=noscript` added.
+        // The snippets say `via=email` or `via=noscript`. Images in emails sent before they
+        // did have neither, so anything else is an email.
         const via = script ? 'script' : params.get('via') === 'noscript' ? 'noscript' : 'email';
         const token = recordView(req, server, site, t, params, via);
         if (pixel) return gif();
