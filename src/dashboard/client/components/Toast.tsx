@@ -99,16 +99,20 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     // dialog closes) with text already in it may not be announced. Into a dialog it
     // also waits for the dialog to finish rising in: until then the dialog's transform
     // would carry the fixed toast with it.
+    // A new object per move, set during render so the toast never reaches the new region
+    // early, and so moving back to an earlier region still waits.
     const destination = top?.dialog ?? null;
-    const [settled, setSettled] = useState(destination);
+    const [move, setMove] = useState({ to: destination, settled: true });
+    if (move.to !== destination) setMove({ to: destination, settled: false });
     useEffect(() => {
+        if (move.settled) return;
         const timer = setTimeout(
-            () => setSettled(destination),
-            destination ? DIALOG_OPEN_MS : PAGE_SETTLE_MS
+            () => setMove(current => (current === move ? { ...move, settled: true } : current)),
+            move.to ? DIALOG_OPEN_MS : PAGE_SETTLE_MS
         );
         return () => clearTimeout(timer);
-    }, [destination]);
-    const ready = settled === destination && !top?.closing;
+    }, [move]);
+    const ready = move.to === destination && move.settled && !top?.closing;
 
     // Keyed so a new message animates in rather than swapping text in place.
     const toast = ready && message && (
