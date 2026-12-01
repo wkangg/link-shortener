@@ -25,9 +25,11 @@ export function LinkActions({ link, onChanged, onDeleted }: LinkActionsProps) {
     // until the refetch brings it back in `link`.
     const [savedImage, setSavedImage] = useState<boolean | null>(null);
     if (savedImage !== null && savedImage === link.emailImage) setSavedImage(null);
-    // Whether the install dialog saved anything. The refresh waits until it closes: on a
-    // filtered list (`has:image`) it could drop this row, and the dialog with it.
+    // The pixel as the install dialog last saved it, passed to `onChanged` once the dialog
+    // closes: refreshing a filtered list (`has:image`) sooner could drop this row, and the
+    // dialog with it. A save that lands after closing refreshes at once.
     const installChanged = useRef<Link | null>(null);
+    const installOpen = useRef(false);
 
     return (
         <div className="link-actions">
@@ -37,7 +39,10 @@ export function LinkActions({ link, onChanged, onDeleted }: LinkActionsProps) {
                     className="button small"
                     aria-label={`Install pixel ${link.slug}`}
                     aria-haspopup="dialog"
-                    onClick={() => setOpen('install')}
+                    onClick={() => {
+                        installOpen.current = true;
+                        setOpen('install');
+                    }}
                 >
                     Install
                 </button>
@@ -67,9 +72,11 @@ export function LinkActions({ link, onChanged, onDeleted }: LinkActionsProps) {
                     shortOrigin={shortOrigin}
                     onChanged={saved => {
                         setSavedImage(saved.emailImage);
-                        installChanged.current = saved;
+                        if (installOpen.current) installChanged.current = saved;
+                        else onChanged(saved);
                     }}
                     onClose={() => {
+                        installOpen.current = false;
                         setOpen(null);
                         const saved = installChanged.current;
                         installChanged.current = null;
