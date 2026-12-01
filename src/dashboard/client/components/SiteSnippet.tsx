@@ -18,13 +18,19 @@ export function SiteSnippet({ site, shortOrigin, onChanged }: SiteSnippetProps) 
     const copy = useCopy();
     const toast = useToast();
     const [saving, setSaving] = useState(false);
+    // The value just saved, shown until the page's refetch brings it back in `site`, so a
+    // quick second click toggles from what's saved rather than from the stale prop.
+    const [saved, setSaved] = useState<boolean | null>(null);
+    if (saved !== null && saved === site.emailImage) setSaved(null);
+    const emailImage = saved ?? site.emailImage;
     const script = scriptSnippet(shortOrigin, site.slug);
     const pixel = emailPixelSnippet(shortOrigin, site.slug);
 
     const togglePixel = async (on: boolean) => {
         setSaving(true);
         try {
-            await api.updateLink(site.id, { emailImage: on });
+            const updated = await api.updateLink(site.id, { emailImage: on });
+            setSaved(updated.emailImage);
             toast.show(on ? 'Email image on' : 'Email image off: it no longer records opens');
             onChanged();
         } catch (error) {
@@ -58,7 +64,7 @@ export function SiteSnippet({ site, shortOrigin, onChanged }: SiteSnippetProps) 
                 <label className="checkbox track-device">
                     <input
                         type="checkbox"
-                        checked={site.emailImage}
+                        checked={emailImage}
                         disabled={saving}
                         onChange={e => void togglePixel(e.target.checked)}
                     />
@@ -70,7 +76,7 @@ export function SiteSnippet({ site, shortOrigin, onChanged }: SiteSnippetProps) 
                         </small>
                     </span>
                 </label>
-                {site.emailImage && (
+                {emailImage && (
                     <>
                         <p>
                             Emails can’t run scripts, so add this image to the email’s HTML instead.
