@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 import type { Link } from '../../../shared/types.ts';
 import { api } from '../api.ts';
-import { emailPixelSnippet, scriptSnippet } from '../siteSnippet.ts';
+import { emailPixelSnippet, noscriptSnippet, scriptSnippet } from '../siteSnippet.ts';
 import { useCopy } from './LinkActions.tsx';
 import { useToast } from './Toast.tsx';
 
@@ -18,6 +18,8 @@ export function SiteSnippet({ site, shortOrigin, onChanged }: SiteSnippetProps) 
     const copy = useCopy();
     const toast = useToast();
     const [saving, setSaving] = useState(false);
+    // Only changes what's shown here; the fallback is the image, so it records while that's on.
+    const [withNoscript, setWithNoscript] = useState(false);
     // The value just saved, shown until the page's refetch brings it back in `site`, so a
     // quick second click toggles from what's saved rather than from the stale prop.
     const [saved, setSaved] = useState<boolean | null>(null);
@@ -25,6 +27,7 @@ export function SiteSnippet({ site, shortOrigin, onChanged }: SiteSnippetProps) 
     const emailImage = saved ?? site.emailImage;
     const script = scriptSnippet(shortOrigin, site.slug);
     const pixel = emailPixelSnippet(shortOrigin, site.slug);
+    const noscript = noscriptSnippet(shortOrigin, site.slug);
 
     const togglePixel = async (on: boolean) => {
         setSaving(true);
@@ -58,6 +61,43 @@ export function SiteSnippet({ site, shortOrigin, onChanged }: SiteSnippetProps) 
                 >
                     Copy script tag
                 </button>
+                <label className="checkbox track-device">
+                    <input
+                        type="checkbox"
+                        checked={withNoscript}
+                        onChange={e => setWithNoscript(e.target.checked)}
+                    />
+                    <span>
+                        Also count visitors without JavaScript
+                        <small>
+                            A fallback image in a &lt;noscript&gt; tag. Rarely needed: few people
+                            browse with JavaScript off, and their views have no page, referrer or
+                            device report.
+                        </small>
+                    </span>
+                </label>
+                {withNoscript && (
+                    <>
+                        <p>
+                            Paste this right after <code>&lt;body&gt;</code> on the same pages (an
+                            image isn’t allowed in <code>&lt;head&gt;</code>).
+                        </p>
+                        {!emailImage && (
+                            <p className="warn">
+                                It uses the pixel’s image, which records only while “Record email
+                                opens with an image” below is on.
+                            </p>
+                        )}
+                        <pre className="code">{noscript}</pre>
+                        <button
+                            type="button"
+                            className="button small"
+                            onClick={() => void copy(noscript, 'Copied the noscript tag')}
+                        >
+                            Copy noscript tag
+                        </button>
+                    </>
+                )}
             </section>
             <section className="site-snippet">
                 <h2>Emails</h2>
