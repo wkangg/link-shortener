@@ -131,7 +131,7 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
             link = lookup(slug);
             cache.set(key, link, t);
         }
-        if (!link?.site || (link.expiresAt !== null && link.expiresAt <= t)) return null;
+        if (!link?.pixel || (link.expiresAt !== null && link.expiresAt <= t)) return null;
         return link;
     }
 
@@ -193,7 +193,7 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         if (!site) return notFound();
         // The pixel records views only on sites that turned it on. Off, it still answers
         // with the image, so emails already sent don't show a broken one.
-        if (pixel && !site.pixel) return gif();
+        if (pixel && !site.emailImage) return gif();
         // HEAD isn't a view, as on short links.
         if (req.method === 'HEAD') return script ? javascript('') : gif();
         const token = recordView(req, server, site, t, params, script);
@@ -224,7 +224,7 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
             cache.set(key, link, t);
         }
         // A site has no redirect; it's reached through its script tag and pixel.
-        if (!link || link.site) return notFound();
+        if (!link || link.pixel) return notFound();
         if (link.expiresAt !== null && link.expiresAt <= t) return gone();
 
         const [query, qr] = takeQrFlag(rawQuery);

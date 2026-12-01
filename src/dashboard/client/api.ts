@@ -84,7 +84,7 @@ interface LinkInput {
     archived?: boolean;
     trackDevice?: boolean;
     trackMode?: TrackMode;
-    pixel?: boolean;
+    emailImage?: boolean;
 }
 
 interface WebhookInput {

@@ -96,7 +96,7 @@ export function clickEmbed(event: LinkClickedEvent, dashOrigin: string): Discord
         field('User agent', click.userAgent && plain(click.userAgent), false);
     }
 
-    const site = link.kind === 'site';
+    const site = link.kind === 'pixel';
     return {
         title: clip(
             site

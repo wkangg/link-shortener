@@ -1053,7 +1053,7 @@ describe('discord formatting', () => {
         const event = sampleEvent({ page: '/pricing' });
         event.data.link = {
             ...event.data.link,
-            kind: 'site',
+            kind: 'pixel',
             shortUrl: null,
             url: 'https://blog.example'
         };

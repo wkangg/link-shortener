@@ -19,7 +19,7 @@ export function CreateBar({
     initialUrl = '',
     onCreated
 }: CreateBarProps) {
-    const site = kind === 'site';
+    const site = kind === 'pixel';
     const toast = useToast();
     const [url, setUrl] = useState(initialUrl);
     const [slug, setSlug] = useState('');

@@ -18,16 +18,16 @@ const LINK: CachedLink = {
     expiresAt: null,
     track: false,
     complete: false,
-    site: false,
-    pixel: false
+    pixel: false,
+    emailImage: false
 };
 
 const SITE: CachedLink = {
     ...LINK,
     id: 11,
     url: 'https://blog.example/',
-    site: true,
-    pixel: true
+    pixel: true,
+    emailImage: true
 };
 
 function setup(links: Record<string, CachedLink>, now = 1_000_000) {
@@ -444,7 +444,7 @@ describe('site tracking', () => {
     });
 
     test('the pixel is off unless the site turns it on', () => {
-        const { get, recorded } = setup({ site1: { ...SITE, pixel: false } });
+        const { get, recorded } = setup({ site1: { ...SITE, emailImage: false } });
         // Still an image, so emails already sent don't show a broken one.
         const res = get('/_/p/site1.gif');
         expect(res.status).toBe(200);

@@ -55,10 +55,11 @@ export type RedirectType = 301 | 302 | 307 | 308;
 export type TrackMode = 'speed' | 'complete';
 
 /**
- * `link`: a short link that redirects. `site`: a website tracked with a script tag or
- * pixel on its own pages; its slug is the snippet's id and its clicks are page views.
+ * `link`: a short link that redirects. `pixel`: a script tag on a website's own pages
+ * (and optionally an image for emails); its slug is the snippet's id and its clicks
+ * are views.
  */
-export type LinkKind = 'link' | 'site';
+export type LinkKind = 'link' | 'pixel';
 
 export interface Link {
     id: number;
@@ -74,8 +75,8 @@ export interface Link {
     trackDevice: boolean;
     /** Whether that page prefers speed or complete data. */
     trackMode: TrackMode;
-    /** Sites only: the email pixel records views. */
-    pixel: boolean;
+    /** Pixels only: the email image records views. */
+    emailImage: boolean;
     tags: string[];
     createdAt: number;
     updatedAt: number;

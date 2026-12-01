@@ -237,7 +237,7 @@ export function linkClickedEvent(
                 id: click.link_id,
                 kind: click.kind ?? 'link',
                 slug: click.slug,
-                shortUrl: click.kind === 'site' ? null : shortUrlOf(opts.shortOrigin, click.slug),
+                shortUrl: click.kind === 'pixel' ? null : shortUrlOf(opts.shortOrigin, click.slug),
                 url: click.url,
                 title: click.title,
                 tags: click.tags

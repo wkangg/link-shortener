@@ -221,7 +221,7 @@ function parseListQuery(req: Request): ListOptions {
         tag: p.get('tag') ?? undefined,
         sort: p.get('sort') === 'clicks' ? 'clicks' : 'created',
         archived: p.get('archived') === '1',
-        kind: kind === 'link' || kind === 'site' ? kind : undefined,
+        kind: kind === 'link' || kind === 'pixel' ? kind : undefined,
         limit: numberParam(p, 'limit', 50),
         offset: numberParam(p, 'offset', 0),
         tz: numberParam(p, 'tz', 0),

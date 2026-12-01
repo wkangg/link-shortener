@@ -11,14 +11,14 @@ interface Row {
     track_device: number;
     track_mode: string;
     kind: string;
-    pixel: number;
+    email_image: number;
 }
 
 export type LinkLookup = (slug: string) => CachedLink | null;
 
 export function createLinkLookup(db: Database): LinkLookup {
     const stmt = db.query<Row, [string]>(
-        'SELECT id, url, redirect_type, expires_at, track_device, track_mode, kind, pixel FROM links WHERE slug = ? COLLATE NOCASE AND archived = 0'
+        'SELECT id, url, redirect_type, expires_at, track_device, track_mode, kind, email_image FROM links WHERE slug = ? COLLATE NOCASE AND archived = 0'
     );
     return slug => {
         const row = stmt.get(slug);
@@ -30,8 +30,8 @@ export function createLinkLookup(db: Database): LinkLookup {
                   expiresAt: row.expires_at,
                   track: row.track_device === 1,
                   complete: row.track_mode === 'complete',
-                  site: row.kind === 'site',
-                  pixel: row.pixel === 1
+                  pixel: row.kind === 'pixel',
+                  emailImage: row.email_image === 1
               }
             : null;
     };

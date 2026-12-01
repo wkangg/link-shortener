@@ -64,7 +64,7 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
     // eslint-disable-next-line react/hook-use-state -- a snapshot; it never changes
     const [openedSlug] = useState(link.slug);
     // A site has no redirect: no destination UTM tags, redirect type or tracking page.
-    const site = link.kind === 'site';
+    const site = link.kind === 'pixel';
 
     const save = async (event: FormEvent) => {
         event.preventDefault();

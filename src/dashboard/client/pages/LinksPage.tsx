@@ -19,9 +19,9 @@ import { useApi } from '../useApi.ts';
 
 const PAGE = 50;
 
-/** Short links, or with `kind="site"`, the pixels (a script tag and an email image). */
+/** Short links, or with `kind="pixel"`, the pixels (a script tag and an email image). */
 export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
-    const site = kind === 'site';
+    const site = kind === 'pixel';
     const { shortOrigin } = useConfig();
     const { search } = useLocation();
     const [q, setQ] = useState('');
@@ -249,7 +249,7 @@ function LinkRow({
     const { shortOrigin } = useConfig();
     const copy = useCopy();
     const expired = isExpired(link.expiresAt, now);
-    const site = link.kind === 'site';
+    const site = link.kind === 'pixel';
     return (
         <li className="link-row">
             {/* Covers the whole row; the buttons inside sit above it. */}

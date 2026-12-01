@@ -25,7 +25,7 @@ function route(path: string): ReactNode {
     if (path === '/') return <OverviewPage />;
     if (path === '/links') return <LinksPage />;
     // Keyed so the two lists don't share state.
-    if (path === '/pixels') return <LinksPage key="pixels" kind="site" />;
+    if (path === '/pixels') return <LinksPage key="pixels" kind="pixel" />;
     if (path === '/settings') return <SettingsPage />;
     const match = LINK_PAGE.exec(path);
     if (match) return <LinkPage key={match[1]} id={Number(match[1])} />;

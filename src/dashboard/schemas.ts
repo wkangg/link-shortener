@@ -29,7 +29,7 @@ export function linkSchemas(shortHost: string) {
         archived: z.boolean(),
         trackDevice: z.boolean(),
         trackMode: z.enum(['speed', 'complete']),
-        pixel: z.boolean(),
+        emailImage: z.boolean(),
         tags: z
             .array(tag)
             .max(20)
@@ -41,8 +41,8 @@ export function linkSchemas(shortHost: string) {
 
     return {
         create: z.strictObject({
-            // A site is tracked with a script tag or pixel instead of redirecting.
-            kind: z.enum(['link', 'site']).optional(),
+            // A pixel is a script tag (and email image) instead of a redirect.
+            kind: z.enum(['link', 'pixel']).optional(),
             url: fields.url,
             // Empty or missing: a random slug.
             slug: root
@@ -54,7 +54,7 @@ export function linkSchemas(shortHost: string) {
             expiresAt: fields.expiresAt.optional(),
             trackDevice: fields.trackDevice.optional(),
             trackMode: fields.trackMode.optional(),
-            pixel: fields.pixel.optional(),
+            emailImage: fields.emailImage.optional(),
             tags: fields.tags.optional()
         }),
         update: z.strictObject({
@@ -66,7 +66,7 @@ export function linkSchemas(shortHost: string) {
             archived: fields.archived.optional(),
             trackDevice: fields.trackDevice.optional(),
             trackMode: fields.trackMode.optional(),
-            pixel: fields.pixel.optional(),
+            emailImage: fields.emailImage.optional(),
             tags: fields.tags.optional()
         })
     };

@@ -24,8 +24,8 @@ export function SiteSnippet({ site, shortOrigin, onChanged }: SiteSnippetProps) 
     const togglePixel = async (on: boolean) => {
         setSaving(true);
         try {
-            await api.updateLink(site.id, { pixel: on });
-            toast.show(on ? 'Email pixel on' : 'Email pixel off: it no longer records opens');
+            await api.updateLink(site.id, { emailImage: on });
+            toast.show(on ? 'Email image on' : 'Email image off: it no longer records opens');
             onChanged();
         } catch (error) {
             toast.show(`Couldn’t save: ${error instanceof Error ? error.message : String(error)}`);
@@ -58,7 +58,7 @@ export function SiteSnippet({ site, shortOrigin, onChanged }: SiteSnippetProps) 
                 <label className="checkbox track-device">
                     <input
                         type="checkbox"
-                        checked={site.pixel}
+                        checked={site.emailImage}
                         disabled={saving}
                         onChange={e => void togglePixel(e.target.checked)}
                     />
@@ -70,7 +70,7 @@ export function SiteSnippet({ site, shortOrigin, onChanged }: SiteSnippetProps) 
                         </small>
                     </span>
                 </label>
-                {site.pixel && (
+                {site.emailImage && (
                     <>
                         <p>
                             Emails can’t run scripts, so add this image to the email’s HTML instead.

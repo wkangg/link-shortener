@@ -54,15 +54,15 @@ describe('LinkRepo', () => {
     test('sites are links of their own kind, listed apart from short links', () => {
         const { repo } = setup();
         const link = repo.create({ url: 'https://a.com' });
-        const site = repo.create({ kind: 'site', url: 'https://blog.example', slug: 'blog' });
+        const site = repo.create({ kind: 'pixel', url: 'https://blog.example', slug: 'blog' });
         expect(link.kind).toBe('link');
-        expect(site).toMatchObject({ kind: 'site', slug: 'blog', pixel: false });
-        expect(repo.update(site.id, { pixel: true })?.pixel).toBe(true);
-        expect(repo.list({ kind: 'site' }).links.map(l => l.id)).toEqual([site.id]);
+        expect(site).toMatchObject({ kind: 'pixel', slug: 'blog', emailImage: false });
+        expect(repo.update(site.id, { emailImage: true })?.emailImage).toBe(true);
+        expect(repo.list({ kind: 'pixel' }).links.map(l => l.id)).toEqual([site.id]);
         expect(repo.list({ kind: 'link' }).links.map(l => l.id)).toEqual([link.id]);
         expect(repo.list().total).toBe(2);
         // The script's path has no room for the root link's empty slug.
-        expect(() => repo.create({ kind: 'site', url: 'https://x.com', slug: '' })).toThrow();
+        expect(() => repo.create({ kind: 'pixel', url: 'https://x.com', slug: '' })).toThrow();
         expect(() => repo.update(site.id, { slug: '' })).toThrow();
     });
 

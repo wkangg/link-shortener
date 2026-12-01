@@ -37,7 +37,7 @@ export function LinkActions({ link, onChanged, onDeleted }: LinkActionsProps) {
 
     return (
         <div className="link-actions">
-            {link.kind === 'site' ? (
+            {link.kind === 'pixel' ? (
                 <button
                     type="button"
                     className="button small"

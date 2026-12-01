@@ -46,7 +46,7 @@ export function LinkPage({ id }: { id: number }) {
         );
     }
     if (!link) return <main className="page" aria-busy="true" />;
-    const site = link.kind === 'site';
+    const site = link.kind === 'pixel';
 
     const toggleArchived = async () => {
         await api.updateLink(link.id, { archived: !link.archived });

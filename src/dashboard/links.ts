@@ -35,7 +35,7 @@ interface LinkRow {
     archived: number;
     track_device: number;
     track_mode: TrackMode;
-    pixel: number;
+    email_image: number;
     created_at: number;
     updated_at: number;
 }
@@ -175,11 +175,11 @@ export class LinkRepo {
     create(input: CreateLinkInput): Link {
         const now = this.#now();
         const insert = this.#db.query<{ id: number }, (string | number | null)[]>(
-            `INSERT INTO links (kind, slug, url, title, redirect_type, expires_at, track_device, track_mode, pixel, created_at, updated_at)
+            `INSERT INTO links (kind, slug, url, title, redirect_type, expires_at, track_device, track_mode, email_image, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`
         );
         const custom = input.slug ?? null;
-        if (input.kind === 'site' && custom === ROOT_SLUG) throw new BadQueryError(SITE_ROOT);
+        if (input.kind === 'pixel' && custom === ROOT_SLUG) throw new BadQueryError(SITE_ROOT);
 
         for (let attempt = 0; attempt < 8; attempt++) {
             const slug = custom ?? randomSlug();
@@ -194,7 +194,7 @@ export class LinkRepo {
                         input.expiresAt ?? null,
                         input.trackDevice ? 1 : 0,
                         input.trackMode ?? 'speed',
-                        input.pixel ? 1 : 0,
+                        input.emailImage ? 1 : 0,
                         now,
                         now
                     );
@@ -217,7 +217,7 @@ export class LinkRepo {
     update(id: number, patch: UpdateLinkInput): Link | null {
         const existing = this.get(id);
         if (!existing) return null;
-        if (existing.kind === 'site' && patch.slug === ROOT_SLUG) {
+        if (existing.kind === 'pixel' && patch.slug === ROOT_SLUG) {
             throw new BadQueryError(SITE_ROOT);
         }
 
@@ -235,7 +235,7 @@ export class LinkRepo {
         if (patch.archived !== undefined) column('archived', patch.archived ? 1 : 0);
         if (patch.trackDevice !== undefined) column('track_device', patch.trackDevice ? 1 : 0);
         if (patch.trackMode !== undefined) column('track_mode', patch.trackMode);
-        if (patch.pixel !== undefined) column('pixel', patch.pixel ? 1 : 0);
+        if (patch.emailImage !== undefined) column('email_image', patch.emailImage ? 1 : 0);
         column('updated_at', this.#now());
 
         try {
@@ -464,7 +464,7 @@ function toLink(row: LinkRow, tags: string[]): Link {
         archived: row.archived === 1,
         trackDevice: row.track_device === 1,
         trackMode: row.track_mode,
-        pixel: row.pixel === 1,
+        emailImage: row.email_image === 1,
         tags,
         createdAt: row.created_at,
         updatedAt: row.updated_at
