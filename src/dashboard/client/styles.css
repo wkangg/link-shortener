@@ -1886,6 +1886,7 @@ button.badge {
 
 /* Rises in over a fading backdrop, and sinks out the same way. */
 @media (prefers-reduced-motion: no-preference) {
+    /* DIALOG_OPEN_MS in Toast.tsx matches this duration. */
     .dialog[open] {
         animation: dialog-in 240ms cubic-bezier(0.22, 1, 0.36, 1);
     }
@@ -2302,6 +2303,12 @@ input[type='color'] {
     z-index: 10;
     /* Its own layer, so a toast stays above the page while it changes (router.ts). */
     view-transition-name: toast;
+}
+
+/* The copy inside an open dialog (Toast.tsx): a second element with the same name would
+   make page transitions fail. */
+.dialog .toast-region {
+    view-transition-name: none;
 }
 
 .toast {

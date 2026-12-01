@@ -11,6 +11,7 @@ import {
 } from 'react';
 
 import { useReducedMotion } from '../motion.ts';
+import { useToastHost } from './Toast.tsx';
 
 /** How long closing takes; matches `.dialog-closing` in styles.css. */
 const CLOSE_MS = 160;
@@ -80,6 +81,16 @@ export function Dialog({ title, onClose, children, wide = false, ref: handle }: 
         closeTimer.current = setTimeout(finish, CLOSE_MS);
     }, [closing, reduce]);
     useImperativeHandle(handle, () => ({ close }), [close]);
+
+    // Toasts show inside the open dialog, since one outside is covered and inert.
+    const toastHost = useToastHost();
+    useEffect(() => {
+        const dialog = ref.current;
+        return dialog ? toastHost.open(dialog) : undefined;
+    }, [toastHost]);
+    useEffect(() => {
+        if (closing && ref.current) toastHost.closing(ref.current);
+    }, [toastHost, closing]);
 
     const classes = ['dialog', wide && 'dialog-wide', closing && 'dialog-closing'];
     return (
