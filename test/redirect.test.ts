@@ -345,7 +345,8 @@ describe('site tracking', () => {
         'OTPCode',
         'PHPSessID',
         '_csrf',
-        'xsrf_token'
+        'xsrf_token',
+        'xsrf'
     ])('%s looks like a secret', name => {
         expect(isSecretParam(name)).toBe(true);
     });
