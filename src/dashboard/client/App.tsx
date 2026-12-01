@@ -14,18 +14,18 @@ import { useApi } from './useApi.ts';
 const NAV = [
     { href: '/', label: 'Overview' },
     { href: '/links', label: 'Links' },
-    { href: '/sites', label: 'Sites' },
+    { href: '/pixels', label: 'Pixels' },
     { href: '/settings', label: 'Settings' }
 ];
 
-/** A link's or site's own page, "/links/123" or "/sites/4"; shared by the router and the tab title. */
-const LINK_PAGE = /^\/(?:links|sites)\/(\d+)$/;
+/** A link's or pixel's own page, "/links/123" or "/pixels/4"; shared by the router and the tab title. */
+const LINK_PAGE = /^\/(?:links|pixels)\/(\d+)$/;
 
 function route(path: string): ReactNode {
     if (path === '/') return <OverviewPage />;
     if (path === '/links') return <LinksPage />;
     // Keyed so the two lists don't share state.
-    if (path === '/sites') return <LinksPage key="sites" kind="site" />;
+    if (path === '/pixels') return <LinksPage key="pixels" kind="site" />;
     if (path === '/settings') return <SettingsPage />;
     const match = LINK_PAGE.exec(path);
     if (match) return <LinkPage key={match[1]} id={Number(match[1])} />;
@@ -45,8 +45,8 @@ export function App() {
     useEffect(() => {
         if (!shortOrigin) return;
         const page = LINK_PAGE.test(path)
-            ? path.startsWith('/sites')
-                ? 'Site'
+            ? path.startsWith('/pixels')
+                ? 'Pixel'
                 : 'Link'
             : (NAV.find(item => item.href === path)?.label ?? 'Not found');
         document.title = pageTitle(page, shortOrigin);
@@ -65,8 +65,8 @@ export function App() {
 
     const current = path.startsWith('/links')
         ? '/links'
-        : path.startsWith('/sites')
-          ? '/sites'
+        : path.startsWith('/pixels')
+          ? '/pixels'
           : path;
 
     return (

@@ -69,7 +69,7 @@ export interface ListOptions {
 const DAY = 86_400_000;
 const SPARK_DAYS = 7;
 /** A site's slug is in its script's path, which has no room for the root link's empty one. */
-const SITE_ROOT = 'A site needs an id; it can’t be the root link';
+const SITE_ROOT = 'A pixel needs an id; it can’t be the root link';
 
 /** Anything holding cached slugs (the redirect cache). */
 interface SlugInvalidator {

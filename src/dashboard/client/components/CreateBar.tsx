@@ -76,13 +76,13 @@ export function CreateBar({
             <label className="create-slug slug-input">
                 <span className="slug-host">{site ? 'id ' : `${hostOf(shortOrigin)}/`}</span>
                 <span className="visually-hidden">
-                    {site ? 'Site id (optional)' : 'Custom slug (optional)'}
+                    {site ? 'Pixel id (optional)' : 'Custom slug (optional)'}
                 </span>
                 <input
                     placeholder="random"
                     title={
                         site
-                            ? 'The id in the site’s script tag. Leave empty for a random one.'
+                            ? 'The id in the pixel’s script tag and image. Leave empty for a random one.'
                             : 'Leave empty for a random slug, or type / to make this the root link'
                     }
                     value={slug}
@@ -90,7 +90,7 @@ export function CreateBar({
                 />
             </label>
             <button type="submit" className="button primary" disabled={busy}>
-                {site ? 'Add site' : 'Shorten'}
+                {site ? 'Add pixel' : 'Shorten'}
             </button>
             {error && <p className="error create-error">{error}</p>}
         </form>

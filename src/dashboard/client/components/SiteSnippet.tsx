@@ -39,9 +39,10 @@ export function SiteSnippet({ site, shortOrigin, onChanged }: SiteSnippetProps) 
             <section className="site-snippet">
                 <h2>Install</h2>
                 <p>
-                    Paste this into every page of the site, before <code>&lt;/head&gt;</code>. Each
-                    page view is recorded with the same details as a click on a tracked short link:
-                    location, network, device, browser, referrer, UTM tags and the device report.
+                    Paste this into every page you want to track, before <code>&lt;/head&gt;</code>.
+                    Each page view is recorded with the same details as a click on a tracked short
+                    link: location, network, device, browser, referrer, UTM tags and the device
+                    report.
                 </p>
                 <pre className="code">{script}</pre>
                 <button
@@ -62,9 +63,9 @@ export function SiteSnippet({ site, shortOrigin, onChanged }: SiteSnippetProps) 
                         onChange={e => void togglePixel(e.target.checked)}
                     />
                     <span>
-                        Record email opens with an image pixel
+                        Record email opens with an image
                         <small>
-                            Off by default: anyone with the pixel’s address can add views by loading
+                            Off by default: anyone with the image’s address can add views by loading
                             it.
                         </small>
                     </span>
@@ -87,9 +88,9 @@ export function SiteSnippet({ site, shortOrigin, onChanged }: SiteSnippetProps) 
                         <button
                             type="button"
                             className="button small"
-                            onClick={() => void copy(pixel, 'Copied the email pixel')}
+                            onClick={() => void copy(pixel, 'Copied the image tag')}
                         >
-                            Copy email pixel
+                            Copy image tag
                         </button>
                     </>
                 )}

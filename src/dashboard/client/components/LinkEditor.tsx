@@ -117,7 +117,7 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
     return (
         <Dialog
             ref={dialog}
-            title={site ? `Edit site ${openedSlug}` : `Edit ${hostOf(shortOrigin)}/${openedSlug}`}
+            title={site ? `Edit pixel ${openedSlug}` : `Edit ${hostOf(shortOrigin)}/${openedSlug}`}
             onClose={onClose}
             wide
         >
@@ -129,14 +129,15 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
                 </label>
                 <div className="field-row">
                     <label className="field">
-                        <span>{site ? 'Site id' : 'Short link'}</span>
+                        <span>{site ? 'Pixel id' : 'Short link'}</span>
                         <span className="slug-input">
                             {!site && <span className="slug-host">{hostOf(shortOrigin)}/</span>}
                             <input value={slug} onChange={e => setSlug(e.target.value)} />
                         </span>
                         {site && (
                             <small className="muted">
-                                Changing it changes the script tag; update the site’s pages too.
+                                Changing it changes the script tag and image; update your pages and
+                                emails too.
                             </small>
                         )}
                         {errors.slug && <small className="field-error">{errors.slug}</small>}
@@ -246,7 +247,7 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
                     {confirmDelete ? (
                         <span className="confirm">
                             {site
-                                ? 'Delete this site and all its page views?'
+                                ? 'Delete this pixel and all its views?'
                                 : 'Delete this link and all its clicks?'}
                             <button
                                 type="button"
@@ -269,7 +270,7 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
                             className="text-button danger"
                             onClick={() => setConfirmDelete(true)}
                         >
-                            {site ? 'Delete site' : 'Delete link'}
+                            {site ? 'Delete pixel' : 'Delete link'}
                         </button>
                     )}
                     <span className="button-row">

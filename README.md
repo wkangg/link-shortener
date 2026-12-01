@@ -196,7 +196,7 @@ It runs on the Workers free plan (100,000 requests a day) and redirects pass thr
 
 ## Site tracking
 
-Add a site under **Sites** with its address (and, optionally, your own id). Its page has the snippet to paste before `</head>` on every page:
+Add a pixel under **Pixels** with your site's address (and, optionally, your own id). Its page has the snippet to paste before `</head>` on every page:
 
 ```html
 <script>
@@ -218,11 +218,11 @@ Add a site under **Sites** with its address (and, optionally, your own id). Its 
 ```
 
 - **What's recorded.** Loading the script records the view, from the same headers as a redirect, with the page's URL and referrer. The script then runs the device checks that [detailed device tracking](#-detailed-device-tracking-opt-in-per-link) runs, and reports them as the page loads. Nothing on the page waits for it.
-- **Pages.** A site's dashboard adds a **Pages** panel, and `page:/pricing` searches by path. Query parameters on the page (UTM tags and others) are reported as they are for links.
+- **Pages.** A pixel's dashboard adds a **Pages** panel, and `page:/pricing` searches by path. Query parameters on the page (UTM tags and others) are reported as they are for links.
 - **Referrers.** Moving between the site's own pages isn't counted as a referral.
 - **Either URL form.** The id can be in the path (`/_/t/<id>.js`, `/_/p/<id>.gif`) or the query (`/_/t.js?id=<id>`, `/_/p.gif?id=<id>`). They behave the same.
-- **Emails.** Emails can't run scripts, so a site can turn on an image pixel for them under **Emails** on its page (off by default, since anyone with its address can add views), `<img src="https://s.example/_/p/<id>.gif">`. Each open is recorded from the image request alone: no referrer, page or device report. Mail apps that load images through their own servers (Gmail) or ahead of time (Apple Mail Privacy Protection) report the provider's location and network, and Apple's can count unopened emails.
-- **Everything else is shared with links:** tags, archiving (an archived site stops recording), search, CSV export and webhooks. A site's webhook events are `link.clicked` with `link.kind` set to `site`, `link.shortUrl` null and the path in `click.page`.
+- **Emails.** Emails can't run scripts, so a pixel can also be an image for them, turned on under **Emails** on its page (off by default, since anyone with its address can add views), `<img src="https://s.example/_/p/<id>.gif">`. Each open is recorded from the image request alone: no referrer, page or device report. Mail apps that load images through their own servers (Gmail) or ahead of time (Apple Mail Privacy Protection) report the provider's location and network, and Apple's can count unopened emails.
+- **Everything else is shared with links:** tags, archiving (an archived pixel stops recording), search, CSV export and webhooks. A pixel's webhook events are `link.clicked` with `link.kind` set to `site`, `link.shortUrl` null and the path in `click.page`.
 - **Content-Security-Policy.** The script doesn't use `eval` and is served with `Cross-Origin-Resource-Policy: cross-origin`. A site with a CSP must allow the short domain in `script-src` and `connect-src`, and also allow the inline loader in `script-src` with a nonce or a hash (or `'unsafe-inline'`). A site that enforces Trusted Types (`require-trusted-types-for 'script'`) needs a `default` policy whose `createScriptURL` allows the short domain's script URL (and `default` allowed by its `trusted-types` directive), since the loader assigns a plain string to `script.src`. A named policy works only if you edit the loader to pass the URL through it.
 - **Privacy.** The page's `#fragment` is never sent, and query parameters whose names look like secrets (`token`, `code`, `password`, `session`, `key`, `email`, …, also as `resetToken` or `user[email]`) aren't stored, on the page or the referrer.
 - **Page speed.** The script waits until the page has loaded and the browser is idle before running its device checks, and a prerendered page counts only once it's opened.

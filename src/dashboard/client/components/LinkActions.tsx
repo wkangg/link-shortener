@@ -41,7 +41,7 @@ export function LinkActions({ link, onChanged, onDeleted }: LinkActionsProps) {
                 <button
                     type="button"
                     className="button small"
-                    title="Copy the script tag for the site’s pages"
+                    title="Copy the pixel’s script tag"
                     onClick={() =>
                         void copy(scriptSnippet(shortOrigin, link.slug), 'Copied the script tag')
                     }

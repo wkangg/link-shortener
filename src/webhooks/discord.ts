@@ -104,7 +104,7 @@ export function clickEmbed(event: LinkClickedEvent, dashOrigin: string): Discord
                 : `Click on ${labelOf(link)}`,
             TITLE_MAX
         ),
-        url: `${dashOrigin}/${site ? 'sites' : 'links'}/${link.id}`,
+        url: `${dashOrigin}/${site ? 'pixels' : 'links'}/${link.id}`,
         ...(link.title && { description: clip(plain(link.title), FIELD_MAX) }),
         color: flags ? COLOR_FLAGGED : COLOR,
         timestamp: click.ts,

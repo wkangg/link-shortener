@@ -1059,7 +1059,7 @@ describe('discord formatting', () => {
         };
         expect(clickEmbed(event, DASH)).toMatchObject({
             title: 'View of blog.example/pricing',
-            url: 'https://dash.example/sites/12'
+            url: 'https://dash.example/pixels/12'
         });
     });
 

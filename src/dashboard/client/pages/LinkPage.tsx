@@ -67,7 +67,7 @@ export function LinkPage({ id }: { id: number }) {
                 <div>
                     <h1 className="slug slug-large">
                         {site ? (
-                            <span className="slug-host">site </span>
+                            <span className="slug-host">pixel </span>
                         ) : (
                             <span className="slug-host">{hostOf(shortOrigin)}/</span>
                         )}
@@ -104,7 +104,7 @@ export function LinkPage({ id }: { id: number }) {
                     <LinkActions
                         link={link}
                         onChanged={() => setVersion(v => v + 1)}
-                        onDeleted={() => navigate(site ? '/sites' : '/links')}
+                        onDeleted={() => navigate(site ? '/pixels' : '/links')}
                     />
                     <button
                         type="button"

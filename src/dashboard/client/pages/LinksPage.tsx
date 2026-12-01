@@ -19,7 +19,7 @@ import { useApi } from '../useApi.ts';
 
 const PAGE = 50;
 
-/** Short links, or with `kind="site"`, the sites tracked with a script tag. */
+/** Short links, or with `kind="site"`, the pixels (a script tag and an email image). */
 export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
     const site = kind === 'site';
     const { shortOrigin } = useConfig();
@@ -111,15 +111,15 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
 
             {error && (
                 <p className="error">
-                    Couldn’t load {site ? 'sites' : 'links'}: {error.message}
+                    Couldn’t load {site ? 'pixels' : 'links'}: {error.message}
                 </p>
             )}
             {data?.links.length === 0 && !loading && (
                 <p className="empty">
                     {q || tag || archived
-                        ? `No ${site ? 'sites' : 'links'} match.`
+                        ? `No ${site ? 'pixels' : 'links'} match.`
                         : site
-                          ? 'No sites yet. Add one above, then paste its script tag into its pages.'
+                          ? 'No pixels yet. Add one above, then paste its script tag into your pages or its image into emails.'
                           : 'No links yet. Paste one above to make your first.'}
                 </p>
             )}
@@ -255,19 +255,19 @@ function LinkRow({
             {/* Covers the whole row; the buttons inside sit above it. */}
             <a
                 className="row-link"
-                href={`/${site ? 'sites' : 'links'}/${link.id}`}
+                href={`/${site ? 'pixels' : 'links'}/${link.id}`}
                 onClick={linkClick}
-                aria-label={site ? `Site ${link.slug} details` : `${host}/${link.slug} details`}
+                aria-label={site ? `Pixel ${link.slug} details` : `${host}/${link.slug} details`}
             />
             <div className="link-main">
                 {site ? (
                     <button
                         type="button"
                         className="slug"
-                        title="Copy site id"
+                        title="Copy pixel id"
                         onClick={() => void copy(link.slug, `Copied ${link.slug}`)}
                     >
-                        <span className="slug-host">site </span>
+                        <span className="slug-host">pixel </span>
                         {link.slug}
                     </button>
                 ) : (
