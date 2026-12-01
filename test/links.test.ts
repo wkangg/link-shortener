@@ -91,6 +91,8 @@ describe('LinkRepo', () => {
         const link = repo.create({ url: 'https://a.com' });
         expect(() => repo.update(link.id, { url: '' })).toThrow();
         expect(() => repo.update(link.id, { emailImage: true })).toThrow();
+        expect(() => repo.update(link.id, { url: '  ' })).toThrow();
+        expect(() => repo.create({ url: '  ' })).toThrow();
     });
 
     test('delete removes the link, its tags and its clicks', () => {

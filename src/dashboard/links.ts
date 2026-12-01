@@ -188,7 +188,7 @@ export class LinkRepo {
             if (!input.title?.trim()) throw new BadQueryError(PIXEL_LABEL);
             if (input.url) throw new BadQueryError(PIXEL_NO_URL);
         } else {
-            if (!input.url) throw new BadQueryError(LINK_URL);
+            if (!input.url?.trim()) throw new BadQueryError(LINK_URL);
             if (input.emailImage) throw new BadQueryError(LINK_NO_IMAGE);
         }
 
@@ -238,7 +238,7 @@ export class LinkRepo {
             }
             if (patch.url) throw new BadQueryError(PIXEL_NO_URL);
         } else {
-            if (patch.url === '') throw new BadQueryError(LINK_URL);
+            if (patch.url !== undefined && !patch.url.trim()) throw new BadQueryError(LINK_URL);
             if (patch.emailImage) throw new BadQueryError(LINK_NO_IMAGE);
         }
 

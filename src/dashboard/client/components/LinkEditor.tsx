@@ -64,6 +64,9 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
     // can land while the editor is still fading out, and the heading shouldn't change then.
     // eslint-disable-next-line react/hook-use-state -- a snapshot; it never changes
     const [openedSlug] = useState(link.slug);
+    // Likewise the email image it opened with: only a change made here is sent.
+    // eslint-disable-next-line react/hook-use-state -- a snapshot; it never changes
+    const [openedEmailImage] = useState(link.emailImage);
     // A pixel has no redirect: a label instead of a destination, and no UTM tags,
     // redirect type or tracking page.
     const site = link.kind === 'pixel';
@@ -87,7 +90,7 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
                 site
                     ? {
                           ...common,
-                          ...(emailImage !== link.emailImage && { emailImage })
+                          ...(emailImage !== openedEmailImage && { emailImage })
                       }
                     : {
                           ...common,
