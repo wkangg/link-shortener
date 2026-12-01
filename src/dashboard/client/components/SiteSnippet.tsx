@@ -19,8 +19,6 @@ export function SiteSnippet({ site, shortOrigin, onChanged, onClose }: SiteSnipp
     const copy = useCopy();
     const toast = useToast();
     const [saving, setSaving] = useState(false);
-    // Only changes what's shown here; the fallback is the image, so it records while that's on.
-    const [withNoscript, setWithNoscript] = useState(false);
     const { emailImage } = site;
     const script = scriptSnippet(shortOrigin, site.slug);
     const pixel = emailPixelSnippet(shortOrigin, site.slug);
@@ -57,43 +55,32 @@ export function SiteSnippet({ site, shortOrigin, onChanged, onClose }: SiteSnipp
                 >
                     Copy script tag
                 </button>
-                <label className="checkbox track-device">
-                    <input
-                        type="checkbox"
-                        checked={withNoscript}
-                        onChange={e => setWithNoscript(e.target.checked)}
-                    />
-                    <span>
-                        Also count visitors without JavaScript
-                        <small>
-                            A fallback image in a &lt;noscript&gt; tag. Rarely needed: few people
-                            browse with JavaScript off, and their views have no page, referrer or
-                            device report.
-                        </small>
-                    </span>
-                </label>
-                {withNoscript && (
-                    <>
-                        <p>
-                            Paste this right after <code>&lt;body&gt;</code> on the same pages (an
-                            image isn’t allowed in <code>&lt;head&gt;</code>).
+                <details className="snippet-more">
+                    <summary>Also count visitors without JavaScript</summary>
+                    <p className="muted">
+                        A fallback image in a &lt;noscript&gt; tag. Rarely needed: few people browse
+                        with JavaScript off, and their views have no page, referrer or device
+                        report.
+                    </p>
+                    <p>
+                        Paste this right after <code>&lt;body&gt;</code> on the same pages (an image
+                        isn’t allowed in <code>&lt;head&gt;</code>).
+                    </p>
+                    {!emailImage && (
+                        <p className="warn">
+                            It uses the pixel’s image, which records only while “Record views with
+                            an image” below is on.
                         </p>
-                        {!emailImage && (
-                            <p className="warn">
-                                It uses the pixel’s image, which records only while “Record views
-                                with an image” below is on.
-                            </p>
-                        )}
-                        <pre className="code">{noscript}</pre>
-                        <button
-                            type="button"
-                            className="button small"
-                            onClick={() => void copy(noscript, 'Copied the noscript tag')}
-                        >
-                            Copy noscript tag
-                        </button>
-                    </>
-                )}
+                    )}
+                    <pre className="code">{noscript}</pre>
+                    <button
+                        type="button"
+                        className="button small"
+                        onClick={() => void copy(noscript, 'Copied the noscript tag')}
+                    >
+                        Copy noscript tag
+                    </button>
+                </details>
             </section>
             <section className="site-snippet">
                 <h3>Emails</h3>

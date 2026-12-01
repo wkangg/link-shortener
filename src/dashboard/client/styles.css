@@ -1598,13 +1598,15 @@ button.tag {
 /* Every expander is accent-colored: the Details button and all <summary> toggles. */
 .details-toggle,
 .history-raw summary,
-.click-details-list summary {
+.click-details-list summary,
+.snippet-more summary {
     color: var(--accent-text);
 }
 
 .details-toggle:hover,
 .history-raw summary:hover,
-.click-details-list summary:hover {
+.click-details-list summary:hover,
+.snippet-more summary:hover {
     color: var(--accent-text);
     text-decoration: underline;
 }
@@ -1612,17 +1614,20 @@ button.tag {
 /* One disclosure arrow for every expander (<summary> and the Details button), so they
    match: the browser's built-in marker differs in size and color from text arrows. */
 .history-raw summary,
-.click-details-list summary {
+.click-details-list summary,
+.snippet-more summary {
     list-style: none;
 }
 
 .history-raw summary::-webkit-details-marker,
-.click-details-list summary::-webkit-details-marker {
+.click-details-list summary::-webkit-details-marker,
+.snippet-more summary::-webkit-details-marker {
     display: none;
 }
 
 .history-raw summary::before,
 .click-details-list summary::before,
+.snippet-more summary::before,
 .details-toggle::before {
     content: '▶';
     display: inline-block;
@@ -1634,6 +1639,7 @@ button.tag {
 
 .history-raw[open] > summary::before,
 .click-details-list[open] > summary::before,
+.snippet-more[open] > summary::before,
 .details-toggle[aria-expanded='true']::before {
     content: '▼';
 }
@@ -2037,6 +2043,15 @@ input[type='color'] {
 
 .site-snippet h3 {
     margin-top: 0;
+}
+
+.snippet-more {
+    margin-top: 1rem;
+}
+
+.snippet-more summary {
+    cursor: pointer;
+    width: fit-content;
 }
 
 .site-snippet .code {
