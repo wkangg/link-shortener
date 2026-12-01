@@ -47,7 +47,8 @@ function setup(links: Record<string, CachedLink>, now = 1_000_000) {
             pushSignals: (token, body, ts) => signals.push({ token, body, ts })
         },
         isBot: ua => ua.includes('bot'),
-        now: () => now
+        now: () => now,
+        signalsUrl: 'https://s.example/_/signals'
     });
     // Only the signals POST is async.
     const get = (path: string, init?: RequestInit) =>
@@ -57,7 +58,7 @@ function setup(links: Record<string, CachedLink>, now = 1_000_000) {
         const res = await handle(new Request(`https://s.example${path}`, { method: 'POST', body }));
         return res.status;
     };
-    return { get, post, recorded, signals, lookups, cache };
+    return { handle, get, post, recorded, signals, lookups, cache };
 }
 
 describe('url helpers', () => {
@@ -297,6 +298,14 @@ describe('site tracking', () => {
         expect(recorded[0]?.query).toBe('utm_source=nl&ref=ig');
         expect(recorded[0]?.url).toBe('https://blog.example/reset?utm_source=nl&ref=ig');
         expect(recorded[0]?.page).toBe('/reset');
+    });
+
+    test('the script reports to the host it was loaded from', async () => {
+        const { handle, get } = setup({ site1: SITE });
+        expect(await get(script()).text()).toContain('P="https://s.example/_/signals"');
+        const own = handle(new Request('http://t.blog.example/_/t/site1.js')) as Response;
+        // The protocol stays the short domain's: a proxy in front terminates TLS.
+        expect(await own.text()).toContain('P="https://t.blog.example/_/signals"');
     });
 
     test('a script tag without the loader falls back to the Referer header', () => {

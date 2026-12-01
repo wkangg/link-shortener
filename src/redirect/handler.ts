@@ -16,7 +16,9 @@ export interface RedirectHandlerOptions {
     now?: () => number;
     /**
      * Where a tracked site's script reports device signals: SIGNALS_PATH on the short
-     * domain as an absolute URL, since the script runs on the site's own pages.
+     * domain as an absolute URL, since the script runs on the site's own pages. A script
+     * loaded from another host (a site's own subdomain) reports to that host instead,
+     * with this URL's protocol.
      */
     signalsUrl?: string;
 }
@@ -82,6 +84,15 @@ interface PeerInfo {
 }
 
 const NO_STORE = 'private, no-store';
+/** A request's host (and port), as Bun.serve puts it in the URL from the Host header. */
+const HOST_RE = /^[a-z\d.-]+(?::\d{1,5})?$/i;
+
+/** The `host[:port]` of an absolute request URL. */
+function hostOf(url: string): string {
+    const start = url.indexOf('//') + 2;
+    const end = url.indexOf('/', start);
+    return end === -1 ? url.slice(start) : url.slice(start, end);
+}
 
 /**
  * Splits an absolute request URL into path and query without allocating a URL
@@ -130,6 +141,17 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
     const now = opts.now ?? Date.now;
     const isBot = opts.isBot ?? (() => false);
     const signalsUrl = opts.signalsUrl ?? SIGNALS_PATH;
+    const signalsProtocol = URL.canParse(signalsUrl) ? new URL(signalsUrl).protocol : null;
+
+    /**
+     * Where the script served for `req` reports: the host it was loaded from, so a site
+     * that serves it from its own subdomain keeps the report first-party too.
+     */
+    function signalsUrlFor(req: Request): string {
+        const host = hostOf(req.url);
+        if (!signalsProtocol || !HOST_RE.test(host)) return signalsUrl;
+        return `${signalsProtocol}//${host}${SIGNALS_PATH}`;
+    }
 
     /** The site with this slug; null for a short link, an unknown slug or an expired site. */
     function findSite(slug: string, t: number): CachedLink | null {
@@ -212,7 +234,7 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         const via = script ? 'script' : imageVia(params.get('v'));
         const token = recordView(req, server, site, t, params, via);
         if (pixel) return gif();
-        return javascript(token ? trackerJs(token, signalsUrl) : '');
+        return javascript(token ? trackerJs(token, signalsUrlFor(req)) : '');
     }
 
     return function handleRedirect(req: Request, server?: PeerInfo): Response | Promise<Response> {
