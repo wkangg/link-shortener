@@ -4,7 +4,7 @@ import type { Database } from 'bun:sqlite';
 
 import { SIGNALS_WINDOW_MS } from '../analytics/classify.ts';
 import { EXPIRE_INTERVAL_MS } from '../analytics/clicks.ts';
-import type { LinkKind, WebhookSkipCategory } from '../shared/types.ts';
+import type { LinkKind, PixelVia, WebhookSkipCategory } from '../shared/types.ts';
 
 /** A click as stored, with its link. Link fields are null if the link was deleted. */
 export interface ClickSnapshot {
@@ -23,6 +23,7 @@ export interface ClickSnapshot {
     referrer_host: string | null;
     /** The path of a site's page; null on short links. */
     page: string | null;
+    via: PixelVia | null;
     via_qr: number;
     device: string | null;
     browser: string | null;
@@ -55,7 +56,7 @@ export type ClickReader = (id: number) => ClickSnapshot | null;
 export function createClickReader(db: Database): ClickReader {
     const click = db.query<Omit<ClickSnapshot, 'tags'>, [number]>(
         `SELECT c.id, c.ts, c.link_id, l.kind, l.slug, l.url, l.title, c.country, c.region, c.city,
-                c.source, c.referrer_host, c.page, c.via_qr, c.device, c.browser, c.os, c.os_version, c.platform,
+                c.source, c.referrer_host, c.page, c.via, c.via_qr, c.device, c.browser, c.os, c.os_version, c.platform,
                 c.language, c.utm_source, c.utm_medium, c.utm_campaign, c.utm_term, c.utm_content,
                 c.visitor_hash, c.js, c.is_bot, c.bot_name, c.is_datacenter, c.vpn, c.scraper,
                 c.abuse_score, c.ip, c.user_agent
@@ -161,6 +162,8 @@ interface WebhookClick {
     referrerHost: string | null;
     /** The path of the site's page viewed; null on short links. */
     page: string | null;
+    /** What recorded a pixel's view: script, email or noscript; null on short links. */
+    via: PixelVia | null;
     qr: boolean;
     device: string | null;
     browser: string | null;
@@ -251,6 +254,7 @@ export function linkClickedEvent(
                 source: click.source,
                 referrerHost: click.referrer_host,
                 page: click.page,
+                via: click.via,
                 qr: click.via_qr === 1,
                 device: click.device,
                 browser: click.browser,

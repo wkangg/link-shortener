@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -65,6 +65,30 @@ describe('database', () => {
         expect(info).toMatchObject({ path: file, links: 1, clicks: 1, firstClickAt: 1234 });
         expect(info.walBytes).toBeGreaterThan(0);
         expect(info.sizeBytes % 4096).toBe(0);
+        db.close();
+    });
+
+    test("0005 marks earlier pixel views with a token as the script tag's", () => {
+        const dir = path.join(tmp, 'migrations-0004');
+        mkdirSync(dir);
+        const copy = (name: string) =>
+            copyFileSync(path.join(MIGRATIONS_DIR, name), path.join(dir, name));
+        const files = readdirSync(MIGRATIONS_DIR).filter(f => f.endsWith('.sql'));
+        for (const f of files.filter(f => f < '0005')) copy(f);
+        const db = new Database(':memory:');
+        migrate(db, dir);
+        db.run(
+            "INSERT INTO links (id, slug, url, kind, title, created_at, updated_at) VALUES (1, 'p', '', 'pixel', 'P', 0, 0), (2, 'l', 'https://a.example', 'link', NULL, 0, 0)"
+        );
+        db.run(
+            "INSERT INTO clicks (id, link_id, ts, token) VALUES (1, 1, 0, 't1'), (2, 1, 0, NULL), (3, 2, 0, 't3')"
+        );
+        for (const f of files) copy(f);
+        migrate(db, dir);
+        const via = db
+            .query<{ via: string | null }, []>('SELECT via FROM clicks ORDER BY id')
+            .all();
+        expect(via.map(r => r.via)).toEqual(['script', null, null]);
         db.close();
     });
 

@@ -1,7 +1,7 @@
 // HOT PATH. Keep this module synchronous and free of heavy imports.
 // Allowed imports are enforced by test/boundaries.test.ts.
 import { ROOT_SLUG, SLUG_RE } from '../shared/slug.ts';
-import type { ClickSink } from '../shared/types.ts';
+import type { ClickSink, PixelVia } from '../shared/types.ts';
 import type { CachedLink, LinkCache } from './cache.ts';
 import { interstitialHtml, SIGNALS_PATH, trackerJs } from './interstitial.ts';
 import type { LinkLookup } from './lookup.ts';
@@ -26,7 +26,10 @@ export interface RedirectHandlerOptions {
  * slug in the query, `/_/t.js?id=<slug>&u=…&r=…`.
  */
 export const TRACKER_PREFIX = '/_/t/';
-/** A tracked site's image pixel, for emails: `/_/p/<slug>.gif`, or `/_/p.gif?id=<slug>`. */
+/**
+ * A tracked site's image pixel, for emails: `/_/p/<slug>.gif`, or `/_/p.gif?id=<slug>`.
+ * Its <noscript> fallback on a site's pages adds `via=noscript`.
+ */
 export const PIXEL_PREFIX = '/_/p/';
 const TRACKER_PATH = '/_/t.js';
 const PIXEL_PATH = '/_/p.gif';
@@ -142,8 +145,9 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         site: CachedLink,
         t: number,
         params: URLSearchParams,
-        withToken: boolean
+        via: PixelVia
     ): string | null {
+        const withToken = via === 'script';
         const ua = req.headers.get('user-agent') ?? '';
         // The script's loader sends the page's URL and referrer; a script tag without them
         // falls back to the Referer header (often only the site's origin). The pixel's
@@ -168,7 +172,8 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
             qr: false,
             query: page?.search.slice(1) ?? '',
             token,
-            page: page?.pathname ?? ''
+            page: page?.pathname ?? '',
+            via
         });
         return token;
     }
@@ -196,7 +201,9 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         if (pixel && !site.emailImage) return gif();
         // HEAD isn't a view, as on short links.
         if (req.method === 'HEAD') return script ? javascript('') : gif();
-        const token = recordView(req, server, site, t, params, script);
+        // The <noscript> fallback is the email image with `via=noscript` added.
+        const via = script ? 'script' : params.get('via') === 'noscript' ? 'noscript' : 'email';
+        const token = recordView(req, server, site, t, params, via);
         if (pixel) return gif();
         return javascript(token ? trackerJs(token, signalsUrl) : '');
     }

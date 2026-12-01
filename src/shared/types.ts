@@ -132,7 +132,8 @@ export const DIMENSIONS = [
     'param',
     'ip',
     'fingerprint',
-    'page'
+    'page',
+    'via'
 ] as const;
 
 export type Dimension = (typeof DIMENSIONS)[number];
@@ -225,6 +226,8 @@ export interface ClickHistoryRow {
     referrer: string | null;
     /** The path of a site's page the view came from; null on short links. */
     page: string | null;
+    /** What recorded a pixel's view; null on short links, and on views from before it was kept. */
+    via: PixelVia | null;
     source: string;
     qr: boolean;
     device: string | null;
@@ -394,6 +397,21 @@ export interface ClickHistoryResponse {
     total: number;
 }
 
+/**
+ * What recorded a pixel's view: its script tag, its image in an email, or the same
+ * image in a page's <noscript> fallback (which adds `via=noscript` to tell them apart).
+ */
+export const PIXEL_VIA = ['script', 'email', 'noscript'] as const;
+
+export type PixelVia = (typeof PIXEL_VIA)[number];
+
+/** How each `via` reads in the dashboard and Discord. */
+export const PIXEL_VIA_LABELS: Record<PixelVia, string> = {
+    script: 'Script tag',
+    email: 'Email image',
+    noscript: 'No-JavaScript image'
+};
+
 /** What the redirect handler records per click. Enriched later, off the hot path. */
 export interface RawClick {
     linkId: number;
@@ -434,6 +452,8 @@ export interface RawClick {
     token: string | null;
     /** A site's page URL the view came from; absent for short links. */
     page?: string;
+    /** What recorded a pixel's view; absent for short links. */
+    via?: PixelVia;
 }
 
 export interface ClickSink {

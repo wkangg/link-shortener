@@ -135,6 +135,7 @@ describe('payload', () => {
                     source: 'X',
                     referrerHost: 't.co',
                     page: null,
+                    via: null,
                     qr: true,
                     device: 'mobile',
                     browser: 'Safari',
@@ -1000,6 +1001,7 @@ function sampleEvent(overrides: Partial<LinkClickedEvent['data']['click']> = {})
                 source: 'X',
                 referrerHost: 't.co',
                 page: null,
+                via: null,
                 qr: false,
                 device: 'mobile',
                 browser: 'Safari',
@@ -1077,6 +1079,13 @@ describe('discord formatting', () => {
             title: 'Newsletter'
         };
         expect(clickEmbed(event, DASH).title).toBe('View of Newsletter');
+    });
+
+    test("a pixel's view says what recorded it", () => {
+        const fields = clickEmbed(sampleEvent({ via: 'noscript' }), DASH).fields ?? [];
+        expect(fields).toContainEqual(
+            expect.objectContaining({ name: 'Recorded by', value: 'No-JavaScript image' })
+        );
     });
 
     test('flags, UTM, QR and opted-in IP fields show up; visitor text is escaped', () => {

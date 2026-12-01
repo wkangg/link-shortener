@@ -1,5 +1,6 @@
 // Discord webhooks: clicks as embeds, batched to stay inside Discord's rate limits
 // (about 5 requests per 2 s and 30 a minute per webhook).
+import { PIXEL_VIA_LABELS } from '../shared/types.ts';
 import type { LinkClickedEvent } from './payload.ts';
 
 /** Embeds per message (Discord's maximum). */
@@ -81,6 +82,7 @@ export function clickEmbed(event: LinkClickedEvent, dashOrigin: string): Discord
     ]);
     field('UTM', utm && plain(utm));
     if (click.qr) field('QR', 'Scanned');
+    if (click.via) field('Recorded by', PIXEL_VIA_LABELS[click.via]);
     const flags = joined([
         click.flags.bot && `Bot: ${click.flags.bot}`,
         click.flags.vpn && `VPN: ${click.flags.vpn}`,

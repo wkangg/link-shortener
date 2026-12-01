@@ -398,6 +398,22 @@ describe('site tracking', () => {
         expect(recorded[0]?.token).toBeNull();
     });
 
+    test('each view says whether the script tag, an email or the noscript image recorded it', () => {
+        const { get, recorded } = setup({ site1: SITE });
+        get(script());
+        get('/_/p/site1.gif');
+        get('/_/p/site1.gif?via=noscript');
+        get('/_/p.gif?id=site1&via=noscript');
+        get('/_/p/site1.gif?via=other');
+        expect(recorded.map(c => c.via)).toEqual([
+            'script',
+            'email',
+            'noscript',
+            'noscript',
+            'email'
+        ]);
+    });
+
     test('a pixel with no page records no path and no URL to take UTM tags from', () => {
         const { get, recorded } = setup({
             site1: { ...SITE, url: 'https://blog.example/?utm_campaign=launch' }

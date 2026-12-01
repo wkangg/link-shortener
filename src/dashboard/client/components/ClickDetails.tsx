@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-import type { ClickHistoryRow, TraitRecord } from '../../../shared/types.ts';
+import { type ClickHistoryRow, PIXEL_VIA_LABELS, type TraitRecord } from '../../../shared/types.ts';
 import { formatBytes, gpuName, screenLabel } from '../format.ts';
 
 /** Known layouts by their top letter row; anything else shows its first keys. */
@@ -507,6 +507,7 @@ export function ClickDetails({ c }: { c: ClickHistoryRow }) {
                     title="Request"
                     rows={[
                         ['Page', c.page],
+                        ['Recorded by', c.via && PIXEL_VIA_LABELS[c.via]],
                         ['Referrer', c.referrer],
                         ['UTM', pairs(c.utm)],
                         ['Query', pairs(c.query)],

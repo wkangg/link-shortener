@@ -1,16 +1,18 @@
 import type { Database } from 'bun:sqlite';
 
 import { codecNames, fontNames, settingNames } from '../shared/probes.ts';
-import type {
-    ClickHistoryResponse,
-    ClickHistoryRow,
-    Dimension,
-    StatsQuery,
-    SuggestResponse,
-    SummaryResponse,
-    TimeseriesResponse,
-    TopResponse,
-    TopRow
+import {
+    type ClickHistoryResponse,
+    type ClickHistoryRow,
+    type Dimension,
+    PIXEL_VIA_LABELS,
+    type PixelVia,
+    type StatsQuery,
+    type SuggestResponse,
+    type SummaryResponse,
+    type TimeseriesResponse,
+    type TopResponse,
+    type TopRow
 } from '../shared/types.ts';
 import { BadQueryError } from './errors.ts';
 import { compileSearch, likePattern, suggestColumn } from './search.ts';
@@ -36,7 +38,8 @@ const COLUMNS = {
     utm_content: 'c.utm_content',
     ip: 'c.ip',
     fingerprint: 'c.fingerprint',
-    page: 'c.page'
+    page: 'c.page',
+    via: 'c.via'
 } as const satisfies Partial<Record<Dimension, string>>;
 
 type ColumnDimension = keyof typeof COLUMNS;
@@ -302,11 +305,13 @@ export class Stats {
                 // A bare `?key` stores an empty value, which would show as a blank row.
                 label:
                     r.label ??
-                    (r.value === null
-                        ? emptyLabel(dim)
-                        : r.value === ''
-                          ? '(empty)'
-                          : String(r.value)),
+                    (dim === 'via' && r.value !== null
+                        ? (PIXEL_VIA_LABELS[String(r.value) as PixelVia] ?? String(r.value))
+                        : r.value === null
+                          ? emptyLabel(dim)
+                          : r.value === ''
+                            ? '(empty)'
+                            : String(r.value)),
                 clicks: r.clicks,
                 visitors: r.visitors
             }))
@@ -381,7 +386,7 @@ export class Stats {
                 Param[]
             >(
                 `SELECT c.id, c.ts, c.link_id AS linkId, l.slug, c.ip, c.user_agent AS userAgent,
-                        c.country, c.region, c.city, c.referrer, c.page, c.source, c.via_qr AS qr,
+                        c.country, c.region, c.city, c.referrer, c.page, c.via, c.source, c.via_qr AS qr,
                         c.device, c.browser, c.os, c.os_version AS osVersion, c.is_bot AS bot, c.bot_name AS botName,
                         c.is_datacenter AS isDatacenter, c.vpn, c.scraper, c.fingerprint,
                         c.abuse_score AS abuseScore, c.isp,
@@ -548,7 +553,8 @@ export class Stats {
             'cpu_cores',
             'platform',
             'touch_points',
-            'page'
+            'page',
+            'via'
         ];
         yield `${header.join(',')}
 `;
@@ -559,7 +565,7 @@ export class Stats {
                         c.hostname, c.language, c.timezone, c.bot_name, c.device_model, c.screen,
                         c.orientation, c.battery, c.charging, c.connection, c.gpu, c.incognito,
                         c.ad_blocker, c.latitude, c.longitude, c.memory, c.cpu_cores, c.platform,
-                        c.touch_points, c.page
+                        c.touch_points, c.page, c.via
                  FROM clicks c LEFT JOIN links l ON l.id = c.link_id
                  WHERE ${where.sql} AND c.id <= ? AND (c.ts < ? OR c.id < ?)
                  ORDER BY c.ts DESC, c.id DESC LIMIT ?`
@@ -599,6 +605,8 @@ export class Stats {
 
 function emptyLabel(dim: string): string {
     if (dim === 'referrer') return 'Direct / none';
+    // Views recorded before the pixel kept what recorded them.
+    if (dim === 'via') return 'Unknown';
     return '(none)';
 }
 

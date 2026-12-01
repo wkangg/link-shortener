@@ -116,10 +116,13 @@ interface AnalyticsProps {
     pages?: boolean;
 }
 
-/** A site's pages, shown first. */
+/** A site's pages and what recorded its views, shown first. */
 const PAGES_PANEL: (typeof PANELS)[number] = {
     title: 'Pages',
-    tabs: [{ dim: 'page', label: 'Pages' }]
+    tabs: [
+        { dim: 'page', label: 'Pages' },
+        { dim: 'via', label: 'Recorded by' }
+    ]
 };
 
 export function Analytics({ linkId, pages = false }: AnalyticsProps) {
