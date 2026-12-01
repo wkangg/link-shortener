@@ -44,9 +44,12 @@ export function SiteSnippet({ site, shortOrigin, onChanged }: SiteSnippetProps) 
     };
 
     return (
-        <>
-            <section className="site-snippet">
-                <h2>Install</h2>
+        <div className="site-snippets">
+            {/* Both collapsed so the stats below are in view; they're only needed when setting up. */}
+            <details className="site-snippet site-collapsible">
+                <summary>
+                    <h2>Install</h2>
+                </summary>
                 <p>
                     Paste this into every page you want to track, before <code>&lt;/head&gt;</code>.
                     Each page view is recorded with the same details as a click on a tracked short
@@ -98,9 +101,11 @@ export function SiteSnippet({ site, shortOrigin, onChanged }: SiteSnippetProps) 
                         </button>
                     </>
                 )}
-            </section>
-            <section className="site-snippet">
-                <h2>Emails</h2>
+            </details>
+            <details className="site-snippet site-collapsible">
+                <summary>
+                    <h2>Emails</h2>
+                </summary>
                 <label className="checkbox track-device">
                     <input
                         type="checkbox"
@@ -140,7 +145,7 @@ export function SiteSnippet({ site, shortOrigin, onChanged }: SiteSnippetProps) 
                         </button>
                     </>
                 )}
-            </section>
-        </>
+            </details>
+        </div>
     );
 }
