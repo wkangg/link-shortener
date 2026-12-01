@@ -112,17 +112,20 @@ function statsParams(opts: {
 
 interface AnalyticsProps {
     linkId?: number;
-    /** Adds the pages panel, for a site. */
+    /** For a pixel: adds the pages panel, and shows what recorded its views in place of QR codes. */
     pages?: boolean;
 }
 
-/** A site's pages and what recorded its views, shown first. */
+/** A site's pages, shown first. */
 const PAGES_PANEL: (typeof PANELS)[number] = {
     title: 'Pages',
-    tabs: [
-        { dim: 'page', label: 'Pages' },
-        { dim: 'via', label: 'Recorded by' }
-    ]
+    tabs: [{ dim: 'page', label: 'Pages' }]
+};
+
+/** What recorded a pixel's views. Pixels have no QR codes, so it takes that panel's place. */
+const VIA_PANEL: (typeof PANELS)[number] = {
+    title: 'Script tag vs images',
+    tabs: [{ dim: 'via', label: 'Recorded by' }]
 };
 
 export function Analytics({ linkId, pages = false }: AnalyticsProps) {
@@ -301,7 +304,9 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
             <div className="panels">
                 {[
                     ...(pages ? [PAGES_PANEL] : []),
-                    ...PANELS.filter(p => !(p.linksOnly && linkId !== undefined))
+                    ...PANELS.filter(p => !(p.linksOnly && linkId !== undefined)).map(p =>
+                        pages && p.tabs[0]?.dim === 'qr' ? VIA_PANEL : p
+                    )
                 ].map(panel => (
                     <TopList
                         key={panel.title}
