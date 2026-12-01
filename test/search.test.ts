@@ -106,6 +106,14 @@ describe('search', () => {
         expect(ips('ip:=2001:db8::1', { dc: true })).toEqual(['2001:db8::1']);
         expect(ips('is:private')).toEqual(['198.51.100.7']);
         expect(ips('is:mobile')).toEqual(['198.51.100.7']);
+        db.run("UPDATE links SET kind = 'pixel' WHERE id = 1");
+        try {
+            expect(ips('is:pixel')).toEqual(['198.51.100.7', '203.0.113.5']);
+            expect(ips('is:link', { dc: true })).toEqual(['2001:db8::1']);
+            expect(ips('-is:pixel', { dc: true })).toEqual(['2001:db8::1']);
+        } finally {
+            db.run("UPDATE links SET kind = 'link' WHERE id = 1");
+        }
         // 1 is cut short, 0 is complete; -is:partial also keeps clicks with no report (NULL).
         db.run("UPDATE clicks SET partial = 1 WHERE ip = '203.0.113.5'");
         db.run("UPDATE clicks SET partial = 0 WHERE ip = '198.51.100.7'");

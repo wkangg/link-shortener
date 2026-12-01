@@ -104,6 +104,8 @@ export const SEARCH_FLAGS: readonly SearchField[] = [
     { name: 'partial', hint: 'device report cut short' },
     { name: 'charging', hint: 'battery charging' },
     { name: 'qr', hint: 'opened from a QR code' },
+    { name: 'link', hint: 'clicks on short links' },
+    { name: 'pixel', hint: 'views of tracking pixels' },
     { name: 'touch', hint: 'touch screen' },
     { name: 'mobile', hint: 'phones' },
     { name: 'tablet', hint: 'tablets' },

@@ -169,6 +169,8 @@ const SEARCH_HELP: [string, string, runnable?: false][] = [
     ['is:bot is:scraper is:datacenter is:vpn is:abusive', 'overrides the toggles above'],
     ['vpn:tor scraper:', 'which VPN, or why a click looks automated'],
     ['is:private is:adblock is:qr is:mobile', 'other flags'],
+    ['is:link', 'only short links'],
+    ['is:pixel', 'only pixels'],
     ['has:gpu', 'the field is set'],
     ['query.ref:=twitter', 'a query parameter (?ref=twitter)'],
     ['-os:windows -is:bot', 'a leading - excludes'],

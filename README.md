@@ -41,7 +41,7 @@ firefox                   any text field contains "firefox"
 isp:comcast ip:203.0.     field contains a value
 ip:=203.0.113.5           exact match (case-insensitive)
 ram:>=8 battery:<20       numeric comparisons
-is:vpn is:mobile          flags: bot, datacenter, vpn, scraper, abusive, private, adblock, qr, …
+is:vpn is:mobile          flags: bot, datacenter, vpn, scraper, abusive, private, adblock, qr, link, pixel, …
 has:gpu                   field is set
 -os:windows -is:bot       a leading - negates any term
 ```

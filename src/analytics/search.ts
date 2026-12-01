@@ -6,7 +6,7 @@
  *   isp:comcast ip:203.0.    a field contains the value
  *   ip:=203.0.113.5          a field is exactly the value (case-insensitive)
  *   ram:>=8 battery:<20      numeric comparisons (=, >, >=, <, <=)
- *   is:bot is:datacenter     flags (also is:vpn, is:scraper, is:abusive, is:qr, ...)
+ *   is:bot is:datacenter     flags (also is:vpn, is:scraper, is:abusive, is:qr, is:pixel, ...)
  *   has:gpu                  the field is set
  *   query.ref:=twitter       a query parameter (`?ref=twitter`)
  *   -os:windows -is:bot      a leading `-` negates any term
@@ -419,6 +419,9 @@ function flagCondition(
             return { sql: 'c.via_qr = 1', params: [] };
         case 'touch':
             return { sql: 'c.touch_points > 0', params: [] };
+        case 'link':
+        case 'pixel':
+            return { sql: 'c.link_id IN (SELECT id FROM links WHERE kind = ?)', params: [name] };
         case 'mobile':
         case 'desktop':
         case 'tablet':
