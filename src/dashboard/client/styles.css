@@ -2039,6 +2039,8 @@ input[type='color'] {
 }
 
 .site-snippet .code {
+    /* The dialog is already --surface; --bg sets the code apart like on a page. */
+    background: var(--bg);
     font-size: 0.8125rem;
     line-height: 1.5;
 }

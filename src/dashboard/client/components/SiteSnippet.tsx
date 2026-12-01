@@ -9,7 +9,7 @@ import { useCopy, useToast } from './Toast.tsx';
 interface SiteSnippetProps {
     site: Link;
     shortOrigin: string;
-    /** After the email pixel is turned on or off. */
+    /** After the email image is turned on or off, with the saved pixel. */
     onChanged: (site: Link) => void;
     onClose: () => void;
 }
@@ -21,11 +21,7 @@ export function SiteSnippet({ site, shortOrigin, onChanged, onClose }: SiteSnipp
     const [saving, setSaving] = useState(false);
     // Only changes what's shown here; the fallback is the image, so it records while that's on.
     const [withNoscript, setWithNoscript] = useState(false);
-    // The value just saved, shown until the page's refetch brings it back in `site`, so a
-    // quick second click toggles from what's saved rather than from the stale prop.
-    const [saved, setSaved] = useState<boolean | null>(null);
-    if (saved !== null && saved === site.emailImage) setSaved(null);
-    const emailImage = saved ?? site.emailImage;
+    const { emailImage } = site;
     const script = scriptSnippet(shortOrigin, site.slug);
     const pixel = emailPixelSnippet(shortOrigin, site.slug);
     const noscript = noscriptSnippet(shortOrigin, site.slug);
@@ -34,7 +30,6 @@ export function SiteSnippet({ site, shortOrigin, onChanged, onClose }: SiteSnipp
         setSaving(true);
         try {
             const updated = await api.updateLink(site.id, { emailImage: on });
-            setSaved(updated.emailImage);
             toast.show(on ? 'Image on' : 'Image off: it no longer records views');
             onChanged(updated);
         } catch (error) {
@@ -45,7 +40,7 @@ export function SiteSnippet({ site, shortOrigin, onChanged, onClose }: SiteSnipp
     };
 
     return (
-        <Dialog title="Install" onClose={onClose} wide>
+        <Dialog title={`Install pixel ${site.slug}`} onClose={onClose} wide>
             <section className="site-snippet">
                 <h3>Website</h3>
                 <p>
