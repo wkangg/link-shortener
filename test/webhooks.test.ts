@@ -7,6 +7,8 @@ import { openDatabase } from '../src/db/client.ts';
 import { isDiscordWebhookUrl, maskDiscordUrl } from '../src/shared/discord.ts';
 import {
     DEFAULT_WEBHOOK_SKIP,
+    type LinkKind,
+    type PixelVia,
     type RawClick,
     type WebhookSkipCategory
 } from '../src/shared/types.ts';
@@ -990,6 +992,13 @@ describe('delivery', () => {
 
 const DISCORD_URL = 'https://discord.com/api/webhooks/123456789/abc-DEF_ghi';
 
+/** The Discord embed's "Recorded by" value for a click with this `via` on this kind of link. */
+function recordedBy(via: PixelVia | null, kind: LinkKind): string | undefined {
+    const event = sampleEvent({ via });
+    event.data.link = { ...event.data.link, kind };
+    return clickEmbed(event, DASH).fields?.find(f => f.name === 'Recorded by')?.value;
+}
+
 function sampleEvent(overrides: Partial<LinkClickedEvent['data']['click']> = {}): LinkClickedEvent {
     return {
         type: 'link.clicked',
@@ -1093,11 +1102,10 @@ describe('discord formatting', () => {
         expect(clickEmbed(event, DASH).title).toBe('View of Newsletter');
     });
 
-    test("a pixel's view says what recorded it", () => {
-        const fields = clickEmbed(sampleEvent({ via: 'noscript' }), DASH).fields ?? [];
-        expect(fields).toContainEqual(
-            expect.objectContaining({ name: 'Recorded by', value: 'No-JavaScript image' })
-        );
+    test("a pixel's view says what recorded it, or Unknown; a link's click doesn't", () => {
+        expect(recordedBy('noscript', 'pixel')).toBe('No-JavaScript image');
+        expect(recordedBy(null, 'pixel')).toBe('Unknown');
+        expect(recordedBy(null, 'link')).toBeUndefined();
     });
 
     test('flags, UTM, QR and opted-in IP fields show up; visitor text is escaped', () => {

@@ -82,7 +82,9 @@ export function clickEmbed(event: LinkClickedEvent, dashOrigin: string): Discord
     ]);
     field('UTM', utm && plain(utm));
     if (click.qr) field('QR', 'Scanned');
-    if (click.via) field('Recorded by', PIXEL_VIA_LABELS[click.via]);
+    if (link.kind === 'pixel') {
+        field('Recorded by', click.via ? PIXEL_VIA_LABELS[click.via] : 'Unknown');
+    }
     const flags = joined([
         click.flags.bot && `Bot: ${click.flags.bot}`,
         click.flags.vpn && `VPN: ${click.flags.vpn}`,
