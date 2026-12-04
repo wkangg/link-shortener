@@ -508,9 +508,13 @@ export function compileSearch(q: string, abuseMinScore: number): CompiledSearch 
  * value (`region:`), which the live search skips but a saved filter would send everything for.
  */
 export function savedFilter(q: string): string | null {
-    // The tokenizer drops `field:"` and lets an open quote run to the end; both are typos here.
     for (const m of q.matchAll(TOKEN_RE)) {
+        // The tokenizer drops `field:"` and lets an open quote run to the end.
         if (m[5] !== undefined && !m[6]) throw new BadQueryError('Close the quote: "…"');
+        // `region:=` with nothing after it (`region:=""` is an empty value).
+        if (m[3] && m[5] === undefined && `${m[4]}${m[7] ?? ''}` === '=') {
+            throw new BadQueryError(`${m[3]}:= needs a value, e.g. ${m[3]}:=ontario`);
+        }
     }
     const unfinished = tokenize(q).find(t => !('op' in t) && isUnfinished(t));
     if (unfinished && !('op' in unfinished)) {
@@ -519,7 +523,7 @@ export function savedFilter(q: string): string | null {
     return compileSearch(q, 0).condition ? q : null;
 }
 
-/** Whether every click a filter matches is a person: `-is:bot` is AND-ed with the rest. */
+/** Whether every click a filter matches is a person: `-is:bot` is AND-ed with the rest, or every `||` branch has it. */
 export function filterExcludesBots(q: string): boolean {
     return requiresNoBots(parseSearch(q, CLICK_DIALECT));
 }
@@ -527,6 +531,7 @@ export function filterExcludesBots(q: string): boolean {
 function requiresNoBots(node: SearchNode | null): boolean {
     if (!node) return false;
     if (node.kind === 'and') return node.nodes.some(n => requiresNoBots(n));
+    if (node.kind === 'or') return node.nodes.every(n => requiresNoBots(n));
     return (
         node.kind === 'term' &&
         node.term.negate &&

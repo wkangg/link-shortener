@@ -164,7 +164,7 @@ describe('webhook endpoints API', () => {
         expect(unfinished.body.issues?.[0]?.path).toBe('filter');
 
         // An open quote would drop the term, or swallow the rest of the filter.
-        for (const filter of ['region:"', '-is:bot region:"new york']) {
+        for (const filter of ['region:"', '-is:bot region:"new york', 'region:=', '-region:=']) {
             const open = await send<ApiError>('POST', '/api/webhooks', {
                 url: 'https://hooks.example/in',
                 filter
@@ -172,6 +172,10 @@ describe('webhook endpoints API', () => {
             expect(open.status).toBe(400);
             expect(open.body.issues?.[0]?.path).toBe('filter');
         }
+
+        // An empty value is a value.
+        const blank = await create({ url: 'https://hooks.example/in', filter: 'region:=""' });
+        expect(blank.body.filter).toBe('region:=""');
 
         // Nothing to search for is no filter.
         const empty = await create({ url: 'https://hooks.example/in', filter: '()' });

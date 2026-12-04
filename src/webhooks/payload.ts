@@ -72,20 +72,19 @@ export function createClickReader(db: Database): ClickReader {
 }
 
 /**
- * When a click that may still be labelled a scraper will have its verdict, or
- * null if it won't get one. A hosting IP that was served the device page and
- * hasn't reported back counts as a scraper only once the signals window is over
- * and the next token expiry has reclassified it.
+ * When a click served the device page that hasn't reported back will have its final
+ * scraper verdict, or null if it has one. The report can add a label (webdriver) or
+ * clear one (no Accept-Language); without it, a hosting IP is labelled once the
+ * signals window is over and the next token expiry has reclassified it. The extra
+ * EXPIRE_INTERVAL_MS also covers a report that lands just before the window closes.
  */
-export function scraperVerdictAt(
-    click: Pick<ClickSnapshot, 'ts' | 'js' | 'is_datacenter' | 'vpn' | 'scraper'>
-): number | null {
+export function scraperVerdictAt(click: Pick<ClickSnapshot, 'ts' | 'js'>): number | null {
     if (click.js !== 0) return null;
-    // A label given before the device report (e.g. no Accept-Language) can still be cleared by it.
-    if (click.scraper !== null) return click.ts + SIGNALS_WINDOW_MS;
-    if (click.is_datacenter !== 1 && !click.vpn?.startsWith('VPN host: ')) return null;
     return click.ts + SIGNALS_WINDOW_MS + EXPIRE_INTERVAL_MS;
 }
+
+/** How often a click waiting on its device report is looked at again. */
+export const REPORT_RECHECK_MS = 30_000;
 
 /** How long a click may wait on its IP's reputation lookup before it is sent anyway. */
 export const LOOKUP_WAIT_MS = 10 * 60_000;
