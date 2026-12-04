@@ -1,4 +1,4 @@
-import { type FormEvent, useRef, useState } from 'react';
+import { type FormEvent, useMemo, useRef, useState } from 'react';
 
 import { isDiscordWebhookUrl } from '../../../shared/discord.ts';
 import {
@@ -10,6 +10,7 @@ import {
 import { api, ApiRequestError } from '../api.ts';
 import { Dialog, DialogClose, type DialogHandle } from './Dialog.tsx';
 import { LinkPicker, type PickedLink } from './LinkPicker.tsx';
+import { clickSyntax, SearchBox, type SearchSyntax } from './SearchBox.tsx';
 import { useToast } from './Toast.tsx';
 
 const SKIP_LABELS: Record<WebhookSkipCategory, string> = {
@@ -19,6 +20,13 @@ const SKIP_LABELS: Record<WebhookSkipCategory, string> = {
     abusive: 'Abusive IPs',
     vpn: 'VPN, Tor and relays'
 };
+
+/** The click search, with value suggestions from the last 30 days of clicks. */
+function filterSyntax(): SearchSyntax {
+    const to = Date.now();
+    const params = new URLSearchParams({ from: String(to - 30 * 86_400_000), to: String(to) });
+    return { ...clickSyntax(params), label: 'Filter clicks', placeholder: 'e.g. region:ontario' };
+}
 
 export const KIND_LABELS = { standard: 'Signed JSON', discord: 'Discord' } as const;
 
@@ -42,6 +50,8 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
         () => new Set(endpoint?.skip ?? DEFAULT_WEBHOOK_SKIP)
     );
     const [includeIp, setIncludeIp] = useState(endpoint?.includeIp ?? false);
+    const [filter, setFilter] = useState(endpoint?.filter ?? '');
+    const syntax = useMemo(() => filterSyntax(), []);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [saving, setSaving] = useState(false);
     const [secret, setSecret] = useState<string | null>(null);
@@ -63,7 +73,8 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
                 .map(t => t.trim())
                 .filter(t => t !== ''),
             skip: WEBHOOK_SKIP_CATEGORIES.filter(c => skip.has(c)),
-            includeIp
+            includeIp,
+            filter: filter.trim() || null
         };
         try {
             if (endpoint) {
@@ -185,6 +196,27 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
                         </div>
                     )}
                 </fieldset>
+                <div className="field">
+                    <span>Only clicks matching</span>
+                    <div>
+                        <SearchBox
+                            value={filter}
+                            onChange={setFilter}
+                            onCommit={setFilter}
+                            syntax={syntax}
+                        />
+                    </div>
+                    {errors.filter ? (
+                        <small className="field-error">{errors.filter}</small>
+                    ) : (
+                        <small className="muted">
+                            Optional. Uses the click history’s search, e.g.{' '}
+                            <code>region:ontario</code> or <code>country:ca -is:vpn</code>. Clicks
+                            that don’t match are skipped, and each click waits 10 seconds so
+                            verdicts are in.
+                        </small>
+                    )}
+                </div>
                 <fieldset className="webhook-skip">
                     <legend>Don’t send clicks from</legend>
                     {WEBHOOK_SKIP_CATEGORIES.map(category => (

@@ -139,6 +139,22 @@ describe('webhook endpoints API', () => {
         expect(extra.status).toBe(400);
     });
 
+    test('a filter is checked, saved, and cleared when blank', async () => {
+        const bad = await create({ url: 'https://hooks.example/in', filter: 'colour:red' });
+        expect(bad.status).toBe(400);
+        expect((bad.body as unknown as ApiError).error).toContain('Unknown search field');
+
+        const created = await create({
+            url: 'https://hooks.example/in',
+            filter: ' region:ontario '
+        });
+        expect(created.body.filter).toBe('region:ontario');
+        const cleared = await send<WebhookEndpoint>('PATCH', `/api/webhooks/${created.body.id}`, {
+            filter: '  '
+        });
+        expect(cleared.body.filter).toBeNull();
+    });
+
     test('update, turn off (skipping the queue) and back on', async () => {
         const created = await create({ url: 'https://hooks.example/in', skip: [] });
         const id = created.body.id;

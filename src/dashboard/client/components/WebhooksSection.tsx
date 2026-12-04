@@ -175,6 +175,7 @@ function WebhookRow(props: WebhookRowProps) {
     const { pending, delivered, skipped, failed } = endpoint.counts;
     const filters = [
         scopeSummary(endpoint),
+        endpoint.filter ? `matching ${endpoint.filter}` : null,
         endpoint.skip.length > 0
             ? `skipping ${endpoint.skip.map(s => SKIP_SUMMARY[s]).join(', ')}`
             : 'nothing skipped',

@@ -505,6 +505,8 @@ export interface WebhookEndpoint {
     skip: WebhookSkipCategory[];
     /** Send the visitor's IP address and user agent. */
     includeIp: boolean;
+    /** A click search (e.g. `region:ontario`) a click must match to be sent; null for every click. */
+    filter: string | null;
     /** Why it was turned off automatically, if it was. */
     disabledReason: string | null;
     /** Start of the current run of failures (unix ms), or null. */

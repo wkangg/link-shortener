@@ -122,7 +122,14 @@ const webhookFields = {
         .array(z.enum(WEBHOOK_SKIP_CATEGORIES))
         .max(WEBHOOK_SKIP_CATEGORIES.length)
         .transform(skip => [...new Set(skip)]),
-    includeIp: z.boolean()
+    includeIp: z.boolean(),
+    // A click search; blank sends every click.
+    filter: z
+        .string()
+        .trim()
+        .max(1000)
+        .nullable()
+        .transform(q => q || null)
 };
 
 export const webhookSchemas = {
@@ -137,7 +144,8 @@ export const webhookSchemas = {
         links: webhookFields.links.optional(),
         tags: webhookFields.tags.optional(),
         skip: webhookFields.skip.optional(),
-        includeIp: webhookFields.includeIp.optional()
+        includeIp: webhookFields.includeIp.optional(),
+        filter: webhookFields.filter.optional()
     }),
     update: z.strictObject({
         url: webhookFields.url.optional(),
@@ -147,7 +155,8 @@ export const webhookSchemas = {
         links: webhookFields.links.optional(),
         tags: webhookFields.tags.optional(),
         skip: webhookFields.skip.optional(),
-        includeIp: webhookFields.includeIp.optional()
+        includeIp: webhookFields.includeIp.optional(),
+        filter: webhookFields.filter.optional()
     })
 };
 

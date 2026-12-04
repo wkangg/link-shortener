@@ -1,6 +1,7 @@
 // Webhook endpoints as the dashboard manages them.
 import type { Database } from 'bun:sqlite';
 
+import { compileSearch } from '../analytics/search.ts';
 import type { CreateWebhookInput, UpdateWebhookInput } from '../dashboard/schemas.ts';
 import { isDiscordWebhookUrl, maskDiscordUrl } from '../shared/discord.ts';
 import {
@@ -28,6 +29,7 @@ interface EndpointRow {
     tags: string;
     skip: string;
     include_ip: number;
+    filter: string | null;
     disabled_reason: string | null;
     failing_since: number | null;
     created_at: number;
@@ -96,6 +98,7 @@ export class EndpointRepo {
         await this.#checkUrl(input.url, kind);
         const links = input.links ?? [];
         this.#checkLinks(links);
+        checkFilter(input.filter);
         const allLinks = input.allLinks ?? (links.length === 0 && (input.tags ?? []).length === 0);
         const secret = kind === 'standard' ? generateSecret() : null;
         const now = this.#now();
@@ -104,8 +107,8 @@ export class EndpointRepo {
                 .query<EndpointRow, (string | number | null)[]>(
                     `INSERT INTO webhook_endpoints
                         (kind, url, description, secret, enabled, all_links, tags, skip, include_ip,
-                         created_at, updated_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`
+                         filter, created_at, updated_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`
                 )
                 .get(
                     kind,
@@ -117,6 +120,7 @@ export class EndpointRepo {
                     JSON.stringify(input.tags ?? []),
                     JSON.stringify(input.skip ?? DEFAULT_WEBHOOK_SKIP),
                     input.includeIp ? 1 : 0,
+                    input.filter ?? null,
                     now,
                     now
                 );
@@ -133,6 +137,7 @@ export class EndpointRepo {
         if (!existing) return null;
         if (patch.url !== undefined) await this.#checkUrl(patch.url, existing.kind);
         if (patch.links !== undefined) this.#checkLinks(patch.links);
+        checkFilter(patch.filter);
 
         const now = this.#now();
         const sets: string[] = ['updated_at = ?'];
@@ -147,6 +152,7 @@ export class EndpointRepo {
         if (patch.tags !== undefined) column('tags', JSON.stringify(patch.tags));
         if (patch.skip !== undefined) column('skip', JSON.stringify(patch.skip));
         if (patch.includeIp !== undefined) column('include_ip', patch.includeIp ? 1 : 0);
+        if (patch.filter !== undefined) column('filter', patch.filter);
         if (patch.enabled !== undefined) {
             column('enabled', patch.enabled ? 1 : 0);
             // Turning it back on starts over.
@@ -349,6 +355,7 @@ export class EndpointRepo {
             tags: JSON.parse(row.tags) as string[],
             skip: JSON.parse(row.skip) as WebhookSkipCategory[],
             includeIp: row.include_ip === 1,
+            filter: row.filter,
             disabledReason: row.disabled_reason,
             failingSince: row.failing_since,
             counts,
@@ -364,6 +371,11 @@ export class EndpointRepo {
             updatedAt: row.updated_at
         };
     }
+}
+
+/** Throws a BadQueryError (400) for a filter the click search can't run. */
+function checkFilter(filter: string | null | undefined): void {
+    if (filter) compileSearch(filter, 0);
 }
 
 function toEvent(row: EventRow): WebhookEventRow {

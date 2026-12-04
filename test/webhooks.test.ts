@@ -271,6 +271,7 @@ interface EndpointFields {
     skip?: WebhookSkipCategory[];
     includeIp?: boolean;
     enabled?: boolean;
+    filter?: string;
 }
 
 interface EventRow {
@@ -343,8 +344,8 @@ function pipeline(
     const addEndpoint = (fields: EndpointFields = {}) => {
         const id = db
             .query<{ id: number }, (string | number | null)[]>(
-                `INSERT INTO webhook_endpoints (kind, url, secret, all_links, tags, skip, include_ip, enabled, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0) RETURNING id`
+                `INSERT INTO webhook_endpoints (kind, url, secret, all_links, tags, skip, include_ip, enabled, filter, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0) RETURNING id`
             )
             .get(
                 fields.kind ?? 'standard',
@@ -354,7 +355,8 @@ function pipeline(
                 JSON.stringify(fields.tags ?? []),
                 JSON.stringify(fields.skip ?? DEFAULT_WEBHOOK_SKIP),
                 fields.includeIp ? 1 : 0,
-                fields.enabled === false ? 0 : 1
+                fields.enabled === false ? 0 : 1,
+                fields.filter ?? null
             )?.id as number;
         for (const linkId of fields.links ?? []) {
             db.query('INSERT INTO webhook_endpoint_links (endpoint_id, link_id) VALUES (?, ?)').run(
@@ -615,6 +617,31 @@ describe('delivery', () => {
         expect(p.events().map(e => [e.status, e.last_error])).toEqual([
             ['delivered', null],
             ['skipped', 'Skipped: datacenter']
+        ]);
+    });
+
+    test('only clicks matching the filter are sent, waiting for late verdicts', async () => {
+        const p = pipeline();
+        const link = p.links.create({ url: 'https://example.com' });
+        p.addEndpoint({ skip: [], filter: 'region:ontario -is:vpn' });
+        p.click(
+            raw(link.id),
+            raw(link.id, { ip: '198.51.100.7' }),
+            raw(link.id, { ip: '198.51.100.8' })
+        );
+        p.db.query("UPDATE clicks SET region = 'Ontario'").run();
+        p.db.query("UPDATE clicks SET region = 'Quebec' WHERE ip = '198.51.100.7'").run();
+        p.db.query("UPDATE clicks SET vpn = 'tor' WHERE ip = '198.51.100.8'").run();
+        p.clock.now = Date.now() + 1;
+        await p.deliverer.tick();
+        expect(p.requests).toHaveLength(0);
+        p.clock.now = Date.now() + SETTLE_DELAY_MS;
+        await p.deliverer.tick();
+        expect(p.requests).toHaveLength(1);
+        expect(p.events().map(e => [e.status, e.last_error])).toEqual([
+            ['delivered', null],
+            ['skipped', 'Skipped: didn’t match the filter'],
+            ['skipped', 'Skipped: didn’t match the filter']
         ]);
     });
 

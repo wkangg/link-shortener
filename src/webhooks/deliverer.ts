@@ -2,6 +2,7 @@
 // time, and are retried with backoff until they are delivered or give up.
 import type { Database } from 'bun:sqlite';
 
+import { compileSearch, type Condition } from '../analytics/search.ts';
 import type { WebhookKind, WebhookSkipCategory } from '../shared/types.ts';
 import { clicksMessage, DISCORD_INTERVAL_MS, discordWaitMs, testMessage } from './discord.ts';
 import {
@@ -74,6 +75,7 @@ interface DueRow {
     secret: string | null;
     skip: string;
     include_ip: number;
+    filter: string | null;
 }
 
 /** What one attempt came to. */
@@ -96,6 +98,8 @@ export class WebhookDeliverer {
     readonly #discordBusy = new Map<number, Promise<void>>();
     /** Earliest time each Discord endpoint may get its next message. */
     readonly #discordNext = new Map<number, number>();
+    /** Compiled endpoint filters, by query. */
+    readonly #filters = new Map<string, Condition | null>();
     #timer: ReturnType<typeof setInterval> | null = null;
     #stopping = false;
     #lastMaintenance = 0;
@@ -212,7 +216,7 @@ export class WebhookDeliverer {
     #dueQuery(where: string) {
         return this.#db.query<DueRow, number[]>(
             `SELECT ev.id, ev.type, ev.click_id, ev.event_id, ev.attempts, ev.endpoint_id,
-                    e.kind, e.url, e.secret, e.skip, e.include_ip
+                    e.kind, e.url, e.secret, e.skip, e.include_ip, e.filter
              FROM webhook_events ev JOIN webhook_endpoints e ON e.id = ev.endpoint_id
              WHERE ev.status = 'pending' AND ev.due_at <= ? AND e.enabled = 1 AND ${where}
              ORDER BY ev.due_at, ev.id LIMIT ?`
@@ -325,9 +329,35 @@ export class WebhookDeliverer {
         if (lookupAt !== null) return { dueAt: lookupAt };
         const verdictAt = scraperVerdictAt(click, skip);
         if (verdictAt !== null && verdictAt > now) return { dueAt: verdictAt };
+        if (row.filter !== null && !this.#matches(row.click_id, row.filter)) {
+            return { reason: 'Skipped: didn’t match the filter' };
+        }
         return linkClickedEvent(
             { ...click, slug: click.slug, url: click.url },
             { shortOrigin: this.#opts.shortOrigin, includeIp: row.include_ip === 1, now }
+        );
+    }
+
+    /** Whether the click matches the endpoint's search. */
+    #matches(clickId: number, filter: string): boolean {
+        let condition = this.#filters.get(filter);
+        if (condition === undefined) {
+            // Saved filters were checked; one the search no longer accepts matches nothing.
+            try {
+                condition = compileSearch(filter, this.#opts.abuseMinScore).condition;
+            } catch {
+                condition = { sql: '0', params: [] };
+            }
+            if (this.#filters.size >= 100) this.#filters.clear();
+            this.#filters.set(filter, condition);
+        }
+        if (condition === null) return true;
+        return (
+            this.#db
+                .query<{ n: number }, (string | number)[]>(
+                    `SELECT EXISTS (SELECT 1 FROM clicks c WHERE c.id = ? AND (${condition.sql})) AS n`
+                )
+                .get(clickId, ...condition.params)?.n === 1
         );
     }
 
