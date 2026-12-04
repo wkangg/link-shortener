@@ -3,8 +3,8 @@
 import type { Database } from 'bun:sqlite';
 
 /**
- * Endpoints that skip any of these wait this long before sending, so the
- * verdicts that land after the insert (hostname, VPN, abuse score) are in.
+ * Endpoints that skip any of these, or have a filter, wait this long before sending,
+ * so the verdicts that land after the insert (hostname, VPN, abuse score) are in.
  */
 export const SETTLE_DELAY_MS = 10_000;
 
@@ -42,7 +42,7 @@ export class WebhookOutbox {
             `INSERT INTO webhook_events (endpoint_id, click_id, event_id, due_at, created_at)
              SELECT e.id, ?1, 'evt_' || lower(hex(randomblob(12))),
                     ?4 + MAX(
-                        CASE WHEN EXISTS (
+                        CASE WHEN e.filter IS NOT NULL OR EXISTS (
                             SELECT 1 FROM json_each(e.skip) WHERE value IN (${SETTLED_CATEGORIES})
                         ) THEN ${SETTLE_DELAY_MS} ELSE 0 END,
                         CASE WHEN ?5 = 1 THEN ${SIGNALS_DELAY_MS} ELSE 0 END

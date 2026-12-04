@@ -236,6 +236,7 @@ Add endpoints under **Settings → Webhooks**, or from a link's page with **Webh
 
 - **Which links:** each endpoint gets clicks on **every link**, or **only the links you choose**: specific links, any link with certain tags, or both. To pick which webhooks a link sends to, open the link's page and click **Webhooks**. That shows a switch for each endpoint that isn't for every link.
 - **Which traffic:** each endpoint can leave out bots, datacenter IPs, scrapers, abusive IPs and VPNs. The first four are left out by default, the same as on the dashboard.
+- **Which clicks:** **Only clicks matching** takes a click-history search, e.g. `region:ontario` or `country:ca -is:vpn`, and skips clicks that don't match. Endpoints with a filter wait 10 seconds per click so late verdicts (VPN, hostname, abuse score) are in.
 
 **Send test** checks the connection, and **Delivery log** shows what was sent and lets you send failed events again.
 
