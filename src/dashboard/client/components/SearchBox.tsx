@@ -430,6 +430,7 @@ export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }:
                 // A click moves the caret to another term, which wasn't being typed.
                 onMouseDown={() => {
                     edited.current = false;
+                    setActive(-1);
                 }}
                 onBlur={() => setOpen(false)}
                 onKeyDown={e => {
