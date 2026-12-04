@@ -397,7 +397,8 @@ function flagCondition(
             return { sql: 'c.is_bot = 1', params: [] };
         case 'dc':
             overrides.add('dc');
-            return { sql: 'c.is_datacenter = 1', params: [] };
+            // A VPN exit on a hosting network is a person on a VPN, as in `hiddenByDefault`.
+            return { sql: 'c.is_datacenter = 1 AND c.vpn IS NULL', params: [] };
         case 'scraper':
             overrides.add('scrapers');
             return { sql: 'c.scraper IS NOT NULL', params: [] };

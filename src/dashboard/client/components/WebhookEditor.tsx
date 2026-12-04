@@ -1,25 +1,12 @@
 import { type FormEvent, useMemo, useRef, useState } from 'react';
 
 import { isDiscordWebhookUrl } from '../../../shared/discord.ts';
-import {
-    DEFAULT_WEBHOOK_SKIP,
-    WEBHOOK_SKIP_CATEGORIES,
-    type WebhookEndpoint,
-    type WebhookSkipCategory
-} from '../../../shared/types.ts';
+import { DEFAULT_WEBHOOK_FILTER, type WebhookEndpoint } from '../../../shared/types.ts';
 import { api, ApiRequestError } from '../api.ts';
 import { Dialog, DialogClose, type DialogHandle } from './Dialog.tsx';
 import { LinkPicker, type PickedLink } from './LinkPicker.tsx';
 import { clickSyntax, SearchBox, type SearchSyntax } from './SearchBox.tsx';
 import { useToast } from './Toast.tsx';
-
-const SKIP_LABELS: Record<WebhookSkipCategory, string> = {
-    bot: 'Bots and crawlers',
-    datacenter: 'Datacenter and hosting IPs',
-    scraper: 'Scrapers',
-    abusive: 'Abusive IPs',
-    vpn: 'VPN, Tor and relays'
-};
 
 /** The click search, with value suggestions from the last 30 days of clicks. */
 function filterSyntax(): SearchSyntax {
@@ -46,11 +33,10 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
     const [allLinks, setAllLinks] = useState(endpoint ? endpoint.allLinks : !forLink);
     const [links, setLinks] = useState<PickedLink[]>(endpoint?.links ?? (forLink ? [forLink] : []));
     const [tags, setTags] = useState(endpoint?.tags.join(', ') ?? '');
-    const [skip, setSkip] = useState<Set<WebhookSkipCategory>>(
-        () => new Set(endpoint?.skip ?? DEFAULT_WEBHOOK_SKIP)
-    );
     const [includeIp, setIncludeIp] = useState(endpoint?.includeIp ?? false);
-    const [filter, setFilter] = useState(endpoint?.filter ?? '');
+    const [filter, setFilter] = useState(
+        endpoint ? (endpoint.filter ?? '') : DEFAULT_WEBHOOK_FILTER
+    );
     const syntax = useMemo(() => filterSyntax(), []);
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [saving, setSaving] = useState(false);
@@ -72,7 +58,6 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
                 .split(',')
                 .map(t => t.trim())
                 .filter(t => t !== ''),
-            skip: WEBHOOK_SKIP_CATEGORIES.filter(c => skip.has(c)),
             includeIp,
             filter: filter.trim() || null
         };
@@ -210,38 +195,13 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
                         <small className="field-error">{errors.filter}</small>
                     ) : (
                         <small className="muted">
-                            Optional. Uses the click history’s search, e.g.{' '}
-                            <code>region:ontario</code> or <code>country:ca -is:vpn</code>. Clicks
-                            that don’t match are skipped, and each click waits 10 seconds so
-                            verdicts are in.
+                            Uses the click history’s search. The default leaves out bots, datacenter
+                            IPs, scrapers and abusive IPs; add e.g. <code>region:ontario</code> or{' '}
+                            <code>-is:vpn</code>, or clear it to send every click. With a filter,
+                            each click waits 10 seconds so verdicts are in.
                         </small>
                     )}
                 </div>
-                <fieldset className="webhook-skip">
-                    <legend>Don’t send clicks from</legend>
-                    {WEBHOOK_SKIP_CATEGORIES.map(category => (
-                        <label className="checkbox" key={category}>
-                            <input
-                                type="checkbox"
-                                checked={skip.has(category)}
-                                onChange={e => {
-                                    const checked = e.target.checked;
-                                    setSkip(current => {
-                                        const next = new Set(current);
-                                        if (checked) next.add(category);
-                                        else next.delete(category);
-                                        return next;
-                                    });
-                                }}
-                            />
-                            {SKIP_LABELS[category]}
-                        </label>
-                    ))}
-                    <small className="muted">
-                        Datacenter, scraper and abuse verdicts can take a few seconds, so skipping
-                        any of them delays each click by 10 seconds.
-                    </small>
-                </fieldset>
                 <label className="checkbox track-device">
                     <input
                         type="checkbox"

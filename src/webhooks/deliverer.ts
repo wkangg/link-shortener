@@ -3,7 +3,7 @@
 import type { Database } from 'bun:sqlite';
 
 import { compileSearch, type Condition } from '../analytics/search.ts';
-import type { WebhookKind, WebhookSkipCategory } from '../shared/types.ts';
+import type { WebhookKind } from '../shared/types.ts';
 import { clicksMessage, DISCORD_INTERVAL_MS, discordWaitMs, testMessage } from './discord.ts';
 import {
     type ClickReader,
@@ -12,7 +12,6 @@ import {
     linkClickedEvent,
     lookupVerdictAt,
     scraperVerdictAt,
-    skipReason,
     testEvent,
     type WebhookEvent
 } from './payload.ts';
@@ -73,9 +72,16 @@ interface DueRow {
     kind: WebhookKind;
     url: string;
     secret: string | null;
-    skip: string;
     include_ip: number;
     filter: string | null;
+}
+
+interface CompiledFilter {
+    condition: Condition | null;
+    /** It reads verdicts the IP's reputation lookup can change. */
+    lookup: boolean;
+    /** It reads the scraper verdict. */
+    scraper: boolean;
 }
 
 /** What one attempt came to. */
@@ -99,7 +105,7 @@ export class WebhookDeliverer {
     /** Earliest time each Discord endpoint may get its next message. */
     readonly #discordNext = new Map<number, number>();
     /** Compiled endpoint filters, by query. */
-    readonly #filters = new Map<string, Condition | null>();
+    readonly #filters = new Map<string, CompiledFilter>();
     #timer: ReturnType<typeof setInterval> | null = null;
     #stopping = false;
     #lastMaintenance = 0;
@@ -216,7 +222,7 @@ export class WebhookDeliverer {
     #dueQuery(where: string) {
         return this.#db.query<DueRow, number[]>(
             `SELECT ev.id, ev.type, ev.click_id, ev.event_id, ev.attempts, ev.endpoint_id,
-                    e.kind, e.url, e.secret, e.skip, e.include_ip, e.filter
+                    e.kind, e.url, e.secret, e.include_ip, e.filter
              FROM webhook_events ev JOIN webhook_endpoints e ON e.id = ev.endpoint_id
              WHERE ev.status = 'pending' AND ev.due_at <= ? AND e.enabled = 1 AND ${where}
              ORDER BY ev.due_at, ev.id LIMIT ?`
@@ -322,15 +328,20 @@ export class WebhookDeliverer {
         const click = this.#readClick(row.click_id);
         if (!click) return { reason: 'Click was deleted' };
         if (click.slug === null || click.url === null) return { reason: 'Link was deleted' };
-        const skip = new Set(JSON.parse(row.skip) as WebhookSkipCategory[]);
-        const reason = skipReason(click, skip, this.#opts.abuseMinScore);
-        if (reason) return { reason: `Skipped: ${reason}` };
-        const lookupAt = lookupVerdictAt(click, skip, this.#lookupPending, now);
-        if (lookupAt !== null) return { dueAt: lookupAt };
-        const verdictAt = scraperVerdictAt(click, skip);
-        if (verdictAt !== null && verdictAt > now) return { dueAt: verdictAt };
-        if (row.filter !== null && !this.#matches(row.click_id, row.filter)) {
-            return { reason: 'Skipped: didn’t match the filter' };
+        if (row.filter !== null) {
+            const filter = this.#filter(row.filter);
+            // Wait for the verdicts the filter reads, then check it.
+            if (filter.lookup) {
+                const lookupAt = lookupVerdictAt(click, this.#lookupPending, now);
+                if (lookupAt !== null) return { dueAt: lookupAt };
+            }
+            if (filter.scraper) {
+                const verdictAt = scraperVerdictAt(click);
+                if (verdictAt !== null && verdictAt > now) return { dueAt: verdictAt };
+            }
+            if (!this.#matches(row.click_id, filter.condition)) {
+                return { reason: 'Skipped: didn’t match the filter' };
+            }
         }
         return linkClickedEvent(
             { ...click, slug: click.slug, url: click.url },
@@ -338,19 +349,33 @@ export class WebhookDeliverer {
         );
     }
 
-    /** Whether the click matches the endpoint's search. */
-    #matches(clickId: number, filter: string): boolean {
-        let condition = this.#filters.get(filter);
-        if (condition === undefined) {
+    /** An endpoint's filter, compiled once per query. */
+    #filter(query: string): CompiledFilter {
+        let filter = this.#filters.get(query);
+        if (!filter) {
+            let condition: Condition | null;
             // Saved filters were checked; one the search no longer accepts matches nothing.
             try {
-                condition = compileSearch(filter, this.#opts.abuseMinScore).condition;
+                condition = compileSearch(query, this.#opts.abuseMinScore).condition;
             } catch {
                 condition = { sql: '0', params: [] };
             }
+            const sql = condition?.sql ?? '';
+            filter = {
+                condition,
+                // The reputation lookup sets the datacenter flag and abuse score, and
+                // through the datacenter flag the scraper and VPN labels.
+                lookup: /\bc\.(is_datacenter|abuse_score|scraper|vpn)\b/.test(sql),
+                scraper: /\bc\.scraper\b/.test(sql)
+            };
             if (this.#filters.size >= 100) this.#filters.clear();
-            this.#filters.set(filter, condition);
+            this.#filters.set(query, filter);
         }
+        return filter;
+    }
+
+    /** Whether the click matches a compiled filter. */
+    #matches(clickId: number, condition: Condition | null): boolean {
         if (condition === null) return true;
         return (
             this.#db

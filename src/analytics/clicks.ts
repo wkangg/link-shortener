@@ -302,13 +302,7 @@ export class ClickBuffer implements ClickSink {
                     if (id !== undefined) {
                         written++;
                         touched.push(id);
-                        this.#opts.webhooks?.enqueue(
-                            id,
-                            row.link_id,
-                            row.is_bot,
-                            now,
-                            row.token !== null
-                        );
+                        this.#opts.webhooks?.enqueue(id, row.link_id, now, row.token !== null);
                     }
                     if (id !== undefined && row.ip) {
                         inserted.push({ id, ip: row.ip });

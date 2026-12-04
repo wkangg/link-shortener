@@ -1,21 +1,12 @@
 import { useState } from 'react';
 
-import type { WebhookEndpoint, WebhookSkipCategory } from '../../../shared/types.ts';
+import type { WebhookEndpoint } from '../../../shared/types.ts';
 import { api, ApiRequestError } from '../api.ts';
 import { formatCount, formatDateTime, formatRelative } from '../format.ts';
 import { useApi } from '../useApi.ts';
 import { useToast } from './Toast.tsx';
 import { KIND_LABELS, SecretDialog, WebhookEditor } from './WebhookEditor.tsx';
 import { WebhookLog } from './WebhookLog.tsx';
-
-/** The skip categories as they read mid-sentence. */
-const SKIP_SUMMARY: Record<WebhookSkipCategory, string> = {
-    bot: 'bots',
-    datacenter: 'datacenter IPs',
-    scraper: 'scrapers',
-    abusive: 'abusive IPs',
-    vpn: 'VPNs'
-};
 
 type Open =
     | { kind: 'editor'; endpoint: WebhookEndpoint | null }
@@ -175,10 +166,7 @@ function WebhookRow(props: WebhookRowProps) {
     const { pending, delivered, skipped, failed } = endpoint.counts;
     const filters = [
         scopeSummary(endpoint),
-        endpoint.filter ? `matching ${endpoint.filter}` : null,
-        endpoint.skip.length > 0
-            ? `skipping ${endpoint.skip.map(s => SKIP_SUMMARY[s]).join(', ')}`
-            : 'nothing skipped',
+        endpoint.filter ? `matching ${endpoint.filter}` : 'every click',
         endpoint.includeIp ? 'with IP addresses' : null
     ].filter(Boolean);
 
