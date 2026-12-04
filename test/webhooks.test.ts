@@ -410,11 +410,11 @@ describe('outbox', () => {
 
         p.click(raw(tagged.id), raw(plain.id), raw(plain.id, { ua: 'Googlebot/2.1' }));
         const count = (id: number) => p.events().filter(e => e.endpoint_id === id).length;
-        // Filters, bots included, are applied at send time.
-        expect(count(all)).toBe(3);
+        // The default filter leaves out bots, so they aren't queued for it.
+        expect(count(all)).toBe(2);
         expect(count(dev)).toBe(1);
         expect(count(everything)).toBe(3);
-        expect(new Set(p.events().map(e => e.event_id)).size).toBe(7);
+        expect(new Set(p.events().map(e => e.event_id)).size).toBe(6);
         expect(p.events().every(e => /^evt_[\da-f]{24}$/.test(e.event_id))).toBe(true);
     });
 
@@ -608,9 +608,9 @@ describe('delivery', () => {
         p.db.query("UPDATE clicks SET abuse_score = 25 WHERE ip = '198.51.100.9'").run();
         p.clock.now = Date.now() + SETTLE_DELAY_MS;
         await p.deliverer.tick();
+        // The bot was never queued.
         expect(p.events().map(e => e.status)).toEqual([
             'delivered',
-            'skipped',
             'skipped',
             'delivered',
             'skipped'
@@ -860,7 +860,7 @@ describe('delivery', () => {
         });
     });
 
-    test('clicks wait for a pending reputation lookup before skip rules apply', async () => {
+    test('clicks wait for a pending reputation lookup before the filter applies', async () => {
         const pending = new Set(['203.0.113.5']);
         const p = pipeline({ lookupPending: ip => pending.has(ip) });
         const link = p.links.create({ url: 'https://example.com' });
@@ -902,6 +902,36 @@ describe('delivery', () => {
         p.clock.now = ts + LOOKUP_WAIT_MS;
         await p.deliverer.tick();
         expect(p.requests).toHaveLength(1);
+    });
+
+    test('ISP filters wait for the lookup, which sets the ISP', async () => {
+        const pending = new Set(['203.0.113.5']);
+        const p = pipeline({ lookupPending: ip => pending.has(ip) });
+        const link = p.links.create({ url: 'https://example.com' });
+        p.addEndpoint({ filter: 'isp:rogers' });
+        p.click(raw(link.id));
+        p.clock.now = Date.now() + SETTLE_DELAY_MS;
+        await p.deliverer.tick();
+        expect(p.events()[0]).toMatchObject({ status: 'pending', attempts: 0 });
+
+        pending.clear();
+        p.db.query("UPDATE clicks SET isp = 'Rogers Cable'").run();
+        p.clock.now += LOOKUP_RECHECK_MS;
+        await p.deliverer.tick();
+        expect(p.events()[0]).toMatchObject({ status: 'delivered' });
+    });
+
+    test('a saved filter the search no longer accepts sends nothing', async () => {
+        const p = pipeline();
+        const link = p.links.create({ url: 'https://example.com' });
+        p.addEndpoint({ filter: 'colour:red' });
+        p.click(raw(link.id));
+        p.clock.now = Date.now() + SETTLE_DELAY_MS;
+        await p.deliverer.tick();
+        expect(p.events()[0]).toMatchObject({
+            status: 'skipped',
+            last_error: 'Skipped: the filter is no longer valid'
+        });
     });
 
     test('filters that read nothing the lookup decides do not wait for it', async () => {

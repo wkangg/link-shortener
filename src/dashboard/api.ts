@@ -18,7 +18,11 @@ import type {
     StatsQuery,
     WebhookSecretResponse
 } from '../shared/types.ts';
-import { type EndpointRepo, WebhookRequestError } from '../webhooks/endpoints.ts';
+import {
+    type EndpointRepo,
+    WebhookFilterError,
+    WebhookRequestError
+} from '../webhooks/endpoints.ts';
 import { WebhookUrlError } from '../webhooks/url.ts';
 import type { Authenticate } from './auth.ts';
 import { type LinkRepo, type ListOptions, SlugTakenError } from './links.ts';
@@ -256,6 +260,11 @@ export function apiRoutes(deps: ApiDeps) {
                 if (error_ instanceof SlugTakenError) return error(error_.message, 409);
                 if (error_ instanceof WebhookUrlError) {
                     return error(error_.message, 400, [{ path: 'url', message: error_.message }]);
+                }
+                if (error_ instanceof WebhookFilterError) {
+                    return error(error_.message, 400, [
+                        { path: 'filter', message: error_.message }
+                    ]);
                 }
                 if (error_ instanceof WebhookRequestError) {
                     return error(error_.message, error_.status);

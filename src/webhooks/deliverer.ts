@@ -80,8 +80,10 @@ interface CompiledFilter {
     condition: Condition | null;
     /** It reads verdicts the IP's reputation lookup can change. */
     lookup: boolean;
-    /** It reads the scraper verdict. */
+    /** It reads the scraper verdict, or the VPN label the verdict can clear. */
     scraper: boolean;
+    /** The search no longer accepts it. */
+    invalid: boolean;
 }
 
 /** What one attempt came to. */
@@ -330,6 +332,7 @@ export class WebhookDeliverer {
         if (click.slug === null || click.url === null) return { reason: 'Link was deleted' };
         if (row.filter !== null) {
             const filter = this.#filter(row.filter);
+            if (filter.invalid) return { reason: 'Skipped: the filter is no longer valid' };
             // Wait for the verdicts the filter reads, then check it.
             if (filter.lookup) {
                 const lookupAt = lookupVerdictAt(click, this.#lookupPending, now);
@@ -353,20 +356,23 @@ export class WebhookDeliverer {
     #filter(query: string): CompiledFilter {
         let filter = this.#filters.get(query);
         if (!filter) {
-            let condition: Condition | null;
-            // Saved filters were checked; one the search no longer accepts matches nothing.
+            let condition: Condition | null = null;
+            let invalid = false;
+            // Saved filters were checked; one the search no longer accepts sends nothing.
             try {
                 condition = compileSearch(query, this.#opts.abuseMinScore).condition;
             } catch {
-                condition = { sql: '0', params: [] };
+                invalid = true;
             }
             const sql = condition?.sql ?? '';
             filter = {
                 condition,
-                // The reputation lookup sets the datacenter flag and abuse score, and
-                // through the datacenter flag the scraper and VPN labels.
-                lookup: /\bc\.(is_datacenter|abuse_score|scraper|vpn)\b/.test(sql),
-                scraper: /\bc\.scraper\b/.test(sql)
+                // The reputation lookup sets the ISP, datacenter flag and abuse score,
+                // and through the datacenter flag the scraper and VPN labels.
+                lookup: /\bc\.(isp|is_datacenter|abuse_score|scraper|vpn)\b/.test(sql),
+                // A scraper verdict clears a hosting IP's provisional VPN label.
+                scraper: /\bc\.(scraper|vpn)\b/.test(sql),
+                invalid
             };
             if (this.#filters.size >= 100) this.#filters.clear();
             this.#filters.set(query, filter);

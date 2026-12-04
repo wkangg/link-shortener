@@ -2,6 +2,8 @@
 // so an event row exists exactly when its click row does.
 import type { Database } from 'bun:sqlite';
 
+import { filterExcludesBots } from '../analytics/search.ts';
+
 /**
  * Endpoints with a filter wait this long before sending, so the verdicts that
  * land after the insert (hostname, VPN, abuse score) are in.
@@ -30,13 +32,16 @@ export class WebhookOutbox {
     readonly #db: Database;
     readonly #insert;
     #active = false;
+    /** JSON array of the enabled endpoints whose filter leaves out bots. */
+    #noBots = '[]';
 
     constructor(db: Database) {
         this.#db = db;
         // One row per enabled endpoint that wants this click: an endpoint that isn't
         // for every link gets only its chosen links and links with one of its tags.
-        // Filters are applied at send time, once late verdicts are in.
-        this.#insert = db.query<never, [number, number, number, number]>(
+        // Filters are applied at send time, once late verdicts are in, but bots are
+        // dropped here for endpoints whose filter leaves them out (`is_bot` never changes).
+        this.#insert = db.query<never, [number, number, number, number, number, string]>(
             `INSERT INTO webhook_events (endpoint_id, click_id, event_id, due_at, created_at)
              SELECT e.id, ?1, 'evt_' || lower(hex(randomblob(12))),
                     ?3 + MAX(
@@ -46,6 +51,7 @@ export class WebhookOutbox {
                     ?3
              FROM webhook_endpoints e
              WHERE e.enabled = 1
+               AND NOT (?5 = 1 AND e.id IN (SELECT value FROM json_each(?6)))
                AND ${endpointGetsLink('?2')}`
         );
         this.refresh();
@@ -56,18 +62,32 @@ export class WebhookOutbox {
         return this.#active;
     }
 
-    /** Re-reads whether any endpoint is enabled. Call after endpoints change. */
+    /** Re-reads the enabled endpoints. Call after endpoints change. */
     refresh(): void {
-        this.#active =
-            this.#db
-                .query<{ n: number }, []>(
-                    'SELECT EXISTS (SELECT 1 FROM webhook_endpoints WHERE enabled = 1) AS n'
-                )
-                .get()?.n === 1;
+        const enabled = this.#db
+            .query<{ id: number; filter: string | null }, []>(
+                'SELECT id, filter FROM webhook_endpoints WHERE enabled = 1'
+            )
+            .all();
+        this.#active = enabled.length > 0;
+        this.#noBots = JSON.stringify(
+            enabled.filter(e => e.filter !== null && excludesBots(e.filter)).map(e => e.id)
+        );
     }
 
     /** `tracked`: the click was served the device page, whose report comes a moment later. */
-    enqueue(clickId: number, linkId: number, now: number, tracked = false): void {
-        if (this.#active) this.#insert.run(clickId, linkId, now, tracked ? 1 : 0);
+    enqueue(clickId: number, linkId: number, isBot: 0 | 1, now: number, tracked = false): void {
+        if (this.#active) {
+            this.#insert.run(clickId, linkId, now, tracked ? 1 : 0, isBot, this.#noBots);
+        }
+    }
+}
+
+/** A saved filter that no longer parses leaves nothing out here; the deliverer skips its clicks. */
+function excludesBots(filter: string): boolean {
+    try {
+        return filterExcludesBots(filter);
+    } catch {
+        return false;
     }
 }

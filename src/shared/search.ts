@@ -95,7 +95,7 @@ export const SEARCH_FIELDS: readonly SearchField[] = [
 
 export const SEARCH_FLAGS: readonly SearchField[] = [
     { name: 'bot', hint: 'bots and crawlers' },
-    { name: 'datacenter', hint: 'hosting / datacenter IPs' },
+    { name: 'datacenter', hint: 'hosting / datacenter IPs (not VPNs)' },
     { name: 'vpn', hint: 'VPN, Tor or relay (iCloud Private Relay, WARP)' },
     { name: 'scraper', hint: 'scripts and headless browsers' },
     { name: 'abusive', hint: 'IPs flagged as abusive on AbuseIPDB' },
