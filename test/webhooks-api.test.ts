@@ -56,6 +56,13 @@ async function statusOf(method: string, path: string, body?: unknown): Promise<n
     return res.status;
 }
 
+/** A crawler's click on /crawled; how many webhook events there are then. */
+async function crawl(): Promise<number | undefined> {
+    await t.click('/crawled', { 'user-agent': 'Googlebot/2.1' });
+    t.app.clicks.flush();
+    return t.db.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM webhook_events').get()?.n;
+}
+
 const create = (body: Record<string, unknown>) =>
     send<WebhookEndpointCreated>('POST', '/api/webhooks', body);
 
@@ -155,6 +162,16 @@ describe('webhook endpoints API', () => {
         });
         expect(unfinished.status).toBe(400);
         expect(unfinished.body.issues?.[0]?.path).toBe('filter');
+
+        // An open quote would drop the term, or swallow the rest of the filter.
+        for (const filter of ['region:"', '-is:bot region:"new york']) {
+            const open = await send<ApiError>('POST', '/api/webhooks', {
+                url: 'https://hooks.example/in',
+                filter
+            });
+            expect(open.status).toBe(400);
+            expect(open.body.issues?.[0]?.path).toBe('filter');
+        }
 
         // Nothing to search for is no filter.
         const empty = await create({ url: 'https://hooks.example/in', filter: '()' });
@@ -446,6 +463,14 @@ describe('webhook endpoints API', () => {
         expect(await statusOf('GET', `/api/webhooks/${created.body.id}`)).toBe(404);
         expect(t.db.query('SELECT COUNT(*) AS n FROM webhook_events').get()).toEqual({ n: 0 });
         expect(t.app.outbox.active).toBe(false);
+    });
+
+    test('bots are queued again once the filter stops leaving them out', async () => {
+        const created = await create({ url: 'https://hooks.example/in', filter: '-is:bot' });
+        await send('POST', '/api/links', { url: 'https://example.com', slug: 'crawled' });
+        expect(await crawl()).toBe(0);
+        await send('PATCH', `/api/webhooks/${created.body.id}`, { filter: 'is:bot' });
+        expect(await crawl()).toBe(1);
     });
 
     test('a click reaches the endpoint end to end', async () => {

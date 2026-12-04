@@ -451,6 +451,19 @@ describe('outbox', () => {
         });
     });
 
+    test('bots are dropped only where the filter always leaves them out', () => {
+        const p = pipeline();
+        const link = p.links.create({ url: 'https://example.com' });
+        const region = p.addEndpoint({ filter: 'region:ontario' });
+        const chained = p.addEndpoint({ filter: `${DEFAULT_WEBHOOK_FILTER} && region:ontario` });
+        const either = p.addEndpoint({ filter: '-is:bot || region:ontario' });
+        p.click(raw(link.id, { ua: 'Googlebot/2.1' }));
+        const queued = new Set(p.events().map(e => e.endpoint_id));
+        expect(queued.has(region)).toBe(true);
+        expect(queued.has(chained)).toBe(false);
+        expect(queued.has(either)).toBe(true);
+    });
+
     test('endpoints with a filter wait for late verdicts; others are due at once', () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com' });
@@ -858,6 +871,40 @@ describe('delivery', () => {
             status: 'skipped',
             last_error: 'Skipped: didn’t match the filter'
         });
+    });
+
+    test('VPN filters wait for the scraper verdict a hosting IP may still get', async () => {
+        const p = pipeline();
+        const link = p.links.create({ url: 'https://example.com', trackDevice: true });
+        p.addEndpoint({ filter: 'is:vpn' });
+        p.click(raw(link.id, { token: 'tok-3' }));
+        p.db.query("UPDATE clicks SET is_datacenter = 1, vpn = 'VPN host: M247'").run();
+        const ts = p.db.query<{ ts: number }, []>('SELECT ts FROM clicks').get()?.ts ?? 0;
+        p.clock.now = Date.now() + SETTLE_DELAY_MS;
+        await p.deliverer.tick();
+        expect(p.requests).toHaveLength(0);
+        expect(p.events()[0]).toMatchObject({
+            status: 'pending',
+            due_at: ts + SIGNALS_WINDOW_MS + EXPIRE_INTERVAL_MS
+        });
+    });
+
+    test('a label given before the device report waits for the report', async () => {
+        const p = pipeline();
+        const link = p.links.create({ url: 'https://example.com', trackDevice: true });
+        p.addEndpoint({ filter: '-is:scraper' });
+        p.click(raw(link.id, { token: 'tok-4' }));
+        p.db.query("UPDATE clicks SET scraper = 'No Accept-Language header'").run();
+        const ts = p.db.query<{ ts: number }, []>('SELECT ts FROM clicks').get()?.ts ?? 0;
+        p.clock.now = Date.now() + SETTLE_DELAY_MS;
+        await p.deliverer.tick();
+        expect(p.events()[0]).toMatchObject({ status: 'pending', due_at: ts + SIGNALS_WINDOW_MS });
+
+        // The report comes back from a real browser, which clears the label.
+        p.db.query('UPDATE clicks SET js = 1, scraper = NULL').run();
+        p.clock.now = ts + SIGNALS_WINDOW_MS;
+        await p.deliverer.tick();
+        expect(p.events()[0]).toMatchObject({ status: 'delivered' });
     });
 
     test('clicks wait for a pending reputation lookup before the filter applies', async () => {
