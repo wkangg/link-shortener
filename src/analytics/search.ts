@@ -537,7 +537,7 @@ export function compileSearch(q: string, abuseMinScore: number): CompiledSearch 
 }
 
 /**
- * A webhook filter as saved: the query, or null when it matches every click. Throws a
+ * A webhook filter as saved. Throws a
  * BadQueryError for one the search can't run, or with a field still waiting for its
  * value (`region:`), which the live search skips but a saved filter would send everything for.
  */
@@ -554,7 +554,10 @@ export function savedFilter(q: string): string | null {
     if (unfinished && !('op' in unfinished)) {
         throw new BadQueryError(`${unfinished.value} needs a value, e.g. region:ontario`);
     }
-    return compileSearch(q, 0).condition ? q : null;
+    // Blank is saved as null by the schema; `||` or `-(` alone would send every click.
+    if (!compileSearch(q, 0).condition)
+        throw new BadQueryError('The filter has nothing to search for');
+    return q;
 }
 
 /** Whether every click a filter matches is a person: `-is:bot` is AND-ed with the rest, or every `||` branch has it. */

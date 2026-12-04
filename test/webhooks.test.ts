@@ -30,6 +30,7 @@ import {
 import { SETTLE_DELAY_MS, SIGNALS_DELAY_MS, WebhookOutbox } from '../src/webhooks/outbox.ts';
 import {
     createClickReader,
+    EXPIRY_SLACK_MS,
     type LinkClickedEvent,
     linkClickedEvent,
     LOOKUP_RECHECK_MS,
@@ -255,6 +256,7 @@ interface EventRow {
     attempts: number;
     last_status: number | null;
     last_error: string | null;
+    created_at: number;
 }
 
 type Reply = number | Error | Response;
@@ -635,6 +637,28 @@ describe('delivery', () => {
         ]);
     });
 
+    test('a filter added after a click was queued still waits for late verdicts', async () => {
+        const p = pipeline();
+        const link = p.links.create({ url: 'https://example.com' });
+        const id = p.addEndpoint({ filter: null });
+        p.click(raw(link.id));
+        p.db
+            .query("UPDATE webhook_endpoints SET filter = 'host:matching.example' WHERE id = ?")
+            .run(id);
+        const queued = p.events()[0]?.created_at ?? 0;
+        p.clock.now = Date.now() + 1;
+        await p.deliverer.tick();
+        expect(p.events()[0]).toMatchObject({
+            status: 'pending',
+            due_at: queued + SETTLE_DELAY_MS
+        });
+
+        p.db.query("UPDATE clicks SET hostname = 'matching.example'").run();
+        p.clock.now = queued + SETTLE_DELAY_MS;
+        await p.deliverer.tick();
+        expect(p.events()[0]).toMatchObject({ status: 'delivered' });
+    });
+
     test('only clicks matching the filter are sent, waiting for late verdicts', async () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com' });
@@ -870,7 +894,7 @@ describe('delivery', () => {
 
         // The page never reported back, so token expiry labels it a scraper.
         p.db.query("UPDATE clicks SET scraper = 'Skipped JavaScript on a hosting IP'").run();
-        p.clock.now = ts + SIGNALS_WINDOW_MS + EXPIRE_INTERVAL_MS;
+        p.clock.now = ts + SIGNALS_WINDOW_MS + EXPIRE_INTERVAL_MS + EXPIRY_SLACK_MS;
         await p.deliverer.tick();
         expect(p.requests).toHaveLength(0);
         expect(p.events()[0]).toMatchObject({
@@ -893,7 +917,7 @@ describe('delivery', () => {
             status: 'pending',
             due_at: p.clock.now + REPORT_RECHECK_MS
         });
-        p.clock.now = ts + SIGNALS_WINDOW_MS + EXPIRE_INTERVAL_MS;
+        p.clock.now = ts + SIGNALS_WINDOW_MS + EXPIRE_INTERVAL_MS + EXPIRY_SLACK_MS;
         await p.deliverer.tick();
         expect(p.requests).toHaveLength(1);
     });

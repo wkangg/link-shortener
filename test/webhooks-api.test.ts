@@ -177,9 +177,15 @@ describe('webhook endpoints API', () => {
         const blank = await create({ url: 'https://hooks.example/in', filter: 'region:=""' });
         expect(blank.body.filter).toBe('region:=""');
 
-        // Nothing to search for is no filter.
-        const empty = await create({ url: 'https://hooks.example/in', filter: '()' });
-        expect(empty.body.filter).toBeNull();
+        // Operators with nothing to search for would send every click; blank means that.
+        for (const filter of ['()', '||', '-(']) {
+            const nothing = await send<ApiError>('POST', '/api/webhooks', {
+                url: 'https://hooks.example/in',
+                filter
+            });
+            expect(nothing.status).toBe(400);
+            expect(nothing.body.issues?.[0]?.path).toBe('filter');
+        }
 
         const created = await create({
             url: 'https://hooks.example/in',
