@@ -380,7 +380,10 @@ export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }:
                         setActive((highlighted + step + suggestions.length) % suggestions.length);
                     } else if (
                         shown &&
-                        ((e.key === 'Enter' && highlighted >= 0) || e.key === 'Tab')
+                        (e.key === 'Enter' || e.key === 'Tab') &&
+                        // Tab completes what's being typed; with nothing typed it moves on,
+                        // so tabbing through a form doesn't add a field to the search.
+                        (highlighted >= 0 || (e.key === 'Tab' && term !== ''))
                     ) {
                         const pick = suggestions[Math.max(highlighted, 0)];
                         if (!pick) return;
