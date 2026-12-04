@@ -1,7 +1,8 @@
 // Webhook endpoints as the dashboard manages them.
 import type { Database } from 'bun:sqlite';
 
-import { compileSearch } from '../analytics/search.ts';
+import { BadQueryError } from '../analytics/errors.ts';
+import { savedFilter } from '../analytics/search.ts';
 import type { CreateWebhookInput, UpdateWebhookInput } from '../dashboard/schemas.ts';
 import { isDiscordWebhookUrl, maskDiscordUrl } from '../shared/discord.ts';
 import {
@@ -96,8 +97,9 @@ export class EndpointRepo {
         await this.#checkUrl(input.url, kind);
         const links = input.links ?? [];
         this.#checkLinks(links);
-        const filter = input.filter === undefined ? DEFAULT_WEBHOOK_FILTER : input.filter;
-        checkFilter(filter);
+        const filter = checkFilter(
+            input.filter === undefined ? DEFAULT_WEBHOOK_FILTER : input.filter
+        );
         const allLinks = input.allLinks ?? (links.length === 0 && (input.tags ?? []).length === 0);
         const secret = kind === 'standard' ? generateSecret() : null;
         const now = this.#now();
@@ -135,7 +137,7 @@ export class EndpointRepo {
         if (!existing) return null;
         if (patch.url !== undefined) await this.#checkUrl(patch.url, existing.kind);
         if (patch.links !== undefined) this.#checkLinks(patch.links);
-        checkFilter(patch.filter);
+        const filter = patch.filter === undefined ? undefined : checkFilter(patch.filter);
 
         const now = this.#now();
         const sets: string[] = ['updated_at = ?'];
@@ -149,7 +151,7 @@ export class EndpointRepo {
         if (patch.allLinks !== undefined) column('all_links', patch.allLinks ? 1 : 0);
         if (patch.tags !== undefined) column('tags', JSON.stringify(patch.tags));
         if (patch.includeIp !== undefined) column('include_ip', patch.includeIp ? 1 : 0);
-        if (patch.filter !== undefined) column('filter', patch.filter);
+        if (filter !== undefined) column('filter', filter);
         if (patch.enabled !== undefined) {
             column('enabled', patch.enabled ? 1 : 0);
             // Turning it back on starts over.
@@ -369,9 +371,23 @@ export class EndpointRepo {
     }
 }
 
-/** Throws a BadQueryError (400) for a filter the click search can't run. */
-function checkFilter(filter: string | null | undefined): void {
-    if (filter) compileSearch(filter, 0);
+/** A bad filter (400, shown under the field). */
+export class WebhookFilterError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = 'WebhookFilterError';
+    }
+}
+
+/** The filter to save (null for every click); throws for one the search can't run. */
+function checkFilter(filter: string | null): string | null {
+    if (filter === null) return null;
+    try {
+        return savedFilter(filter);
+    } catch (error) {
+        if (error instanceof BadQueryError) throw new WebhookFilterError(error.message);
+        throw error;
+    }
 }
 
 function toEvent(row: EventRow): WebhookEventRow {

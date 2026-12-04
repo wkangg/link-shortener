@@ -502,6 +502,32 @@ export function compileSearch(q: string, abuseMinScore: number): CompiledSearch 
     return { condition, overrides };
 }
 
+/**
+ * A webhook filter as saved: the query, or null when it matches every click. Throws a
+ * BadQueryError for one the search can't run, or with a field still waiting for its
+ * value (`region:`), which the live search skips but a saved filter would send everything for.
+ */
+export function savedFilter(q: string): string | null {
+    const unfinished = tokenize(q).find(t => !('op' in t) && isUnfinished(t));
+    if (unfinished && !('op' in unfinished)) {
+        throw new BadQueryError(`${unfinished.value} needs a value, e.g. region:ontario`);
+    }
+    return compileSearch(q, 0).condition ? q : null;
+}
+
+/** Whether every click a filter matches is a person: it has `-is:bot` at the top level. */
+export function filterExcludesBots(q: string): boolean {
+    const tree = parseSearch(q, CLICK_DIALECT);
+    const nodes = tree?.kind === 'and' ? tree.nodes : tree ? [tree] : [];
+    return nodes.some(
+        n =>
+            n.kind === 'term' &&
+            n.term.negate &&
+            n.term.field === 'is' &&
+            n.term.value.toLowerCase() === 'bot'
+    );
+}
+
 /** Fields whose suggestions come from a different column than the first one they search. */
 const SUGGEST_COLUMNS: Record<string, string> = {
     link: 'l.slug',

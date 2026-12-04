@@ -140,9 +140,25 @@ describe('webhook endpoints API', () => {
     });
 
     test('a filter is checked, saved, and cleared when blank', async () => {
-        const bad = await create({ url: 'https://hooks.example/in', filter: 'colour:red' });
+        const bad = await send<ApiError>('POST', '/api/webhooks', {
+            url: 'https://hooks.example/in',
+            filter: 'colour:red'
+        });
         expect(bad.status).toBe(400);
-        expect((bad.body as unknown as ApiError).error).toContain('Unknown search field');
+        expect(bad.body.issues?.[0]?.path).toBe('filter');
+        expect(bad.body.error).toContain('Unknown search field');
+
+        // The live search skips a field with no value yet; a saved one would send everything.
+        const unfinished = await send<ApiError>('POST', '/api/webhooks', {
+            url: 'https://hooks.example/in',
+            filter: 'region:'
+        });
+        expect(unfinished.status).toBe(400);
+        expect(unfinished.body.issues?.[0]?.path).toBe('filter');
+
+        // Nothing to search for is no filter.
+        const empty = await create({ url: 'https://hooks.example/in', filter: '()' });
+        expect(empty.body.filter).toBeNull();
 
         const created = await create({
             url: 'https://hooks.example/in',
