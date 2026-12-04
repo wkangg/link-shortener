@@ -36,7 +36,7 @@ export const PAUSE_AFTER_ERROR_MS = 60_000;
 /** Events a standard endpoint's worker sends before giving its slot to the next endpoint. */
 export const STANDARD_BATCH = 20;
 /** Events a standard endpoint's worker looks at per turn, sent or not. */
-const MAX_SEEN = 1000;
+const MAX_SEEN = 200;
 /** Due events read per Discord message; past 10 they are summarized. */
 const DISCORD_BATCH = 200;
 const MAX_ERROR = 300;
@@ -199,7 +199,14 @@ export class WebhookDeliverer {
             const row = next.get(this.#opts.now(), endpointId, 1);
             if (!row) return;
             const outcome = await this.#attempt(row);
-            if (outcome === 'delivered' || outcome === 'failed') sent++;
+            if (outcome === 'delivered' || outcome === 'failed') {
+                sent++;
+            } else {
+                // Skips and deferrals never wait on the network, so let redirects run between them.
+                await new Promise(resolve => {
+                    setImmediate(resolve);
+                });
+            }
         }
     }
 
