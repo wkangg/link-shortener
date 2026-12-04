@@ -15,6 +15,10 @@ function filterSyntax(): SearchSyntax {
     return { ...clickSyntax(params), label: 'Filter clicks', placeholder: 'e.g. region:ontario' };
 }
 
+function capitalize(text: string): string {
+    return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 export const KIND_LABELS = { standard: 'Signed JSON', discord: 'Discord' } as const;
 
 interface WebhookEditorProps {
@@ -81,22 +85,22 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
             // button back to its idle label would flicker during that.
             setSaving(false);
             if (error instanceof ApiRequestError) {
-                // Under its field when that's on screen, else at the end of the form.
-                const shown = new Set(allLinks ? ['url', 'filter'] : ['url', 'filter', 'tags']);
                 const fieldErrors: Record<string, string> = {};
-                let unshown = (error.issues ?? []).length === 0;
                 for (const issue of error.issues ?? []) {
-                    const field = issue.path.split('.')[0] ?? issue.path;
-                    fieldErrors[field] = issue.message;
-                    if (!shown.has(field)) unshown = true;
+                    fieldErrors[issue.path.split('.')[0] || 'form'] = issue.message;
                 }
-                if (unshown) fieldErrors.form = error.message;
+                if (Object.keys(fieldErrors).length === 0) fieldErrors.form = error.message;
                 setErrors(fieldErrors);
             } else {
                 setErrors({ form: String(error) });
             }
         }
     };
+
+    // A field's error shows under it while it's on screen, else at the end of the form.
+    const onScreen = new Set(allLinks ? ['url', 'filter'] : ['url', 'filter', 'tags']);
+    const offScreen = Object.entries(errors).find(([f]) => f !== 'form' && !onScreen.has(f));
+    const formError = errors.form ?? (offScreen && `${capitalize(offScreen[0])}: ${offScreen[1]}`);
 
     if (secret) return <SecretDialog secret={secret} onClose={onClose} />;
 
@@ -204,7 +208,9 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
                             Uses the click history’s search. The default leaves out bots, datacenter
                             IPs, scrapers and abusive IPs; add e.g. <code>region:ontario</code> or{' '}
                             <code>-is:vpn</code>, or clear it to send every click. With a filter,
-                            each click waits 10 seconds so verdicts are in.
+                            each click waits 10 seconds so verdicts are in, and up to 11 minutes
+                            when a filter on scrapers or VPNs waits for a browser that doesn’t
+                            report back.
                         </small>
                     )}
                 </div>
@@ -223,7 +229,7 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
                         </small>
                     </span>
                 </label>
-                {errors.form && <p className="error">{errors.form}</p>}
+                {formError && <p className="error">{formError}</p>}
                 <div className="button-row spread">
                     <span />
                     <span className="button-row">

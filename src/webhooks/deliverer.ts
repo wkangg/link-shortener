@@ -5,6 +5,7 @@ import type { Database } from 'bun:sqlite';
 import { compileSearch, type Condition } from '../analytics/search.ts';
 import type { WebhookKind } from '../shared/types.ts';
 import { clicksMessage, DISCORD_INTERVAL_MS, discordWaitMs, testMessage } from './discord.ts';
+import { SETTLE_DELAY_MS } from './outbox.ts';
 import {
     type ClickReader,
     createClickReader,
@@ -75,6 +76,7 @@ interface DueRow {
     secret: string | null;
     include_ip: number;
     filter: string | null;
+    created_at: number;
 }
 
 interface CompiledFilter {
@@ -225,7 +227,7 @@ export class WebhookDeliverer {
     #dueQuery(where: string) {
         return this.#db.query<DueRow, number[]>(
             `SELECT ev.id, ev.type, ev.click_id, ev.event_id, ev.attempts, ev.endpoint_id,
-                    e.kind, e.url, e.secret, e.include_ip, e.filter
+                    e.kind, e.url, e.secret, e.include_ip, e.filter, ev.created_at
              FROM webhook_events ev JOIN webhook_endpoints e ON e.id = ev.endpoint_id
              WHERE ev.status = 'pending' AND ev.due_at <= ? AND e.enabled = 1 AND ${where}
              ORDER BY ev.due_at, ev.id LIMIT ?`
@@ -334,6 +336,9 @@ export class WebhookDeliverer {
         if (row.filter !== null) {
             const filter = this.#filter(row.filter);
             if (filter.invalid) return { reason: 'Skipped: the filter is no longer valid' };
+            // A filter added after the click was queued still waits for late verdicts.
+            const settled = row.created_at + SETTLE_DELAY_MS;
+            if (settled > now) return { dueAt: settled };
             // Wait for the verdicts the filter reads, then check it.
             if (filter.lookup) {
                 const lookupAt = lookupVerdictAt(click, this.#lookupPending, now);

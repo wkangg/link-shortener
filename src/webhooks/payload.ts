@@ -76,12 +76,16 @@ export function createClickReader(db: Database): ClickReader {
  * scraper verdict, or null if it has one. The report can add a label (webdriver) or
  * clear one (no Accept-Language); without it, a hosting IP is labelled once the
  * signals window is over and the next token expiry has reclassified it. The extra
- * EXPIRE_INTERVAL_MS also covers a report that lands just before the window closes.
+ * EXPIRE_INTERVAL_MS also covers a report that lands just before the window closes,
+ * and EXPIRY_SLACK_MS the flush that runs the expiry coming a little late.
  */
 export function scraperVerdictAt(click: Pick<ClickSnapshot, 'ts' | 'js'>): number | null {
     if (click.js !== 0) return null;
-    return click.ts + SIGNALS_WINDOW_MS + EXPIRE_INTERVAL_MS;
+    return click.ts + SIGNALS_WINDOW_MS + EXPIRE_INTERVAL_MS + EXPIRY_SLACK_MS;
 }
+
+/** Room for the click flush (every second) that runs token expiry. */
+export const EXPIRY_SLACK_MS = 5000;
 
 /** How often a click waiting on its device report is looked at again. */
 export const REPORT_RECHECK_MS = 30_000;
