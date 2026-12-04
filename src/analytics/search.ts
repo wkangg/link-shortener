@@ -507,7 +507,7 @@ export function compileSearch(q: string, abuseMinScore: number): CompiledSearch 
  * BadQueryError for one the search can't run, or with a field still waiting for its
  * value (`region:`), which the live search skips but a saved filter would send everything for.
  */
-export function savedFilter(q: string): string | null {
+export function savedFilter(q: string): string {
     for (const m of q.matchAll(TOKEN_RE)) {
         // The tokenizer drops `field:"` and lets an open quote run to the end.
         if (m[5] !== undefined && !m[6]) throw new BadQueryError('Close the quote: "…"');

@@ -938,6 +938,21 @@ describe('delivery', () => {
         expect(p.events()[0]).toMatchObject({ status: 'skipped' });
     });
 
+    test('clicks put off for a verdict do not hold up ones that can be sent', async () => {
+        const p = pipeline();
+        const tracked = p.links.create({ url: 'https://example.com', trackDevice: true });
+        const plain = p.links.create({ url: 'https://example.org' });
+        p.addEndpoint();
+        // More than a batch of clicks waiting on device reports, then one ready to send.
+        for (let i = 0; i < STANDARD_BATCH + 5; i++) {
+            p.buffer.push(raw(tracked.id, { token: `tok-wait-${i}` }));
+        }
+        p.click(raw(plain.id));
+        p.clock.now = Date.now() + SETTLE_DELAY_MS;
+        await p.deliverer.tick();
+        expect(p.requests).toHaveLength(1);
+    });
+
     test('a label given before the device report waits for the report', async () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com', trackDevice: true });

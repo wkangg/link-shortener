@@ -208,9 +208,9 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
                             Uses the click history’s search. The default leaves out bots, datacenter
                             IPs, scrapers and abusive IPs; add e.g. <code>region:ontario</code> or{' '}
                             <code>-is:vpn</code>, or clear it to send every click. With a filter,
-                            each click waits 10 seconds so verdicts are in, and up to 11 minutes
-                            when a filter on scrapers or VPNs waits for a browser that doesn’t
-                            report back.
+                            each click waits 10 seconds so verdicts are in, and longer while one it
+                            reads is still to come: up to 10 minutes for an IP lookup, 11 for a
+                            browser that doesn’t report back.
                         </small>
                     )}
                 </div>
