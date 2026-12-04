@@ -252,7 +252,7 @@ export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }:
     const [open, setOpen] = useState(false);
     const [active, setActive] = useState(-1);
     const nextCaret = useRef<number | null>(null);
-    /** Whether the search changed since the box got focus; Tab completes only then. */
+    /** Whether the search changed since the box got focus or was clicked; Tab completes only then. */
     const edited = useRef(false);
 
     const { start, end, term } = termAt(value, caret);
@@ -369,7 +369,12 @@ export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }:
                 onSelect={e => setCaret(e.currentTarget.selectionStart ?? 0)}
                 onFocus={() => {
                     edited.current = false;
+                    setActive(-1);
                     setOpen(true);
+                }}
+                // A click moves the caret to another term, which wasn't being typed.
+                onMouseDown={() => {
+                    edited.current = false;
                 }}
                 onBlur={() => setOpen(false)}
                 onKeyDown={e => {
@@ -387,8 +392,8 @@ export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }:
                     } else if (
                         shown &&
                         (e.key === 'Enter' || e.key === 'Tab') &&
-                        // Tab completes what's being typed. Without typing since focus it moves
-                        // on, so passing through a form can't rewrite a saved search.
+                        // Tab completes what's being typed. Without typing since focus or a click
+                        // it moves on, so passing through a form can't rewrite a saved search.
                         (highlighted >= 0 || (e.key === 'Tab' && term !== '' && edited.current))
                     ) {
                         const pick = suggestions[Math.max(highlighted, 0)];
