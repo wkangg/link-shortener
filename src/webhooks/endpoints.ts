@@ -5,13 +5,12 @@ import { compileSearch } from '../analytics/search.ts';
 import type { CreateWebhookInput, UpdateWebhookInput } from '../dashboard/schemas.ts';
 import { isDiscordWebhookUrl, maskDiscordUrl } from '../shared/discord.ts';
 import {
-    DEFAULT_WEBHOOK_SKIP,
+    DEFAULT_WEBHOOK_FILTER,
     type WebhookEndpoint,
     type WebhookEndpointCreated,
     type WebhookEventRow,
     type WebhookKind,
-    type WebhookLastEvent,
-    type WebhookSkipCategory
+    type WebhookLastEvent
 } from '../shared/types.ts';
 import { KEEP_FINISHED_MS, skipPending } from './deliverer.ts';
 import type { WebhookOutbox } from './outbox.ts';
@@ -27,7 +26,6 @@ interface EndpointRow {
     enabled: number;
     all_links: number;
     tags: string;
-    skip: string;
     include_ip: number;
     filter: string | null;
     disabled_reason: string | null;
@@ -98,7 +96,8 @@ export class EndpointRepo {
         await this.#checkUrl(input.url, kind);
         const links = input.links ?? [];
         this.#checkLinks(links);
-        checkFilter(input.filter);
+        const filter = input.filter === undefined ? DEFAULT_WEBHOOK_FILTER : input.filter;
+        checkFilter(filter);
         const allLinks = input.allLinks ?? (links.length === 0 && (input.tags ?? []).length === 0);
         const secret = kind === 'standard' ? generateSecret() : null;
         const now = this.#now();
@@ -106,9 +105,9 @@ export class EndpointRepo {
             const inserted = this.#db
                 .query<EndpointRow, (string | number | null)[]>(
                     `INSERT INTO webhook_endpoints
-                        (kind, url, description, secret, enabled, all_links, tags, skip, include_ip,
-                         filter, created_at, updated_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`
+                        (kind, url, description, secret, enabled, all_links, tags, include_ip, filter,
+                         created_at, updated_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`
                 )
                 .get(
                     kind,
@@ -118,9 +117,8 @@ export class EndpointRepo {
                     input.enabled === false ? 0 : 1,
                     allLinks ? 1 : 0,
                     JSON.stringify(input.tags ?? []),
-                    JSON.stringify(input.skip ?? DEFAULT_WEBHOOK_SKIP),
                     input.includeIp ? 1 : 0,
-                    input.filter ?? null,
+                    filter,
                     now,
                     now
                 );
@@ -150,7 +148,6 @@ export class EndpointRepo {
         if (patch.description !== undefined) column('description', patch.description);
         if (patch.allLinks !== undefined) column('all_links', patch.allLinks ? 1 : 0);
         if (patch.tags !== undefined) column('tags', JSON.stringify(patch.tags));
-        if (patch.skip !== undefined) column('skip', JSON.stringify(patch.skip));
         if (patch.includeIp !== undefined) column('include_ip', patch.includeIp ? 1 : 0);
         if (patch.filter !== undefined) column('filter', patch.filter);
         if (patch.enabled !== undefined) {
@@ -353,7 +350,6 @@ export class EndpointRepo {
                 )
                 .all(row.id),
             tags: JSON.parse(row.tags) as string[],
-            skip: JSON.parse(row.skip) as WebhookSkipCategory[],
             includeIp: row.include_ip === 1,
             filter: row.filter,
             disabledReason: row.disabled_reason,

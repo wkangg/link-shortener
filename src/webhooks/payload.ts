@@ -4,7 +4,7 @@ import type { Database } from 'bun:sqlite';
 
 import { SIGNALS_WINDOW_MS } from '../analytics/classify.ts';
 import { EXPIRE_INTERVAL_MS } from '../analytics/clicks.ts';
-import type { LinkKind, PixelVia, WebhookSkipCategory } from '../shared/types.ts';
+import type { LinkKind, PixelVia } from '../shared/types.ts';
 
 /** A click as stored, with its link. Link fields are null if the link was deleted. */
 export interface ClickSnapshot {
@@ -72,37 +72,15 @@ export function createClickReader(db: Database): ClickReader {
 }
 
 /**
- * The first category in `skip` the click falls into, or null to send it. Mirrors
- * the dashboard's filters: a datacenter IP that is a known VPN counts as a VPN.
- */
-export function skipReason(
-    click: ClickSnapshot,
-    skip: ReadonlySet<WebhookSkipCategory>,
-    abuseMinScore: number
-): WebhookSkipCategory | null {
-    if (skip.has('bot') && click.is_bot === 1) return 'bot';
-    if (skip.has('scraper') && click.scraper !== null) return 'scraper';
-    if (skip.has('datacenter') && click.is_datacenter === 1 && click.vpn === null) {
-        return 'datacenter';
-    }
-    if (skip.has('abusive') && click.abuse_score !== null && click.abuse_score >= abuseMinScore) {
-        return 'abusive';
-    }
-    if (skip.has('vpn') && click.vpn !== null) return 'vpn';
-    return null;
-}
-
-/**
  * When a click that may still be labelled a scraper will have its verdict, or
  * null if it won't get one. A hosting IP that was served the device page and
  * hasn't reported back counts as a scraper only once the signals window is over
  * and the next token expiry has reclassified it.
  */
 export function scraperVerdictAt(
-    click: Pick<ClickSnapshot, 'ts' | 'js' | 'is_datacenter' | 'vpn' | 'scraper'>,
-    skip: ReadonlySet<WebhookSkipCategory>
+    click: Pick<ClickSnapshot, 'ts' | 'js' | 'is_datacenter' | 'vpn' | 'scraper'>
 ): number | null {
-    if (!skip.has('scraper') || click.js !== 0 || click.scraper !== null) return null;
+    if (click.js !== 0 || click.scraper !== null) return null;
     if (click.is_datacenter !== 1 && !click.vpn?.startsWith('VPN host: ')) return null;
     return click.ts + SIGNALS_WINDOW_MS + EXPIRE_INTERVAL_MS;
 }
@@ -112,15 +90,6 @@ export const LOOKUP_WAIT_MS = 10 * 60_000;
 /** How often a click waiting on its lookup is looked at again. */
 export const LOOKUP_RECHECK_MS = 5000;
 
-// Verdicts the reputation lookup can change: the datacenter flag and abuse
-// score, and through the datacenter flag the scraper and VPN labels.
-const LOOKUP_CATEGORIES: readonly WebhookSkipCategory[] = [
-    'datacenter',
-    'abusive',
-    'scraper',
-    'vpn'
-];
-
 /**
  * When to look at a click again because its IP's reputation lookup hasn't
  * answered yet, or null to go ahead. Gives up LOOKUP_WAIT_MS after the click,
@@ -128,11 +97,10 @@ const LOOKUP_CATEGORIES: readonly WebhookSkipCategory[] = [
  */
 export function lookupVerdictAt(
     click: Pick<ClickSnapshot, 'ts' | 'ip'>,
-    skip: ReadonlySet<WebhookSkipCategory>,
     lookupPending: (ip: string) => boolean,
     now: number
 ): number | null {
-    if (!click.ip || !LOOKUP_CATEGORIES.some(c => skip.has(c))) return null;
+    if (!click.ip) return null;
     const deadline = click.ts + LOOKUP_WAIT_MS;
     if (now >= deadline || !lookupPending(click.ip)) return null;
     return Math.min(now + LOOKUP_RECHECK_MS, deadline);

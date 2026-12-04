@@ -1,7 +1,6 @@
 import { z } from 'zod/v4';
 
 import { ROOT_SLUG, ROOT_SLUG_INPUT, SLUG_RE } from '../shared/slug.ts';
-import { WEBHOOK_SKIP_CATEGORIES } from '../shared/types.ts';
 
 const tag = z
     .string()
@@ -118,10 +117,6 @@ const webhookFields = {
         .array(tag)
         .max(20)
         .transform(tags => [...new Set(tags)]),
-    skip: z
-        .array(z.enum(WEBHOOK_SKIP_CATEGORIES))
-        .max(WEBHOOK_SKIP_CATEGORIES.length)
-        .transform(skip => [...new Set(skip)]),
     includeIp: z.boolean(),
     // A click search; blank sends every click.
     filter: z
@@ -143,8 +138,8 @@ export const webhookSchemas = {
         allLinks: webhookFields.allLinks.optional(),
         links: webhookFields.links.optional(),
         tags: webhookFields.tags.optional(),
-        skip: webhookFields.skip.optional(),
         includeIp: webhookFields.includeIp.optional(),
+        // Missing: leave out what the dashboard hides by default; null for every click.
         filter: webhookFields.filter.optional()
     }),
     update: z.strictObject({
@@ -154,7 +149,6 @@ export const webhookSchemas = {
         allLinks: webhookFields.allLinks.optional(),
         links: webhookFields.links.optional(),
         tags: webhookFields.tags.optional(),
-        skip: webhookFields.skip.optional(),
         includeIp: webhookFields.includeIp.optional(),
         filter: webhookFields.filter.optional()
     })

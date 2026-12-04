@@ -16,8 +16,7 @@ import type {
     WebhookEndpointCreated,
     WebhookEventRow,
     WebhookKind,
-    WebhookSecretResponse,
-    WebhookSkipCategory
+    WebhookSecretResponse
 } from '../../shared/types.ts';
 import { forgetKept } from './useApi.ts';
 
@@ -97,8 +96,9 @@ interface WebhookInput {
     /** Link ids. */
     links?: number[];
     tags?: string[];
-    skip?: WebhookSkipCategory[];
     includeIp?: boolean;
+    /** A click search; null sends every click. */
+    filter?: string | null;
 }
 
 export const api = {

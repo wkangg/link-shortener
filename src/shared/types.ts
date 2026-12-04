@@ -467,18 +467,8 @@ export interface ClickSink {
 
 export type WebhookKind = 'standard' | 'discord';
 
-/** Click categories a webhook endpoint can choose not to receive. */
-export const WEBHOOK_SKIP_CATEGORIES = ['bot', 'datacenter', 'scraper', 'abusive', 'vpn'] as const;
-
-export type WebhookSkipCategory = (typeof WEBHOOK_SKIP_CATEGORIES)[number];
-
-/** What a new endpoint skips: the traffic the dashboard hides by default. */
-export const DEFAULT_WEBHOOK_SKIP: WebhookSkipCategory[] = [
-    'bot',
-    'datacenter',
-    'scraper',
-    'abusive'
-];
+/** A new endpoint's filter: leaves out the traffic the dashboard hides by default. */
+export const DEFAULT_WEBHOOK_FILTER = '-is:bot -is:datacenter -is:scraper -is:abusive';
 
 /** The latest event an endpoint finished, for its status line. */
 export interface WebhookLastEvent {
@@ -503,7 +493,6 @@ export interface WebhookEndpoint {
     links: { id: number; slug: string }[];
     /** Links with one of these tags (used when `allLinks` is false). */
     tags: string[];
-    skip: WebhookSkipCategory[];
     /** Send the visitor's IP address and user agent. */
     includeIp: boolean;
     /** A click search (e.g. `region:ontario`) a click must match to be sent; null for every click. */

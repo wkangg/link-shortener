@@ -80,7 +80,7 @@ describe('webhook endpoints API', () => {
             allLinks: true,
             links: [],
             tags: [],
-            skip: ['bot', 'datacenter', 'scraper', 'abusive'],
+            filter: '-is:bot -is:datacenter -is:scraper -is:abusive',
             includeIp: false,
             counts: { pending: 0, delivered: 0, skipped: 0, failed: 0 },
             lastEvent: null
@@ -125,12 +125,12 @@ describe('webhook endpoints API', () => {
         expect(notDiscord.status).toBe(400);
         expect(notDiscord.body.error).toContain('discord.com/api/webhooks');
 
-        const badSkip = await send<ApiError>('POST', '/api/webhooks', {
+        // `skip` was folded into `filter`.
+        const skip = await send<ApiError>('POST', '/api/webhooks', {
             url: 'https://hooks.example/in',
-            skip: ['humans']
+            skip: ['bot']
         });
-        expect(badSkip.status).toBe(400);
-        expect(badSkip.body.issues?.[0]?.path).toBe('skip.0');
+        expect(skip.status).toBe(400);
 
         const extra = await send<ApiError>('POST', '/api/webhooks', {
             url: 'https://hooks.example/in',
@@ -156,18 +156,18 @@ describe('webhook endpoints API', () => {
     });
 
     test('update, turn off (skipping the queue) and back on', async () => {
-        const created = await create({ url: 'https://hooks.example/in', skip: [] });
+        const created = await create({ url: 'https://hooks.example/in', filter: null });
         const id = created.body.id;
         const updated = await send<WebhookEndpoint>('PATCH', `/api/webhooks/${id}`, {
             description: 'CRM',
             tags: ['Promo', 'promo'],
-            skip: ['bot', 'vpn'],
+            filter: '-is:bot -is:vpn',
             includeIp: true
         });
         expect(updated.body).toMatchObject({
             description: 'CRM',
             tags: ['promo'],
-            skip: ['bot', 'vpn'],
+            filter: '-is:bot -is:vpn',
             includeIp: true
         });
 
@@ -433,7 +433,7 @@ describe('webhook endpoints API', () => {
     });
 
     test('a click reaches the endpoint end to end', async () => {
-        await create({ url: 'https://hooks.example/in', skip: ['bot'] });
+        await create({ url: 'https://hooks.example/in', filter: null });
         const link = await send<Link>('POST', '/api/links', {
             url: 'https://example.com/landing',
             slug: 'hooked'

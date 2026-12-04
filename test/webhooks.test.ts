@@ -6,11 +6,10 @@ import { LinkRepo } from '../src/dashboard/links.ts';
 import { openDatabase } from '../src/db/client.ts';
 import { isDiscordWebhookUrl, maskDiscordUrl } from '../src/shared/discord.ts';
 import {
-    DEFAULT_WEBHOOK_SKIP,
+    DEFAULT_WEBHOOK_FILTER,
     type LinkKind,
     type PixelVia,
-    type RawClick,
-    type WebhookSkipCategory
+    type RawClick
 } from '../src/shared/types.ts';
 import {
     AUTO_DISABLE_AFTER_MS,
@@ -30,14 +29,12 @@ import {
 } from '../src/webhooks/discord.ts';
 import { SETTLE_DELAY_MS, SIGNALS_DELAY_MS, WebhookOutbox } from '../src/webhooks/outbox.ts';
 import {
-    type ClickSnapshot,
     createClickReader,
     type LinkClickedEvent,
     linkClickedEvent,
     LOOKUP_RECHECK_MS,
     LOOKUP_WAIT_MS,
-    osVersionOf,
-    skipReason
+    osVersionOf
 } from '../src/webhooks/payload.ts';
 import { generateSecret, parseSecret, sign, signedHeaders } from '../src/webhooks/sign.ts';
 import type { ResolveHost } from '../src/webhooks/url.ts';
@@ -201,33 +198,6 @@ describe('OS version', () => {
     });
 });
 
-describe('skip rules', () => {
-    const base = { is_bot: 0, is_datacenter: 0, vpn: null, scraper: null, abuse_score: null };
-    const reason = (
-        facts: Partial<ClickSnapshot>,
-        skip: WebhookSkipCategory[] = DEFAULT_WEBHOOK_SKIP
-    ) => skipReason({ ...base, ...facts } as ClickSnapshot, new Set(skip), 25);
-
-    test('defaults skip what the dashboard hides', () => {
-        expect(reason({})).toBeNull();
-        expect(reason({ is_bot: 1 })).toBe('bot');
-        expect(reason({ scraper: 'no JS' })).toBe('scraper');
-        expect(reason({ is_datacenter: 1 })).toBe('datacenter');
-        expect(reason({ abuse_score: 25 })).toBe('abusive');
-        expect(reason({ abuse_score: 24 })).toBeNull();
-        // A VPN exit on a hosting network is a person on a VPN.
-        expect(reason({ is_datacenter: 1, vpn: 'M247' })).toBeNull();
-        expect(reason({ vpn: 'Tor' })).toBeNull();
-    });
-
-    test('each category can be turned on or off', () => {
-        expect(reason({ is_bot: 1 }, [])).toBeNull();
-        expect(reason({ vpn: 'Tor' }, ['vpn'])).toBe('vpn');
-        expect(reason({ is_datacenter: 1, vpn: 'M247' }, ['vpn'])).toBe('vpn');
-        expect(reason({ is_datacenter: 1 }, ['bot'])).toBeNull();
-    });
-});
-
 const SAFARI =
     'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1';
 
@@ -268,10 +238,10 @@ interface EndpointFields {
     allLinks?: boolean;
     links?: number[];
     tags?: string[];
-    skip?: WebhookSkipCategory[];
     includeIp?: boolean;
     enabled?: boolean;
-    filter?: string;
+    /** Defaults to DEFAULT_WEBHOOK_FILTER; null sends every click. */
+    filter?: string | null;
 }
 
 interface EventRow {
@@ -344,8 +314,8 @@ function pipeline(
     const addEndpoint = (fields: EndpointFields = {}) => {
         const id = db
             .query<{ id: number }, (string | number | null)[]>(
-                `INSERT INTO webhook_endpoints (kind, url, secret, all_links, tags, skip, include_ip, enabled, filter, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0) RETURNING id`
+                `INSERT INTO webhook_endpoints (kind, url, secret, all_links, tags, include_ip, enabled, filter, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0) RETURNING id`
             )
             .get(
                 fields.kind ?? 'standard',
@@ -353,10 +323,9 @@ function pipeline(
                 fields.secret === undefined ? generateSecret() : fields.secret,
                 (fields.allLinks ?? (!fields.tags?.length && !fields.links?.length)) ? 1 : 0,
                 JSON.stringify(fields.tags ?? []),
-                JSON.stringify(fields.skip ?? DEFAULT_WEBHOOK_SKIP),
                 fields.includeIp ? 1 : 0,
                 fields.enabled === false ? 0 : 1,
-                fields.filter ?? null
+                fields.filter === undefined ? DEFAULT_WEBHOOK_FILTER : fields.filter
             )?.id as number;
         for (const linkId of fields.links ?? []) {
             db.query('INSERT INTO webhook_endpoint_links (endpoint_id, link_id) VALUES (?, ?)').run(
@@ -431,20 +400,21 @@ describe('outbox', () => {
         expect(p.events()).toHaveLength(1);
     });
 
-    test('one event per endpoint per click, bots dropped where skipped, tags filtered', () => {
+    test('one event per endpoint per click, tags filtered', () => {
         const p = pipeline();
         const tagged = p.links.create({ url: 'https://example.com', tags: ['dev'] });
         const plain = p.links.create({ url: 'https://example.org' });
         const all = p.addEndpoint();
         const dev = p.addEndpoint({ tags: ['dev', 'docs'] });
-        const everything = p.addEndpoint({ skip: [] });
+        const everything = p.addEndpoint({ filter: null });
 
         p.click(raw(tagged.id), raw(plain.id), raw(plain.id, { ua: 'Googlebot/2.1' }));
         const count = (id: number) => p.events().filter(e => e.endpoint_id === id).length;
-        expect(count(all)).toBe(2);
+        // Filters, bots included, are applied at send time.
+        expect(count(all)).toBe(3);
         expect(count(dev)).toBe(1);
         expect(count(everything)).toBe(3);
-        expect(new Set(p.events().map(e => e.event_id)).size).toBe(6);
+        expect(new Set(p.events().map(e => e.event_id)).size).toBe(7);
         expect(p.events().every(e => /^evt_[\da-f]{24}$/.test(e.event_id))).toBe(true);
     });
 
@@ -481,11 +451,11 @@ describe('outbox', () => {
         });
     });
 
-    test('endpoints that skip late verdicts wait for them; others are due at once', () => {
+    test('endpoints with a filter wait for late verdicts; others are due at once', () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com' });
         const settled = p.addEndpoint();
-        const quick = p.addEndpoint({ skip: ['bot', 'vpn'] });
+        const quick = p.addEndpoint({ filter: null });
         const before = Date.now();
         p.click(raw(link.id));
         const due = (id: number) => p.events().find(e => e.endpoint_id === id)?.due_at ?? 0;
@@ -499,7 +469,7 @@ describe('delivery', () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com', slug: 'gh' });
         const secret = generateSecret();
-        p.addEndpoint({ secret, skip: ['bot'] });
+        p.addEndpoint({ secret, filter: '-is:bot' });
         p.click(raw(link.id));
         const [queued] = p.events();
         if (!queued) throw new Error('nothing queued');
@@ -530,7 +500,7 @@ describe('delivery', () => {
     test('a database error is logged and retried, never thrown from the timer', async () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com' });
-        p.addEndpoint({ skip: [] });
+        p.addEndpoint({ filter: null });
         p.click(raw(link.id));
         const [queued] = p.events();
         if (!queued) throw new Error('nothing queued');
@@ -565,12 +535,12 @@ describe('delivery', () => {
     test('tracked clicks wait for the device page, so Windows 11 is reported', async () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com', trackDevice: true });
-        p.addEndpoint({ skip: ['bot'] });
+        p.addEndpoint({ filter: null });
         const discord = p.addEndpoint({
             kind: 'discord',
             url: 'https://discord.com/api/webhooks/1/x',
             secret: null,
-            skip: ['bot']
+            filter: null
         });
         const before = Date.now();
         p.click(
@@ -597,7 +567,7 @@ describe('delivery', () => {
     test('IP and user agent are sent only to endpoints that ask for them', async () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com' });
-        p.addEndpoint({ skip: [], includeIp: true });
+        p.addEndpoint({ filter: null, includeIp: true });
         p.click(raw(link.id));
         p.clock.now = Date.now() + 1;
         await p.deliverer.tick();
@@ -616,14 +586,41 @@ describe('delivery', () => {
         expect(p.requests).toHaveLength(1);
         expect(p.events().map(e => [e.status, e.last_error])).toEqual([
             ['delivered', null],
-            ['skipped', 'Skipped: datacenter']
+            ['skipped', 'Skipped: didn’t match the filter']
+        ]);
+    });
+
+    test('the default filter leaves out what the dashboard hides, but not people on VPNs', async () => {
+        const p = pipeline();
+        const link = p.links.create({ url: 'https://example.com' });
+        p.addEndpoint();
+        p.click(
+            raw(link.id),
+            raw(link.id, { ua: 'Googlebot/2.1' }),
+            raw(link.id, { ip: '198.51.100.7' }),
+            raw(link.id, { ip: '198.51.100.8' }),
+            raw(link.id, { ip: '198.51.100.9' })
+        );
+        p.db.query("UPDATE clicks SET is_datacenter = 1 WHERE ip = '198.51.100.7'").run();
+        p.db
+            .query("UPDATE clicks SET is_datacenter = 1, vpn = 'M247' WHERE ip = '198.51.100.8'")
+            .run();
+        p.db.query("UPDATE clicks SET abuse_score = 25 WHERE ip = '198.51.100.9'").run();
+        p.clock.now = Date.now() + SETTLE_DELAY_MS;
+        await p.deliverer.tick();
+        expect(p.events().map(e => e.status)).toEqual([
+            'delivered',
+            'skipped',
+            'skipped',
+            'delivered',
+            'skipped'
         ]);
     });
 
     test('only clicks matching the filter are sent, waiting for late verdicts', async () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com' });
-        p.addEndpoint({ skip: [], filter: 'region:ontario -is:vpn' });
+        p.addEndpoint({ filter: 'region:ontario -is:vpn' });
         p.click(
             raw(link.id),
             raw(link.id, { ip: '198.51.100.7' }),
@@ -648,7 +645,7 @@ describe('delivery', () => {
     test('events for a deleted link are skipped', async () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com' });
-        p.addEndpoint({ skip: [] });
+        p.addEndpoint({ filter: null });
         p.click(raw(link.id));
         p.links.delete(link.id);
         p.clock.now = Date.now() + 1;
@@ -660,7 +657,7 @@ describe('delivery', () => {
     test("deleting a link leaves its delivered events' log as it was", async () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com' });
-        p.addEndpoint({ skip: [] });
+        p.addEndpoint({ filter: null });
         p.click(raw(link.id));
         p.clock.now = Date.now() + 1;
         await p.deliverer.tick();
@@ -673,7 +670,7 @@ describe('delivery', () => {
         const p = pipeline();
         const a = p.links.create({ url: 'https://a.example' });
         const b = p.links.create({ url: 'https://b.example' });
-        p.addEndpoint({ skip: [], links: [a.id] });
+        p.addEndpoint({ filter: null, links: [a.id] });
         p.click(raw(a.id));
         p.links.delete(a.id);
         p.click(raw(b.id)); // gets the deleted click's id
@@ -686,7 +683,7 @@ describe('delivery', () => {
     test('failures retry with backoff, then give up', async () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com' });
-        const endpoint = p.addEndpoint({ skip: [] });
+        const endpoint = p.addEndpoint({ filter: null });
         p.click(raw(link.id));
         p.clock.now = Date.now() + 1;
         p.replies.push(500, new Error('connect ECONNREFUSED'));
@@ -732,7 +729,7 @@ describe('delivery', () => {
     test('an endpoint failing for 3 days is turned off and its queue skipped', async () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com' });
-        const endpoint = p.addEndpoint({ skip: [] });
+        const endpoint = p.addEndpoint({ filter: null });
         p.click(raw(link.id));
         p.click(raw(link.id));
         p.clock.now = Date.now() + 1;
@@ -756,7 +753,7 @@ describe('delivery', () => {
     test('URLs on private networks are refused unless allowed', async () => {
         const p = pipeline({ allowPrivate: false, resolve: () => Promise.resolve(['10.0.0.8']) });
         const link = p.links.create({ url: 'https://example.com' });
-        p.addEndpoint({ skip: [], url: 'https://internal.example/hook' });
+        p.addEndpoint({ filter: null, url: 'https://internal.example/hook' });
         p.click(raw(link.id));
         p.clock.now = Date.now() + 1;
         await p.deliverer.tick();
@@ -773,7 +770,7 @@ describe('delivery', () => {
             resolve: () => Promise.resolve(['93.184.215.14'])
         });
         const link = p.links.create({ url: 'https://example.com' });
-        p.addEndpoint({ skip: [], url: 'https://hooks.example:8443/in?x=1' });
+        p.addEndpoint({ filter: null, url: 'https://hooks.example:8443/in?x=1' });
         p.click(raw(link.id));
         p.clock.now = Date.now() + 1;
         await p.deliverer.tick();
@@ -788,7 +785,7 @@ describe('delivery', () => {
     test('a request that fails after its endpoint was turned off stays skipped', async () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com' });
-        const endpoint = p.addEndpoint({ skip: [] });
+        const endpoint = p.addEndpoint({ filter: null });
         p.click(raw(link.id));
         const deliverer: WebhookDeliverer = new WebhookDeliverer(p.db, {
             shortOrigin: SHORT,
@@ -808,7 +805,7 @@ describe('delivery', () => {
     test('a success ends the failure streak', async () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com' });
-        const endpoint = p.addEndpoint({ skip: [] });
+        const endpoint = p.addEndpoint({ filter: null });
         p.click(raw(link.id), raw(link.id));
         const now = Date.now() + 1;
         p.db
@@ -838,7 +835,7 @@ describe('delivery', () => {
     test('tracked clicks from hosting IPs wait for the no-JavaScript scraper verdict', async () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com', trackDevice: true });
-        p.addEndpoint({ skip: ['scraper'] });
+        p.addEndpoint({ filter: '-is:scraper' });
         p.click(raw(link.id, { token: 'tok-2' }));
         p.db.query('UPDATE clicks SET is_datacenter = 1').run();
         const ts = p.db.query<{ ts: number }, []>('SELECT ts FROM clicks').get()?.ts ?? 0;
@@ -857,14 +854,17 @@ describe('delivery', () => {
         p.clock.now = ts + SIGNALS_WINDOW_MS + EXPIRE_INTERVAL_MS;
         await p.deliverer.tick();
         expect(p.requests).toHaveLength(0);
-        expect(p.events()[0]).toMatchObject({ status: 'skipped', last_error: 'Skipped: scraper' });
+        expect(p.events()[0]).toMatchObject({
+            status: 'skipped',
+            last_error: 'Skipped: didn’t match the filter'
+        });
     });
 
     test('clicks wait for a pending reputation lookup before skip rules apply', async () => {
         const pending = new Set(['203.0.113.5']);
         const p = pipeline({ lookupPending: ip => pending.has(ip) });
         const link = p.links.create({ url: 'https://example.com' });
-        p.addEndpoint({ skip: ['datacenter'] });
+        p.addEndpoint({ filter: '-is:datacenter' });
         p.click(raw(link.id));
 
         p.clock.now = Date.now() + SETTLE_DELAY_MS;
@@ -884,14 +884,14 @@ describe('delivery', () => {
         expect(p.requests).toHaveLength(0);
         expect(p.events()[0]).toMatchObject({
             status: 'skipped',
-            last_error: 'Skipped: datacenter'
+            last_error: 'Skipped: didn’t match the filter'
         });
     });
 
     test('a lookup that never comes holds a click for LOOKUP_WAIT_MS at most', async () => {
         const p = pipeline({ lookupPending: () => true });
         const link = p.links.create({ url: 'https://example.com' });
-        p.addEndpoint({ skip: ['abusive'] });
+        p.addEndpoint({ filter: '-is:abusive' });
         p.click(raw(link.id));
         const ts = p.db.query<{ ts: number }, []>('SELECT ts FROM clicks').get()?.ts ?? 0;
 
@@ -904,12 +904,12 @@ describe('delivery', () => {
         expect(p.requests).toHaveLength(1);
     });
 
-    test('endpoints that skip nothing the lookup decides do not wait for it', async () => {
+    test('filters that read nothing the lookup decides do not wait for it', async () => {
         const p = pipeline({ lookupPending: () => true });
         const link = p.links.create({ url: 'https://example.com' });
-        p.addEndpoint({ skip: ['bot'] });
+        p.addEndpoint({ filter: '-is:bot' });
         p.click(raw(link.id));
-        p.clock.now = Date.now();
+        p.clock.now = Date.now() + SETTLE_DELAY_MS;
         await p.deliverer.tick();
         expect(p.requests).toHaveLength(1);
     });
@@ -917,7 +917,7 @@ describe('delivery', () => {
     test('at most `concurrency` requests are in flight, one per endpoint', async () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com' });
-        for (let i = 0; i < 3; i++) p.addEndpoint({ skip: [] });
+        for (let i = 0; i < 3; i++) p.addEndpoint({ filter: null });
         p.click(...Array.from({ length: 5 }, () => raw(link.id)));
         const release: (() => void)[] = [];
         let answer = false;
@@ -952,8 +952,8 @@ describe('delivery', () => {
     test('a busy endpoint hands its slot to the next one after a batch', async () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com' });
-        p.addEndpoint({ skip: [], url: 'https://a.example/in' });
-        p.addEndpoint({ skip: [], url: 'https://b.example/in' });
+        p.addEndpoint({ filter: null, url: 'https://a.example/in' });
+        p.addEndpoint({ filter: null, url: 'https://b.example/in' });
         p.click(...Array.from({ length: STANDARD_BATCH + 5 }, () => raw(link.id)));
         const hosts: string[] = [];
         const deliverer = new WebhookDeliverer(p.db, {
@@ -978,9 +978,9 @@ describe('delivery', () => {
     test('a slow endpoint holds one slot, not all of them', async () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com' });
-        p.addEndpoint({ skip: [], url: 'https://slow.example/in' });
+        p.addEndpoint({ filter: null, url: 'https://slow.example/in' });
         p.click(...Array.from({ length: 5 }, () => raw(link.id)));
-        p.addEndpoint({ skip: [], url: 'https://fast.example/in' });
+        p.addEndpoint({ filter: null, url: 'https://fast.example/in' });
         p.click(raw(link.id));
         const hosts: string[] = [];
         const deliverer = new WebhookDeliverer(p.db, {
@@ -1003,7 +1003,7 @@ describe('delivery', () => {
     test('maintenance prunes old finished events and caps the pending ones', () => {
         const p = pipeline({ maxPending: 2 });
         const link = p.links.create({ url: 'https://example.com' });
-        p.addEndpoint({ skip: [] });
+        p.addEndpoint({ filter: null });
         p.click(raw(link.id), raw(link.id), raw(link.id), raw(link.id));
         p.db
             .query("UPDATE webhook_events SET status = 'delivered', finished_at = 0 WHERE id = 1")
@@ -1321,7 +1321,7 @@ function discordPipeline() {
         kind: 'discord',
         url: DISCORD_URL,
         secret: null,
-        skip: []
+        filter: null
     });
     p.clock.now = Date.now() + 1;
     return { ...p, link, endpointId: endpoint };
