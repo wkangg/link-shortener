@@ -11,6 +11,7 @@ import {
     type LinkClickedEvent,
     linkClickedEvent,
     lookupVerdictAt,
+    REPORT_RECHECK_MS,
     scraperVerdictAt,
     testEvent,
     type WebhookEvent
@@ -340,7 +341,9 @@ export class WebhookDeliverer {
             }
             if (filter.scraper) {
                 const verdictAt = scraperVerdictAt(click);
-                if (verdictAt !== null && verdictAt > now) return { dueAt: verdictAt };
+                if (verdictAt !== null && verdictAt > now) {
+                    return { dueAt: Math.min(verdictAt, now + REPORT_RECHECK_MS) };
+                }
             }
             if (!this.#matches(row.click_id, filter.condition)) {
                 return { reason: 'Skipped: didn’t match the filter' };

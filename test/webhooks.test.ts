@@ -34,7 +34,8 @@ import {
     linkClickedEvent,
     LOOKUP_RECHECK_MS,
     LOOKUP_WAIT_MS,
-    osVersionOf
+    osVersionOf,
+    REPORT_RECHECK_MS
 } from '../src/webhooks/payload.ts';
 import { generateSecret, parseSecret, sign, signedHeaders } from '../src/webhooks/sign.ts';
 import type { ResolveHost } from '../src/webhooks/url.ts';
@@ -457,11 +458,15 @@ describe('outbox', () => {
         const region = p.addEndpoint({ filter: 'region:ontario' });
         const chained = p.addEndpoint({ filter: `${DEFAULT_WEBHOOK_FILTER} && region:ontario` });
         const either = p.addEndpoint({ filter: '-is:bot || region:ontario' });
+        const both = p.addEndpoint({
+            filter: '(-is:bot region:ontario) || (-is:bot region:quebec)'
+        });
         p.click(raw(link.id, { ua: 'Googlebot/2.1' }));
         const queued = new Set(p.events().map(e => e.endpoint_id));
         expect(queued.has(region)).toBe(true);
         expect(queued.has(chained)).toBe(false);
         expect(queued.has(either)).toBe(true);
+        expect(queued.has(both)).toBe(false);
     });
 
     test('endpoints with a filter wait for late verdicts; others are due at once', () => {
@@ -856,10 +861,11 @@ describe('delivery', () => {
         p.clock.now = Date.now() + SETTLE_DELAY_MS;
         await p.deliverer.tick();
         expect(p.requests).toHaveLength(0);
+        // Looked at again until the report comes, or the verdict is final.
         expect(p.events()[0]).toMatchObject({
             status: 'pending',
             attempts: 0,
-            due_at: ts + SIGNALS_WINDOW_MS + EXPIRE_INTERVAL_MS
+            due_at: p.clock.now + REPORT_RECHECK_MS
         });
 
         // The page never reported back, so token expiry labels it a scraper.
@@ -885,8 +891,27 @@ describe('delivery', () => {
         expect(p.requests).toHaveLength(0);
         expect(p.events()[0]).toMatchObject({
             status: 'pending',
-            due_at: ts + SIGNALS_WINDOW_MS + EXPIRE_INTERVAL_MS
+            due_at: p.clock.now + REPORT_RECHECK_MS
         });
+        p.clock.now = ts + SIGNALS_WINDOW_MS + EXPIRE_INTERVAL_MS;
+        await p.deliverer.tick();
+        expect(p.requests).toHaveLength(1);
+    });
+
+    test('scraper filters wait for a report that could still label the click', async () => {
+        const p = pipeline();
+        const link = p.links.create({ url: 'https://example.com', trackDevice: true });
+        p.addEndpoint({ filter: '-is:scraper' });
+        p.click(raw(link.id, { token: 'tok-5' }));
+        p.clock.now = Date.now() + SETTLE_DELAY_MS;
+        await p.deliverer.tick();
+        expect(p.requests).toHaveLength(0);
+
+        // The report says webdriver, so it's a scraper after all.
+        p.db.query("UPDATE clicks SET js = 1, scraper = 'Automated browser (webdriver)'").run();
+        p.clock.now += REPORT_RECHECK_MS;
+        await p.deliverer.tick();
+        expect(p.events()[0]).toMatchObject({ status: 'skipped' });
     });
 
     test('a label given before the device report waits for the report', async () => {
@@ -895,14 +920,16 @@ describe('delivery', () => {
         p.addEndpoint({ filter: '-is:scraper' });
         p.click(raw(link.id, { token: 'tok-4' }));
         p.db.query("UPDATE clicks SET scraper = 'No Accept-Language header'").run();
-        const ts = p.db.query<{ ts: number }, []>('SELECT ts FROM clicks').get()?.ts ?? 0;
         p.clock.now = Date.now() + SETTLE_DELAY_MS;
         await p.deliverer.tick();
-        expect(p.events()[0]).toMatchObject({ status: 'pending', due_at: ts + SIGNALS_WINDOW_MS });
+        expect(p.events()[0]).toMatchObject({
+            status: 'pending',
+            due_at: p.clock.now + REPORT_RECHECK_MS
+        });
 
         // The report comes back from a real browser, which clears the label.
         p.db.query('UPDATE clicks SET js = 1, scraper = NULL').run();
-        p.clock.now = ts + SIGNALS_WINDOW_MS;
+        p.clock.now += REPORT_RECHECK_MS;
         await p.deliverer.tick();
         expect(p.events()[0]).toMatchObject({ status: 'delivered' });
     });
