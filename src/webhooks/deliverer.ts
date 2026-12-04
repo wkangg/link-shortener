@@ -35,6 +35,8 @@ const MAINTENANCE_INTERVAL_MS = 60_000;
 export const PAUSE_AFTER_ERROR_MS = 60_000;
 /** Events a standard endpoint's worker sends before giving its slot to the next endpoint. */
 export const STANDARD_BATCH = 20;
+/** Events a standard endpoint's worker looks at per turn, sent or not. */
+const MAX_SEEN = 1000;
 /** Due events read per Discord message; past 10 they are summarized. */
 const DISCORD_BATCH = 200;
 const MAX_ERROR = 300;
@@ -190,10 +192,14 @@ export class WebhookDeliverer {
 
     async #drainStandard(endpointId: number): Promise<void> {
         const next = this.#dueQuery('ev.endpoint_id = ?');
-        for (let sent = 0; sent < STANDARD_BATCH && !this.#stopping; sent++) {
+        // Only requests count: events skipped or put off for a verdict are one UPDATE
+        // each, and a burst of them mustn't hold up the clicks that do get sent.
+        let sent = 0;
+        for (let seen = 0; sent < STANDARD_BATCH && seen < MAX_SEEN && !this.#stopping; seen++) {
             const row = next.get(this.#opts.now(), endpointId, 1);
             if (!row) return;
-            await this.#attempt(row);
+            const outcome = await this.#attempt(row);
+            if (outcome === 'delivered' || outcome === 'failed') sent++;
         }
     }
 
@@ -249,7 +255,7 @@ export class WebhookDeliverer {
             .run(now, this.#opts.maxPending);
     }
 
-    async #attempt(row: DueRow): Promise<void> {
+    async #attempt(row: DueRow): Promise<Outcome['kind']> {
         let outcome: Outcome;
         try {
             outcome = await this.#deliver(row);
@@ -257,6 +263,7 @@ export class WebhookDeliverer {
             outcome = { kind: 'failed', status: null, error: errorMessage(error) };
         }
         this.#record(row, outcome);
+        return outcome.kind;
     }
 
     async #deliver(row: DueRow): Promise<Outcome> {
