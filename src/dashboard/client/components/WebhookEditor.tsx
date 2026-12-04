@@ -1,4 +1,4 @@
-import { type FormEvent, useMemo, useRef, useState } from 'react';
+import { type FormEvent, useId, useMemo, useRef, useState } from 'react';
 
 import { isDiscordWebhookUrl } from '../../../shared/discord.ts';
 import { DEFAULT_WEBHOOK_FILTER, type WebhookEndpoint } from '../../../shared/types.ts';
@@ -42,6 +42,7 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
         endpoint ? (endpoint.filter ?? '') : DEFAULT_WEBHOOK_FILTER
     );
     const syntax = useMemo(() => filterSyntax(), []);
+    const filterErrorId = useId();
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [saving, setSaving] = useState(false);
     const [secret, setSecret] = useState<string | null>(null);
@@ -199,10 +200,13 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
                             onChange={setFilter}
                             onCommit={setFilter}
                             syntax={syntax}
+                            errorId={errors.filter ? filterErrorId : undefined}
                         />
                     </div>
                     {errors.filter ? (
-                        <small className="field-error">{errors.filter}</small>
+                        <small className="field-error" id={filterErrorId}>
+                            {errors.filter}
+                        </small>
                     ) : (
                         <small className="muted">
                             Uses the click history’s search. The default leaves out bots, datacenter
