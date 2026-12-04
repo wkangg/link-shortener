@@ -81,10 +81,12 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
             // button back to its idle label would flicker during that.
             setSaving(false);
             if (error instanceof ApiRequestError) {
-                const fieldErrors: Record<string, string> = { form: error.message };
+                // Shown under its field when it has one, else at the end of the form.
+                const fieldErrors: Record<string, string> = {};
                 for (const issue of error.issues ?? []) {
                     fieldErrors[issue.path.split('.')[0] ?? issue.path] = issue.message;
                 }
+                if (Object.keys(fieldErrors).length === 0) fieldErrors.form = error.message;
                 setErrors(fieldErrors);
             } else {
                 setErrors({ form: String(error) });

@@ -80,7 +80,9 @@ export function createClickReader(db: Database): ClickReader {
 export function scraperVerdictAt(
     click: Pick<ClickSnapshot, 'ts' | 'js' | 'is_datacenter' | 'vpn' | 'scraper'>
 ): number | null {
-    if (click.js !== 0 || click.scraper !== null) return null;
+    if (click.js !== 0) return null;
+    // A label given before the device report (e.g. no Accept-Language) can still be cleared by it.
+    if (click.scraper !== null) return click.ts + SIGNALS_WINDOW_MS;
     if (click.is_datacenter !== 1 && !click.vpn?.startsWith('VPN host: ')) return null;
     return click.ts + SIGNALS_WINDOW_MS + EXPIRE_INTERVAL_MS;
 }

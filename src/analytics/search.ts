@@ -542,6 +542,10 @@ export function compileSearch(q: string, abuseMinScore: number): CompiledSearch 
  * value (`region:`), which the live search skips but a saved filter would send everything for.
  */
 export function savedFilter(q: string): string | null {
+    // The tokenizer drops `field:"` and lets an open quote run to the end; both are typos here.
+    for (const m of q.matchAll(TOKEN_RE)) {
+        if (m[5] !== undefined && !m[6]) throw new BadQueryError('Close the quote: "…"');
+    }
     const unfinished = tokenize(q).find(t => !('op' in t) && isUnfinished(t));
     if (unfinished && !('op' in unfinished)) {
         throw new BadQueryError(`${unfinished.value} needs a value, e.g. region:ontario`);
@@ -549,16 +553,19 @@ export function savedFilter(q: string): string | null {
     return compileSearch(q, 0).condition ? q : null;
 }
 
-/** Whether every click a filter matches is a person: it has `-is:bot` at the top level. */
+/** Whether every click a filter matches is a person: `-is:bot` is AND-ed with the rest. */
 export function filterExcludesBots(q: string): boolean {
-    const tree = parseSearch(q, CLICK_DIALECT);
-    const nodes = tree?.kind === 'and' ? tree.nodes : tree ? [tree] : [];
-    return nodes.some(
-        n =>
-            n.kind === 'term' &&
-            n.term.negate &&
-            n.term.field === 'is' &&
-            n.term.value.toLowerCase() === 'bot'
+    return requiresNoBots(parseSearch(q, CLICK_DIALECT));
+}
+
+function requiresNoBots(node: SearchNode | null): boolean {
+    if (!node) return false;
+    if (node.kind === 'and') return node.nodes.some(n => requiresNoBots(n));
+    return (
+        node.kind === 'term' &&
+        node.term.negate &&
+        node.term.field === 'is' &&
+        node.term.value.toLowerCase() === 'bot'
     );
 }
 
