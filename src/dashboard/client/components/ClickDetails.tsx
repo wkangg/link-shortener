@@ -333,7 +333,9 @@ export function inconsistencies(c: ClickHistoryRow): string[] {
     const vendor = expectedVendor(c.browser);
     // Every iOS browser is Safari's engine underneath, so its vendor is always Apple's.
     if (c.navVendor !== null && vendor !== null && uaOs !== 'ios' && c.navVendor !== vendor) {
-        out.push(`${c.browser ?? ''} should report ${showVendor(vendor)}, got ${showVendor(c.navVendor)}`);
+        out.push(
+            `${c.browser ?? ''} should report ${showVendor(vendor)}, got ${showVendor(c.navVendor)}`
+        );
     }
     if (c.isp && c.asOrg && !sameNetwork(c.isp, c.asOrg)) {
         out.push(`AbuseIPDB says ISP ${c.isp}, Cloudflare says network ${c.asOrg}`);
