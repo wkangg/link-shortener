@@ -397,7 +397,8 @@ function flagCondition(
             return { sql: 'c.is_bot = 1', params: [] };
         case 'dc':
             overrides.add('dc');
-            return { sql: 'c.is_datacenter = 1', params: [] };
+            // A VPN exit on a hosting network is a person on a VPN, as in `hiddenByDefault`.
+            return { sql: 'c.is_datacenter = 1 AND c.vpn IS NULL', params: [] };
         case 'scraper':
             overrides.add('scrapers');
             return { sql: 'c.scraper IS NOT NULL', params: [] };
@@ -499,6 +500,47 @@ export function compileSearch(q: string, abuseMinScore: number): CompiledSearch 
     const condition =
         tree && compileTree(tree, term => termCondition(term, abuseMinScore, overrides));
     return { condition, overrides };
+}
+
+/**
+ * A webhook filter as saved. Throws a
+ * BadQueryError for one the search can't run, or with a field still waiting for its
+ * value (`region:`), which the live search skips but a saved filter would send everything for.
+ */
+export function savedFilter(q: string): string {
+    for (const m of q.matchAll(TOKEN_RE)) {
+        // The tokenizer drops `field:"` and lets an open quote run to the end.
+        if (m[5] !== undefined && !m[6]) throw new BadQueryError('Close the quote: "…"');
+        // `region:=` with nothing after it (`region:=""` is an empty value).
+        if (m[3] && m[5] === undefined && `${m[4]}${m[7] ?? ''}` === '=') {
+            throw new BadQueryError(`${m[3]}:= needs a value, e.g. ${m[3]}:=ontario`);
+        }
+    }
+    const unfinished = tokenize(q).find(t => !('op' in t) && isUnfinished(t));
+    if (unfinished && !('op' in unfinished)) {
+        throw new BadQueryError(`${unfinished.value} needs a value, e.g. region:ontario`);
+    }
+    // Blank is saved as null by the schema; `||` or `-(` alone would send every click.
+    if (!compileSearch(q, 0).condition)
+        throw new BadQueryError('The filter has nothing to search for');
+    return q;
+}
+
+/** Whether every click a filter matches is a person: `-is:bot` is AND-ed with the rest, or every `||` branch has it. */
+export function filterExcludesBots(q: string): boolean {
+    return requiresNoBots(parseSearch(q, CLICK_DIALECT));
+}
+
+function requiresNoBots(node: SearchNode | null): boolean {
+    if (!node) return false;
+    if (node.kind === 'and') return node.nodes.some(n => requiresNoBots(n));
+    if (node.kind === 'or') return node.nodes.every(n => requiresNoBots(n));
+    return (
+        node.kind === 'term' &&
+        node.term.negate &&
+        node.term.field === 'is' &&
+        node.term.value.toLowerCase() === 'bot'
+    );
 }
 
 /** Fields whose suggestions come from a different column than the first one they search. */

@@ -4,7 +4,7 @@ import type { Database } from 'bun:sqlite';
 
 import { SIGNALS_WINDOW_MS } from '../analytics/classify.ts';
 import { EXPIRE_INTERVAL_MS } from '../analytics/clicks.ts';
-import type { LinkKind, PixelVia, WebhookSkipCategory } from '../shared/types.ts';
+import type { LinkKind, PixelVia } from '../shared/types.ts';
 
 /** A click as stored, with its link. Link fields are null if the link was deleted. */
 export interface ClickSnapshot {
@@ -72,54 +72,28 @@ export function createClickReader(db: Database): ClickReader {
 }
 
 /**
- * The first category in `skip` the click falls into, or null to send it. Mirrors
- * the dashboard's filters: a datacenter IP that is a known VPN counts as a VPN.
+ * When a click served the device page that hasn't reported back will have its final
+ * scraper verdict, or null if it has one. The report can add a label (webdriver) or
+ * clear one (no Accept-Language); without it, a hosting IP is labelled once the
+ * signals window is over and the next token expiry has reclassified it. The extra
+ * EXPIRE_INTERVAL_MS also covers a report that lands just before the window closes,
+ * and EXPIRY_SLACK_MS the flush that runs the expiry coming a little late.
  */
-export function skipReason(
-    click: ClickSnapshot,
-    skip: ReadonlySet<WebhookSkipCategory>,
-    abuseMinScore: number
-): WebhookSkipCategory | null {
-    if (skip.has('bot') && click.is_bot === 1) return 'bot';
-    if (skip.has('scraper') && click.scraper !== null) return 'scraper';
-    if (skip.has('datacenter') && click.is_datacenter === 1 && click.vpn === null) {
-        return 'datacenter';
-    }
-    if (skip.has('abusive') && click.abuse_score !== null && click.abuse_score >= abuseMinScore) {
-        return 'abusive';
-    }
-    if (skip.has('vpn') && click.vpn !== null) return 'vpn';
-    return null;
+export function scraperVerdictAt(click: Pick<ClickSnapshot, 'ts' | 'js'>): number | null {
+    if (click.js !== 0) return null;
+    return click.ts + SIGNALS_WINDOW_MS + EXPIRE_INTERVAL_MS + EXPIRY_SLACK_MS;
 }
 
-/**
- * When a click that may still be labelled a scraper will have its verdict, or
- * null if it won't get one. A hosting IP that was served the device page and
- * hasn't reported back counts as a scraper only once the signals window is over
- * and the next token expiry has reclassified it.
- */
-export function scraperVerdictAt(
-    click: Pick<ClickSnapshot, 'ts' | 'js' | 'is_datacenter' | 'vpn' | 'scraper'>,
-    skip: ReadonlySet<WebhookSkipCategory>
-): number | null {
-    if (!skip.has('scraper') || click.js !== 0 || click.scraper !== null) return null;
-    if (click.is_datacenter !== 1 && !click.vpn?.startsWith('VPN host: ')) return null;
-    return click.ts + SIGNALS_WINDOW_MS + EXPIRE_INTERVAL_MS;
-}
+/** Room for the click flush (every second) that runs token expiry. */
+export const EXPIRY_SLACK_MS = 5000;
+
+/** How often a click waiting on its device report is looked at again. */
+export const REPORT_RECHECK_MS = 30_000;
 
 /** How long a click may wait on its IP's reputation lookup before it is sent anyway. */
 export const LOOKUP_WAIT_MS = 10 * 60_000;
 /** How often a click waiting on its lookup is looked at again. */
 export const LOOKUP_RECHECK_MS = 5000;
-
-// Verdicts the reputation lookup can change: the datacenter flag and abuse
-// score, and through the datacenter flag the scraper and VPN labels.
-const LOOKUP_CATEGORIES: readonly WebhookSkipCategory[] = [
-    'datacenter',
-    'abusive',
-    'scraper',
-    'vpn'
-];
 
 /**
  * When to look at a click again because its IP's reputation lookup hasn't
@@ -128,11 +102,10 @@ const LOOKUP_CATEGORIES: readonly WebhookSkipCategory[] = [
  */
 export function lookupVerdictAt(
     click: Pick<ClickSnapshot, 'ts' | 'ip'>,
-    skip: ReadonlySet<WebhookSkipCategory>,
     lookupPending: (ip: string) => boolean,
     now: number
 ): number | null {
-    if (!click.ip || !LOOKUP_CATEGORIES.some(c => skip.has(c))) return null;
+    if (!click.ip) return null;
     const deadline = click.ts + LOOKUP_WAIT_MS;
     if (now >= deadline || !lookupPending(click.ip)) return null;
     return Math.min(now + LOOKUP_RECHECK_MS, deadline);

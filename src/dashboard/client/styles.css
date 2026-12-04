@@ -2132,26 +2132,6 @@ input[type='color'] {
     font-size: 0.85rem;
 }
 
-.webhook-skip {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem 1.25rem;
-    margin: 1rem 0 0;
-    padding: 0.75rem 1rem;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-s);
-}
-
-.webhook-skip legend {
-    font-size: 0.85rem;
-    color: var(--text-secondary);
-    padding: 0 0.25rem;
-}
-
-.webhook-skip small {
-    flex-basis: 100%;
-}
-
 .webhook-log-bar {
     margin: 0 0 0.75rem;
 }
