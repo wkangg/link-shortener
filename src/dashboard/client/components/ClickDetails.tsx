@@ -143,6 +143,10 @@ function expectedVendor(browser: string | null): string | null {
     return null;
 }
 
+function showVendor(v: string): string {
+    return v ? `vendor "${v}"` : 'an empty vendor';
+}
+
 /** In-app browsers by their user-agent marker. */
 const IN_APP: [RegExp, string][] = [
     [/FBAN|FBAV|FB_IAB/, 'Facebook'],
@@ -329,8 +333,7 @@ export function inconsistencies(c: ClickHistoryRow): string[] {
     const vendor = expectedVendor(c.browser);
     // Every iOS browser is Safari's engine underneath, so its vendor is always Apple's.
     if (c.navVendor !== null && vendor !== null && uaOs !== 'ios' && c.navVendor !== vendor) {
-        const show = (v: string) => (v ? `vendor "${v}"` : 'an empty vendor');
-        out.push(`${c.browser ?? ''} should report ${show(vendor)}, got ${show(c.navVendor)}`);
+        out.push(`${c.browser ?? ''} should report ${showVendor(vendor)}, got ${showVendor(c.navVendor)}`);
     }
     if (c.isp && c.asOrg && !sameNetwork(c.isp, c.asOrg)) {
         out.push(`AbuseIPDB says ISP ${c.isp}, Cloudflare says network ${c.asOrg}`);
