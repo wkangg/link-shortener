@@ -252,6 +252,8 @@ export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }:
     const [open, setOpen] = useState(false);
     const [active, setActive] = useState(-1);
     const nextCaret = useRef<number | null>(null);
+    /** Whether the search changed since the box got focus; Tab completes only then. */
+    const edited = useRef(false);
 
     const { start, end, term } = termAt(value, caret);
     const { negate, field, text } = parseTerm(term);
@@ -323,6 +325,7 @@ export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }:
     }, [highlighted]);
 
     const update = (next: string, at: number) => {
+        edited.current = true;
         onChange(next);
         setCaret(at);
         setActive(-1);
@@ -364,7 +367,10 @@ export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }:
                     setOpen(true);
                 }}
                 onSelect={e => setCaret(e.currentTarget.selectionStart ?? 0)}
-                onFocus={() => setOpen(true)}
+                onFocus={() => {
+                    edited.current = false;
+                    setOpen(true);
+                }}
                 onBlur={() => setOpen(false)}
                 onKeyDown={e => {
                     if (e.key === 'Escape' && shown) {
@@ -381,9 +387,9 @@ export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }:
                     } else if (
                         shown &&
                         (e.key === 'Enter' || e.key === 'Tab') &&
-                        // Tab completes what's being typed; with nothing typed it moves on,
-                        // so tabbing through a form doesn't add a field to the search.
-                        (highlighted >= 0 || (e.key === 'Tab' && term !== ''))
+                        // Tab completes what's being typed. Without typing since focus it moves
+                        // on, so passing through a form can't rewrite a saved search.
+                        (highlighted >= 0 || (e.key === 'Tab' && term !== '' && edited.current))
                     ) {
                         const pick = suggestions[Math.max(highlighted, 0)];
                         if (!pick) return;
