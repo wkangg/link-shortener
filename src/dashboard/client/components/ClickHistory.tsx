@@ -80,7 +80,7 @@ interface ClickHistoryProps {
     search: string;
     /** Apply a search now. */
     onSearch: (search: string) => void;
-    /** Add a term (e.g. `ip:=1.2.3.4`) to the search. */
+    /** Add a term (e.g. `ip:=1.2.3.4`) to the search, or take it off if it's already there. */
     onAddTerm: (term: string) => void;
 }
 
