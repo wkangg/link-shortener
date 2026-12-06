@@ -19,7 +19,7 @@ interface TopListProps {
     refreshKey: string;
     /** useApi `keep` name while the filters are at their defaults. */
     keep?: string;
-    onSelect: (dim: string, row: TopRow) => void;
+    onSelect: (dim: string, row: TopRow, reverse: boolean) => void;
     /** Whether the row's filter is in the search, so clicking it again takes it off. */
     isActive: (dim: string, row: TopRow) => boolean;
     /** For `param`: clicking a key drills into its values instead of filtering. */
@@ -105,9 +105,9 @@ export function TopList({
                                 className="top-row"
                                 aria-pressed={drills ? undefined : isActive(dim, row)}
                                 title={`${row.clicks} clicks, ${row.visitors} unique visitors`}
-                                onClick={() => {
+                                onClick={e => {
                                     if (drills && row.value) setDrillKey(row.value);
-                                    else onSelect(dim, row);
+                                    else onSelect(dim, row, e.shiftKey);
                                 }}
                             >
                                 <span

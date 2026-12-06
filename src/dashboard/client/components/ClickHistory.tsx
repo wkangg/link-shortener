@@ -81,7 +81,7 @@ interface ClickHistoryProps {
     /** Apply a search now. */
     onSearch: (search: string) => void;
     /** Add a term (e.g. `ip:=1.2.3.4`) to the search, or take it off if it's already there. */
-    onAddTerm: (term: string) => void;
+    onAddTerm: (term: string, reverse: boolean) => void;
 }
 
 /** City and region, e.g. "Toronto, Ontario". */
@@ -160,7 +160,7 @@ const SEARCH_HELP: [string, string, runnable?: false][] = [
     ['firefox', 'any field contains “firefox”'],
     ['"new york"', 'a phrase'],
     ['ip:203.0.113 isp:comcast', 'a field contains a value'],
-    ['ip:=203.0.113.5', 'a field is exactly a value (clicking a cell or bar adds one)'],
+    ['ip:=203.0.113.5', 'click a cell or bar to match its value, or Shift-click to exclude it'],
     ['os: browser: device: model: ua: bot:', 'technology', false],
     ['country: region: city: host: lang: tz:', 'location', false],
     ['source: referrer: link: utm: query:', 'traffic', false],
@@ -199,7 +199,7 @@ interface IpCellProps {
     isp: string | null;
     /** The network name Cloudflare reports for the IP (AS organization). */
     asOrg: string | null;
-    onAddTerm: (term: string) => void;
+    onAddTerm: (term: string, reverse: boolean) => void;
 }
 
 /** An IP address: a filter button, an external ISP lookup, and a datacenter badge. */
@@ -222,7 +222,7 @@ function IpCell({
                 type="button"
                 className="cell-filter"
                 title="Search for this IP address"
-                onClick={() => onAddTerm(exactTerm('ip', ip))}
+                onClick={e => onAddTerm(exactTerm('ip', ip), e.shiftKey)}
             >
                 {breakableIp(ip)}
             </button>
@@ -256,7 +256,7 @@ function IpCell({
                     type="button"
                     className="badge"
                     title={`VPN / relay: ${vpn}`}
-                    onClick={() => onAddTerm(exactTerm('vpn', vpn))}
+                    onClick={e => onAddTerm(exactTerm('vpn', vpn), e.shiftKey)}
                 >
                     {vpnBadge(vpn)}
                 </button>
@@ -272,7 +272,7 @@ function IpCell({
                     type="button"
                     className="badge badge-danger"
                     title={`Looks automated: ${scraper}`}
-                    onClick={() => onAddTerm('is:scraper')}
+                    onClick={e => onAddTerm('is:scraper', e.shiftKey)}
                 >
                     scraper
                 </button>
@@ -294,7 +294,7 @@ function IpCell({
                         type="button"
                         className="cell-filter"
                         title={`Search for ${isp}`}
-                        onClick={() => onAddTerm(exactTerm('isp', isp))}
+                        onClick={e => onAddTerm(exactTerm('isp', isp), e.shiftKey)}
                     >
                         {isp}
                     </button>
@@ -322,7 +322,7 @@ interface HistoryRowProps {
     now: number;
     showLink: boolean;
     onToggle: (id: number) => void;
-    onAddTerm: (term: string) => void;
+    onAddTerm: (term: string, reverse: boolean) => void;
 }
 
 /** One click and its details row. Memoized so a long table isn't rebuilt on every keystroke. */
@@ -353,9 +353,10 @@ const HistoryRow = memo(({ c, isOpen, now, showLink, onToggle, onAddTerm }: Hist
                                 type="button"
                                 className="cell-filter"
                                 title="Search for this link"
-                                onClick={() =>
+                                onClick={e =>
                                     onAddTerm(
-                                        exactTerm('link', c.slug === '' ? '/' : (c.slug ?? ''))
+                                        exactTerm('link', c.slug === '' ? '/' : (c.slug ?? '')),
+                                        e.shiftKey
                                     )
                                 }
                             >
@@ -441,7 +442,9 @@ const HistoryRow = memo(({ c, isOpen, now, showLink, onToggle, onAddTerm }: Hist
                                     type="button"
                                     className="cell-filter mono"
                                     title="Search for this device fingerprint"
-                                    onClick={() => onAddTerm(exactTerm('fp', c.fingerprint ?? ''))}
+                                    onClick={e =>
+                                        onAddTerm(exactTerm('fp', c.fingerprint ?? ''), e.shiftKey)
+                                    }
                                 >
                                     ⚷ {c.fingerprint.slice(0, 10)}
                                 </button>
@@ -510,7 +513,10 @@ export function ClickHistory({
     useLayoutEffect(() => {
         addTermRef.current = onAddTerm;
     });
-    const addTerm = useCallback((term: string) => addTermRef.current(term), []);
+    const addTerm = useCallback(
+        (term: string, reverse: boolean) => addTermRef.current(term, reverse),
+        []
+    );
     useEffect(() => {
         const id = setInterval(() => setNow(Date.now()), 60_000);
         return () => clearInterval(id);

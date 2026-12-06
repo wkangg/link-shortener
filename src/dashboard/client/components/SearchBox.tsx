@@ -154,13 +154,14 @@ export function hasTerm(search: string, term: string): boolean {
     return topLevelTerms(search.trim())?.some(t => parsedTerm(t) === parsed) ?? false;
 }
 
-/** `search` without `term` where it stands on its own at the top level, or with it added (as `withTerm`). */
-export function toggleTerm(search: string, term: string): string {
-    const parsed = parsedTerm(term);
+/** Toggle a top-level term, or its opposite for a Shift-click. */
+export function toggleTerm(search: string, term: string, reverse = false): string {
+    const selected = reverse ? (term.startsWith('-') ? term.slice(1) : `-${term}`) : term;
+    const parsed = parsedTerm(selected);
     const terms = topLevelTerms(search.trim());
     return terms?.some(t => parsedTerm(t) === parsed)
         ? terms.filter(t => parsedTerm(t) !== parsed).join(' ')
-        : withTerm(search, term);
+        : withTerm(search, selected);
 }
 
 /**

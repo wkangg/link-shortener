@@ -384,6 +384,18 @@ describe('second review', () => {
         expect(hasTerm('-country:=CA', 'country:=CA')).toBe(false);
     });
 
+    test('shift-click toggles the opposite of a row filter', () => {
+        const search = 'is:qr';
+        const term = 'isp:="Example ISP"';
+        const excluded = 'is:qr -isp:="Example ISP"';
+        expect(toggleTerm(search, term, true)).toBe(excluded);
+        expect(toggleTerm(excluded, term, true)).toBe(search);
+        expect(toggleTerm('', '-has:utm_source', true)).toBe('has:utm_source');
+        expect(toggleTerm('is:qr || is:bot', 'isp:=ebox', true)).toBe(
+            '(is:qr || is:bot) -isp:=ebox'
+        );
+    });
+
     test('autocomplete splits only at && and ||', () => {
         const text = 'destination:https://x/?a=1&b';
         expect(termAt(text, text.length).term).toBe(text);
