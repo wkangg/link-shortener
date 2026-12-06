@@ -65,14 +65,16 @@ export interface Toggle {
     set: (on: boolean) => void;
 }
 
+type HistoryColumn = 'link' | 'page' | null;
+
 interface ClickHistoryProps {
     /** Stats query params (range, link, filters, bots). */
     params: URLSearchParams;
     refreshKey: string;
     /** useApi `keep` name while the filters are at their defaults. */
     keep?: string;
-    /** Hide the link column on a single link's page. */
-    showLink: boolean;
+    /** Link in the overview, Page for a pixel, neither for a short link. */
+    column: HistoryColumn;
     toggles: Toggle[];
     /** The search box text, and the search applied to the whole page. */
     text: string;
@@ -320,13 +322,13 @@ interface HistoryRowProps {
     c: ClickHistoryRow;
     isOpen: boolean;
     now: number;
-    showLink: boolean;
+    column: HistoryColumn;
     onToggle: (id: number) => void;
     onAddTerm: (term: string, reverse: boolean) => void;
 }
 
 /** One click and its details row. Memoized so a long table isn't rebuilt on every keystroke. */
-const HistoryRow = memo(({ c, isOpen, now, showLink, onToggle, onAddTerm }: HistoryRowProps) => {
+const HistoryRow = memo(({ c, isOpen, now, column, onToggle, onAddTerm }: HistoryRowProps) => {
     return (
         <>
             <tr>
@@ -344,7 +346,7 @@ const HistoryRow = memo(({ c, isOpen, now, showLink, onToggle, onAddTerm }: Hist
                         </div>
                     )}
                 </td>
-                {showLink && (
+                {column === 'link' && (
                     <td className="mono">
                         {c.slug === null ? (
                             <span className="muted">deleted</span>
@@ -362,6 +364,16 @@ const HistoryRow = memo(({ c, isOpen, now, showLink, onToggle, onAddTerm }: Hist
                             >
                                 {c.slug === '' ? '/' : c.slug}
                             </button>
+                        )}
+                        {c.page && <span className="history-sub">{c.page}</span>}
+                    </td>
+                )}
+                {column === 'page' && (
+                    <td className="mono">
+                        {c.page || (
+                            <span className="muted" title="Page not recorded">
+                                –
+                            </span>
                         )}
                     </td>
                 )}
@@ -472,7 +484,7 @@ const HistoryRow = memo(({ c, isOpen, now, showLink, onToggle, onAddTerm }: Hist
             </tr>
             {isOpen && (
                 <tr className="history-details-row">
-                    <td colSpan={showLink ? 7 : 6}>
+                    <td colSpan={column ? 7 : 6}>
                         <ClickDetails c={c} />
                     </td>
                 </tr>
@@ -485,7 +497,7 @@ export function ClickHistory({
     params,
     refreshKey,
     keep,
-    showLink,
+    column,
     toggles,
     text,
     onText,
@@ -690,15 +702,15 @@ export function ClickHistory({
             )}
             {shownClicks.length > 0 && (
                 <div className="history-scroll">
-                    <table className={`history-table click-table${showLink ? '' : ' no-link'}`}>
+                    <table className={`history-table click-table${column ? '' : ' no-link'}`}>
                         <thead>
                             <tr>
                                 <th scope="col" className="col-time">
                                     Time
                                 </th>
-                                {showLink && (
-                                    <th scope="col" className="col-link">
-                                        Link
+                                {column && (
+                                    <th scope="col" className={`col-${column}`}>
+                                        {column === 'link' ? 'Link' : 'Page'}
                                     </th>
                                 )}
                                 <th scope="col" className="col-ip">
@@ -725,7 +737,7 @@ export function ClickHistory({
                                     c={c}
                                     isOpen={open.has(c.id)}
                                     now={now}
-                                    showLink={showLink}
+                                    column={column}
                                     onToggle={toggle}
                                     onAddTerm={addTerm}
                                 />
@@ -733,7 +745,7 @@ export function ClickHistory({
                             {pending > 0 && rowHeight > 0 && (
                                 <tr className="history-pending" aria-hidden="true">
                                     <td
-                                        colSpan={showLink ? 7 : 6}
+                                        colSpan={column ? 7 : 6}
                                         style={{ height: pending * rowHeight }}
                                     />
                                 </tr>

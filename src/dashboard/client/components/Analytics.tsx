@@ -328,7 +328,7 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
                 params={params}
                 refreshKey={String(tick)}
                 keep={keep && `${keep}|clicks`}
-                showLink={linkId === undefined}
+                column={linkId === undefined ? 'link' : pages ? 'page' : null}
                 toggles={toggles}
                 text={text}
                 onText={setText}
