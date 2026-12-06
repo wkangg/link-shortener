@@ -1446,9 +1446,8 @@ button.tag {
 
 /* The click history uses fixed layout: columns take their widths from the header, not
    from every row's content, so rows added later (ClickHistory renders a long page in two
-   steps) never shift them, and a long table lays out far faster. The shares match what
-   automatic layout gave typical rows; without the Link column the rest grow in
-   proportion. Below the minimum the table scrolls sideways. */
+   steps) never shift them, and a long table lays out far faster. Device and Browser
+   share the space left by Link or Page. Below the minimum the table scrolls sideways. */
 .click-table {
     min-width: 62rem;
     table-layout: fixed;
@@ -1464,7 +1463,11 @@ button.tag {
 }
 
 .click-table .col-link {
-    width: 7%;
+    width: 10%;
+}
+
+.click-table .col-page {
+    width: 13%;
 }
 
 .click-table .col-ip {
@@ -1479,11 +1482,7 @@ button.tag {
     width: 9%;
 }
 
-.click-table .col-device {
-    width: 18%;
-}
-
-.click-table .col-browser {
+.click-table.no-link :is(.col-device, .col-browser) {
     width: 18%;
 }
 
