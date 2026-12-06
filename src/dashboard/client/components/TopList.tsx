@@ -56,12 +56,12 @@ export function TopList({
     const query = new URLSearchParams(params);
     query.set('dim', dim);
     query.set('limit', '10');
-    const { data, error } = useApi(
+    const { data, error, loading } = useApi(
         `${refreshKey}|${query}`,
         signal => api.top(query, signal),
         keep && `${keep}|${dim}`
     );
-    const rows = data?.rows ?? [];
+    const rows = data?.dim === dim ? data.rows : [];
     const max = Math.max(1, ...rows.map(r => r.clicks));
 
     return (
@@ -92,7 +92,7 @@ export function TopList({
                 )}
             </header>
             {error && <p className="panel-empty">Couldn’t load: {error.message}</p>}
-            {!error && rows.length === 0 && <p className="panel-empty">Nothing yet</p>}
+            {!error && !loading && rows.length === 0 && <p className="panel-empty">Nothing yet</p>}
             <ol className="top-rows">
                 {rows.map(row => {
                     const drills = drill && drillKey === null && Boolean(row.value);

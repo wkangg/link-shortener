@@ -26,6 +26,7 @@ const COLUMNS = {
     country: 'c.country',
     region: 'c.region',
     city: 'c.city',
+    isp: 'c.isp',
     referrer: 'c.referrer_host',
     source: 'c.source',
     os: 'c.os',

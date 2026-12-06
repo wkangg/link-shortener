@@ -118,6 +118,7 @@ export const DIMENSIONS = [
     'country',
     'region',
     'city',
+    'isp',
     'referrer',
     'source',
     'os',
