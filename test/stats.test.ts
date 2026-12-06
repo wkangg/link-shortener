@@ -101,6 +101,12 @@ beforeAll(() => {
         null,
         null
     );
+    db.run('UPDATE clicks SET isp = CASE ts WHEN ? THEN ? ELSE ? END WHERE visitor_hash = ?', [
+        T0 + HOUR,
+        'ExampleNet',
+        'EXAMPLENET',
+        'v1'
+    ]);
 });
 
 const q = (overrides: Partial<StatsQuery> = {}): StatsQuery => ({
@@ -168,6 +174,17 @@ describe('top', () => {
             visitors: 2
         });
         expect(stats.top(q(), 'source').rows.map(r => r.value)).toEqual(['X', 'Direct', 'QR']);
+    });
+
+    test('groups ISP names like the row filters and labels missing data', () => {
+        const { rows } = stats.top(q(), 'isp');
+        expect(rows).toHaveLength(2);
+        expect(rows[0]?.value?.toLowerCase()).toBe('examplenet');
+        expect(rows[0]).toMatchObject({ clicks: 2, visitors: 1 });
+        expect(rows[1]).toEqual({ value: null, label: 'Unknown', clicks: 2, visitors: 2 });
+        expect(stats.summary(q({ q: 'isp:=examplenet' })).clicks).toBe(2);
+        expect(stats.summary(q({ filters: ['isp:examplenet'] })).clicks).toBe(2);
+        expect(stats.summary(q({ q: '-has:isp' })).clicks).toBe(2);
     });
 
     test('links, QR split and query params', () => {

@@ -42,7 +42,8 @@ const PANELS: { title: string; tabs: Tab[]; drill?: boolean; linksOnly?: boolean
         tabs: [
             { dim: 'country', label: 'Countries' },
             { dim: 'region', label: 'Regions' },
-            { dim: 'city', label: 'Cities' }
+            { dim: 'city', label: 'Cities' },
+            { dim: 'isp', label: 'ISPs' }
         ]
     },
     {

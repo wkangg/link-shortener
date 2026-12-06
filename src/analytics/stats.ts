@@ -26,6 +26,7 @@ const COLUMNS = {
     country: 'c.country',
     region: 'c.region',
     city: 'c.city',
+    isp: 'c.isp COLLATE NOCASE',
     referrer: 'c.referrer_host',
     source: 'c.source',
     os: 'c.os',
@@ -605,8 +606,7 @@ export class Stats {
 
 function emptyLabel(dim: string): string {
     if (dim === 'referrer') return 'Direct / none';
-    // Views from before `via` was recorded, and images that didn't say which.
-    if (dim === 'via') return 'Unknown';
+    if (dim === 'via' || dim === 'isp') return 'Unknown';
     return '(none)';
 }
 

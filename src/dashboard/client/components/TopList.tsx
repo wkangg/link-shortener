@@ -61,7 +61,8 @@ export function TopList({
         signal => api.top(query, signal),
         keep && `${keep}|${dim}`
     );
-    const rows = data?.rows ?? [];
+    const current = data?.dim === dim ? data : undefined;
+    const rows = current?.rows ?? [];
     const max = Math.max(1, ...rows.map(r => r.clicks));
 
     return (
@@ -92,7 +93,9 @@ export function TopList({
                 )}
             </header>
             {error && <p className="panel-empty">Couldn’t load: {error.message}</p>}
-            {!error && rows.length === 0 && <p className="panel-empty">Nothing yet</p>}
+            {!error && rows.length === 0 && (
+                <p className="panel-empty">{current ? 'Nothing yet' : 'Loading…'}</p>
+            )}
             <ol className="top-rows">
                 {rows.map(row => {
                     const drills = drill && drillKey === null && Boolean(row.value);

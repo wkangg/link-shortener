@@ -550,6 +550,13 @@ describe('IP reputation', () => {
             expect(await summary('&dc=1')).toMatchObject({ clicks: 2 });
             expect(await summary('&abusive=1&dc=1')).toMatchObject({ clicks: 3 });
 
+            const isps = await r.get<TopResponse>(`/api/stats/top?dim=isp&${range()}`);
+            expect(isps.rows).toEqual([
+                { value: 'Good Mobile', label: 'Good Mobile', clicks: 1, visitors: 1 }
+            ]);
+            const ispSearch = new URLSearchParams({ q: 'isp:="Good Mobile"' });
+            expect(await summary(`&abusive=1&dc=1&${ispSearch}`)).toMatchObject({ clicks: 1 });
+
             const history = await r.get<ClickHistoryResponse>(
                 `/api/stats/clicks?${range()}&abusive=1&dc=1`
             );
