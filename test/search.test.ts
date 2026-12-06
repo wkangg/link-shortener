@@ -396,6 +396,12 @@ describe('second review', () => {
         );
     });
 
+    test('shift-click replaces the normal row filter with its opposite', () => {
+        expect(toggleTerm('is:qr ISP:="Ebox"', 'isp:=ebox', true)).toBe('is:qr -isp:=ebox');
+        expect(toggleTerm('isp:=ebox -isp:=ebox', 'isp:=ebox', true)).toBe('-isp:=ebox');
+        expect(toggleTerm('-is:qr country:=CA', '-is:qr', true)).toBe('country:=CA is:qr');
+    });
+
     test('autocomplete splits only at && and ||', () => {
         const text = 'destination:https://x/?a=1&b';
         expect(termAt(text, text.length).term).toBe(text);

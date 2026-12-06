@@ -154,11 +154,17 @@ export function hasTerm(search: string, term: string): boolean {
     return topLevelTerms(search.trim())?.some(t => parsedTerm(t) === parsed) ?? false;
 }
 
-/** Toggle a top-level term, or its opposite for a Shift-click. */
+/** Toggle a top-level term. Shift-click replaces it with its opposite, or toggles that opposite. */
 export function toggleTerm(search: string, term: string, reverse = false): string {
     const selected = reverse ? (term.startsWith('-') ? term.slice(1) : `-${term}`) : term;
-    const parsed = parsedTerm(selected);
     const terms = topLevelTerms(search.trim());
+    if (reverse && terms) {
+        const original = parsedTerm(term);
+        const others = terms.filter(t => parsedTerm(t) !== original);
+        if (others.length !== terms.length) return withTerm(others.join(' '), selected);
+    }
+
+    const parsed = parsedTerm(selected);
     return terms?.some(t => parsedTerm(t) === parsed)
         ? terms.filter(t => parsedTerm(t) !== parsed).join(' ')
         : withTerm(search, selected);
