@@ -142,29 +142,36 @@ const TOKEN_RE = new RegExp(
     'gi'
 );
 
-/** Raw top-level terms and groups, split into `&&` runs. A top-level `||` has no such split. */
-export function searchAndRuns(search: string): string[][] | null {
-    const runs: string[][] = [];
-    let terms: string[] = [];
+interface SearchSpan {
+    start: number;
+    end: number;
+}
+
+/** Ranges of top-level terms and groups, split into `&&` runs. A top-level `||` has no such split. */
+export function searchAndRuns(search: string): SearchSpan[][] | null {
+    const runs: SearchSpan[][] = [];
+    let terms: SearchSpan[] = [];
     let depth = 0;
     let groupStart = 0;
     for (const match of search.matchAll(TOKEN_RE)) {
         const [text, op] = match;
+        const start = match.index;
+        const end = start + text.length;
         if (op === '(' || op === '-(') {
-            if (depth === 0) groupStart = match.index;
+            if (depth === 0) groupStart = start;
             depth++;
         } else if (depth > 0) {
             if (op === ')') {
                 depth--;
-                if (depth === 0) terms.push(search.slice(groupStart, match.index + text.length));
+                if (depth === 0) terms.push({ start: groupStart, end });
             }
         } else if (op === '||') return null;
         else if (op === '&&') {
             runs.push(terms);
             terms = [];
-        } else terms.push(text);
+        } else terms.push({ start, end });
     }
-    if (depth > 0) terms.push(search.slice(groupStart));
+    if (depth > 0) terms.push({ start: groupStart, end: search.length });
     runs.push(terms);
     return runs;
 }

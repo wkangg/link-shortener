@@ -165,33 +165,47 @@ export function hasTerm(search: string, term: string): boolean {
 /** Replace the first matching term in place, removing other copies of the original. */
 function reverseTerm(search: string, term: string): string {
     const inverse = term.startsWith('-') ? term.slice(1) : `-${term}`;
-    const runs = searchAndRuns(search.trim());
+    const current = search.trim();
+    const runs = searchAndRuns(current);
     if (!runs) return withTerm(search, inverse);
 
     const originalKey = parsedTerm(term, true);
     const inverseKey = parsedTerm(inverse, true);
-    const terms = runs.map(run => run.map(text => ({ text, key: parsedTerm(text, true) })));
-    const allTerms = terms.flat();
-    const hasOriginal = allTerms.some(({ key }) => key === originalKey);
-    const hasInverse = allTerms.some(({ key }) => key === inverseKey);
+    const terms = runs.flatMap((terms, run) =>
+        terms.map(span => {
+            const text = current.slice(span.start, span.end);
+            return { ...span, run, text, key: parsedTerm(text, true) };
+        })
+    );
+    const hasOriginal = terms.some(({ key }) => key === originalKey);
+    const hasInverse = terms.some(({ key }) => key === inverseKey);
     if (!hasOriginal && !hasInverse) return withTerm(search, inverse);
 
     const remove = hasOriginal ? originalKey : inverseKey;
-    let replacement = hasOriginal && !hasInverse ? inverse : '';
-    return terms
-        .map(run =>
-            run
-                .map(({ text, key }) => {
-                    if (key !== remove) return text;
-                    const next = replacement;
-                    replacement = '';
-                    return next;
-                })
-                .filter(Boolean)
-                .join(' ')
-        )
-        .filter(Boolean)
-        .join(' && ');
+    let replace = hasOriginal && !hasInverse;
+    let result = '';
+    let previous: (typeof terms)[number] | undefined;
+    let removed = false;
+    for (const part of terms) {
+        let text = part.text;
+        if (part.key === remove) {
+            if (!replace) {
+                removed = true;
+                continue;
+            }
+            // Keep the spelling and quotes so a neighboring token still starts at the same boundary.
+            text = text.startsWith('-') ? text.slice(1) : `-${text}`;
+            replace = false;
+        }
+        if (previous) {
+            if (removed) result += previous.run === part.run ? ' ' : ' && ';
+            else result += current.slice(previous.end, part.start);
+        }
+        result += text;
+        previous = part;
+        removed = false;
+    }
+    return result;
 }
 
 /** Toggle a top-level term. Shift-click replaces it with its opposite, or toggles that opposite. */

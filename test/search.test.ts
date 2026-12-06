@@ -398,7 +398,7 @@ describe('second review', () => {
 
     test('shift-click replaces the normal row filter with its opposite', () => {
         expect(toggleTerm('is:qr ISP:="ExampleNet"', 'isp:=examplenet', true)).toBe(
-            'is:qr -isp:=examplenet'
+            'is:qr -ISP:="ExampleNet"'
         );
         expect(toggleTerm('isp:=examplenet -isp:=examplenet', 'isp:=examplenet', true)).toBe(
             '-isp:=examplenet'
@@ -408,13 +408,13 @@ describe('second review', () => {
 
     test('shift-click inverts an explicit AND operand and keeps the other search terms', () => {
         const flipped = toggleTerm('country:=US country:=CA&&is:qr', 'country:=CA', true);
-        expect(flipped).toBe('country:=US -country:=CA && is:qr');
+        expect(flipped).toBe('country:=US -country:=CA&&is:qr');
         expect(toggleTerm(flipped, 'country:=CA', true)).toBe('country:=US && is:qr');
     });
 
     test('shift-click matches query parameter aliases without folding the key case', () => {
         expect(toggleTerm('param.Ref:=campaign', 'query.Ref:=campaign', true)).toBe(
-            '-query.Ref:=campaign'
+            '-param.Ref:=campaign'
         );
         expect(toggleTerm('param.Ref:=campaign', 'query.ref:=campaign', true)).toBe(
             'param.Ref:=campaign -query.ref:=campaign'
@@ -429,20 +429,28 @@ describe('second review', () => {
 
     test('shift-click recognizes terms adjacent to parenthesized groups', () => {
         expect(toggleTerm('country:=CA(is:qr)&&browser:=Firefox', 'country:=CA', true)).toBe(
-            '-country:=CA (is:qr) && browser:=Firefox'
+            '-country:=CA(is:qr)&&browser:=Firefox'
         );
         expect(toggleTerm('country:="CA"-(is:qr)browser:=Firefox', 'country:=CA', true)).toBe(
-            '-country:=CA -(is:qr) browser:=Firefox'
+            '-country:="CA"-(is:qr)browser:=Firefox'
         );
-        expect(toggleTerm('(is:qr)country:=CA', 'country:=CA', true)).toBe('(is:qr) -country:=CA');
+        expect(toggleTerm('(is:qr)country:=CA', 'country:=CA', true)).toBe('(is:qr)-country:=CA');
         expect(toggleTerm('country:=CA-(is:qr)', 'country:=CA', true)).toBe(
             'country:=CA-(is:qr) -country:=CA'
         );
     });
 
+    test('shift-click preserves compact spacing in searches near the length limit', () => {
+        const search = 'country:=CA(is:qr)&&browser:='.padEnd(998, 'x');
+        expect(parseSearch(search, CLICK_DIALECT)).not.toBeNull();
+        const flipped = toggleTerm(search, 'country:=CA', true);
+        expect(flipped).toBe(`-${search}`);
+        expect(parseSearch(flipped, CLICK_DIALECT)).not.toBeNull();
+    });
+
     test('shift-click recognizes via filters with implicit exact matching', () => {
         expect(toggleTerm('via:script && is:pixel', 'via:=script', true)).toBe(
-            '-via:=script && is:pixel'
+            '-via:script && is:pixel'
         );
     });
 
