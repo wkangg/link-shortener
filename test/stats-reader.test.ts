@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
+import { rejects } from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -78,7 +79,7 @@ describe('StatsReader', () => {
         await reader.stop();
         expect(await asked).toMatchObject({ clicks: 1 });
         // A query after that is refused rather than starting a worker nothing would stop.
-        await expect(reader.summary(q())).rejects.toThrow('shut down');
+        await rejects(reader.summary(q()), /shut down/);
         db.close();
         // Windows refuses to delete a file that's still open.
         rmSync(path.join(tmp, 'stop.db'));
@@ -88,9 +89,9 @@ describe('StatsReader', () => {
         const db = openDatabase(':memory:');
         const reader = new StatsReader(db, { abuseMinScore: 25 });
         expect(await reader.summary(q())).toEqual({ clicks: 0, visitors: 0, previous: null });
-        await expect(reader.summary(q({ q: 'is:nope' }))).rejects.toBeInstanceOf(BadQueryError);
+        await rejects(reader.summary(q({ q: 'is:nope' })), BadQueryError);
         await reader.stop();
-        await expect(reader.summary(q())).rejects.toThrow('shut down');
+        await rejects(reader.summary(q()), /shut down/);
     });
 });
 
@@ -128,7 +129,7 @@ describe('StatsReader pool', () => {
         try {
             const crashed = reader.summary(q({ q: 'crash!' }));
             const queued = reader.summary(q());
-            await expect(crashed).rejects.toThrow('Stats worker');
+            await rejects(crashed, /Stats worker/);
             expect(await queued).toMatchObject({ clicks: 1 });
             expect(await reader.summary(q())).toMatchObject({ clicks: 1 });
             expect(reader.workers).toBe(1);
@@ -149,7 +150,7 @@ describe('StatsReader pool', () => {
             const dropped = reader.for(gone.signal).summary(q({ q: 'slow!' }));
             const next = reader.summary(q());
             gone.abort();
-            await expect(dropped).rejects.toThrow(/abort/i);
+            await rejects(dropped, /abort/i);
             await first;
             expect(await next).toMatchObject({ clicks: 1 });
             // The dropped query never held the worker.
@@ -191,7 +192,7 @@ describe('StatsReader pool', () => {
         ];
         const stopped = reader.stop();
         try {
-            await expect(reader.summary(q())).rejects.toThrow('shut down');
+            await rejects(reader.summary(q()), /shut down/);
             await stopped;
             expect(reader.workers).toBe(0);
             for (const answer of await Promise.all(asked)) {

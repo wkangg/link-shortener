@@ -384,6 +384,76 @@ describe('second review', () => {
         expect(hasTerm('-country:=CA', 'country:=CA')).toBe(false);
     });
 
+    test('shift-click toggles the opposite of a row filter', () => {
+        const search = 'is:qr';
+        const term = 'isp:="Example ISP"';
+        const excluded = 'is:qr -isp:="Example ISP"';
+        expect(toggleTerm(search, term, true)).toBe(excluded);
+        expect(toggleTerm(excluded, term, true)).toBe(search);
+        expect(toggleTerm('', '-has:utm_source', true)).toBe('has:utm_source');
+        expect(toggleTerm('is:qr || is:bot', 'isp:=examplenet', true)).toBe(
+            '(is:qr || is:bot) -isp:=examplenet'
+        );
+    });
+
+    test('shift-click replaces the normal row filter with its opposite', () => {
+        expect(toggleTerm('is:qr ISP:="ExampleNet"', 'isp:=examplenet', true)).toBe(
+            'is:qr -ISP:="ExampleNet"'
+        );
+        expect(toggleTerm('isp:=examplenet -isp:=examplenet', 'isp:=examplenet', true)).toBe(
+            '-isp:=examplenet'
+        );
+        expect(toggleTerm('-is:qr country:=CA', '-is:qr', true)).toBe('is:qr country:=CA');
+    });
+
+    test('shift-click inverts an explicit AND operand and keeps the other search terms', () => {
+        const flipped = toggleTerm('country:=US country:=CA&&is:qr', 'country:=CA', true);
+        expect(flipped).toBe('country:=US -country:=CA&&is:qr');
+        expect(toggleTerm(flipped, 'country:=CA', true)).toBe('country:=US && is:qr');
+    });
+
+    test('shift-click matches query parameter aliases without folding the key case', () => {
+        expect(toggleTerm('param.Ref:=campaign', 'query.Ref:=campaign', true)).toBe(
+            '-param.Ref:=campaign'
+        );
+        expect(toggleTerm('param.Ref:=campaign', 'query.ref:=campaign', true)).toBe(
+            'param.Ref:=campaign -query.ref:=campaign'
+        );
+    });
+
+    test('shift-click replaces an active term before an unfinished quote', () => {
+        expect(toggleTerm('country:=CA city:"New', 'country:=CA', true)).toBe(
+            '-country:=CA city:"New'
+        );
+    });
+
+    test('shift-click recognizes terms adjacent to parenthesized groups', () => {
+        expect(toggleTerm('country:=CA(is:qr)&&browser:=Firefox', 'country:=CA', true)).toBe(
+            '-country:=CA(is:qr)&&browser:=Firefox'
+        );
+        expect(toggleTerm('country:="CA"-(is:qr)browser:=Firefox', 'country:=CA', true)).toBe(
+            '-country:="CA"-(is:qr)browser:=Firefox'
+        );
+        expect(toggleTerm('(is:qr)country:=CA', 'country:=CA', true)).toBe('(is:qr)-country:=CA');
+        expect(toggleTerm('country:=CA-(is:qr)', 'country:=CA', true)).toBe(
+            'country:=CA-(is:qr) -country:=CA'
+        );
+    });
+
+    test('shift-click preserves compact spacing in searches near the length limit', () => {
+        const search = 'country:=CA(is:qr)&&browser:='.padEnd(998, 'x');
+        expect(parseSearch(search, CLICK_DIALECT)).not.toBeNull();
+        const flipped = toggleTerm(search, 'country:=CA', true);
+        expect(flipped).toBe(`-${search}`);
+        expect(parseSearch(flipped, CLICK_DIALECT)).not.toBeNull();
+    });
+
+    test('shift-click recognizes via filters with implicit exact matching', () => {
+        expect(toggleTerm('via:script && is:pixel', 'via:=script', true)).toBe(
+            '-via:script && is:pixel'
+        );
+    });
+
     test('autocomplete splits only at && and ||', () => {
         const text = 'destination:https://x/?a=1&b';
         expect(termAt(text, text.length).term).toBe(text);

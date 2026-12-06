@@ -5,6 +5,7 @@ import {
     describeSearch,
     parseSearch,
     quoteValue,
+    searchAndRuns,
     type SearchDialect,
     tokenize
 } from '../../../analytics/search.ts';
@@ -138,13 +139,20 @@ function topLevelTerms(search: string): string[] | null {
  * `os:=iOS`. Values ignore case like the server's NOCASE and LIKE, which fold only A–Z;
  * query parameter keys keep theirs (they're in `field`).
  */
-function parsedTerm(text: string): string {
+function parsedTerm(text: string, resolveAlias = false): string {
     return JSON.stringify(
-        tokenize(text).map(token =>
-            'value' in token
-                ? { ...token, value: token.value.replaceAll(/[A-Z]/g, c => c.toLowerCase()) }
-                : token
-        )
+        tokenize(text).map(token => {
+            if ('op' in token) return token;
+            let { field, value } = token;
+            value = value.replaceAll(/[A-Z]/g, c => c.toLowerCase());
+            if (resolveAlias && field !== null) {
+                field = CLICK_DIALECT.aliases?.[field] ?? field.replace(/^param\./, 'query.');
+                if (field === 'is' || field === 'has')
+                    value = CLICK_DIALECT.aliases?.[value] ?? value;
+                if (field === 'via' && value.startsWith('=')) value = value.slice(1);
+            }
+            return { ...token, field, value };
+        })
     );
 }
 
@@ -154,10 +162,57 @@ export function hasTerm(search: string, term: string): boolean {
     return topLevelTerms(search.trim())?.some(t => parsedTerm(t) === parsed) ?? false;
 }
 
-/** `search` without `term` where it stands on its own at the top level, or with it added (as `withTerm`). */
-export function toggleTerm(search: string, term: string): string {
-    const parsed = parsedTerm(term);
+/** Replace the first matching term in place, removing other copies of the original. */
+function reverseTerm(search: string, term: string): string {
+    const inverse = term.startsWith('-') ? term.slice(1) : `-${term}`;
+    const current = search.trim();
+    const runs = searchAndRuns(current);
+    if (!runs) return withTerm(search, inverse);
+
+    const originalKey = parsedTerm(term, true);
+    const inverseKey = parsedTerm(inverse, true);
+    const terms = runs.flatMap((terms, run) =>
+        terms.map(span => {
+            const text = current.slice(span.start, span.end);
+            return { ...span, run, text, key: parsedTerm(text, true) };
+        })
+    );
+    const hasOriginal = terms.some(({ key }) => key === originalKey);
+    const hasInverse = terms.some(({ key }) => key === inverseKey);
+    if (!hasOriginal && !hasInverse) return withTerm(search, inverse);
+
+    const remove = hasOriginal ? originalKey : inverseKey;
+    let replace = hasOriginal && !hasInverse;
+    let result = '';
+    let previous: (typeof terms)[number] | undefined;
+    let removed = false;
+    for (const part of terms) {
+        let text = part.text;
+        if (part.key === remove) {
+            if (!replace) {
+                removed = true;
+                continue;
+            }
+            // Keep the spelling and quotes so a neighboring token still starts at the same boundary.
+            text = text.startsWith('-') ? text.slice(1) : `-${text}`;
+            replace = false;
+        }
+        if (previous) {
+            if (removed) result += previous.run === part.run ? ' ' : ' && ';
+            else result += current.slice(previous.end, part.start);
+        }
+        result += text;
+        previous = part;
+        removed = false;
+    }
+    return result;
+}
+
+/** Toggle a top-level term. Shift-click replaces it with its opposite, or toggles that opposite. */
+export function toggleTerm(search: string, term: string, reverse = false): string {
+    if (reverse) return reverseTerm(search, term);
     const terms = topLevelTerms(search.trim());
+    const parsed = parsedTerm(term);
     return terms?.some(t => parsedTerm(t) === parsed)
         ? terms.filter(t => parsedTerm(t) !== parsed).join(' ')
         : withTerm(search, term);

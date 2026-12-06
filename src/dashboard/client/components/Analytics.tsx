@@ -148,7 +148,8 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
         setText(next);
         setSearch(next.trim());
     };
-    const addTerm = (term: string) => applySearch(toggleTerm(text, term));
+    const addTerm = (term: string, reverse: boolean) =>
+        applySearch(toggleTerm(text, term, reverse));
     // Bumped every 30 s so open dashboards stay current.
     const [tick, setTick] = useState(0);
     const [now, setNow] = useState(() => Date.now());
@@ -205,10 +206,10 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
         keep && `${keep}|series`
     );
 
-    const selectRow = (dim: string, row: TopRow) => {
+    const selectRow = (dim: string, row: TopRow, reverse: boolean) => {
         if (dim === 'link' && linkId !== undefined) return;
         // Clicking the row again takes its filter back off.
-        applySearch(toggleTerm(text, searchTerm(dim, row)));
+        addTerm(searchTerm(dim, row), reverse);
     };
     const isRowActive = (dim: string, row: TopRow) =>
         !(dim === 'link' && linkId !== undefined) && hasTerm(text, searchTerm(dim, row));

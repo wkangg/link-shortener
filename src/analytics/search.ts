@@ -142,6 +142,40 @@ const TOKEN_RE = new RegExp(
     'gi'
 );
 
+interface SearchSpan {
+    start: number;
+    end: number;
+}
+
+/** Ranges of top-level terms and groups, split into `&&` runs. A top-level `||` has no such split. */
+export function searchAndRuns(search: string): SearchSpan[][] | null {
+    const runs: SearchSpan[][] = [];
+    let terms: SearchSpan[] = [];
+    let depth = 0;
+    let groupStart = 0;
+    for (const match of search.matchAll(TOKEN_RE)) {
+        const [text, op] = match;
+        const start = match.index;
+        const end = start + text.length;
+        if (op === '(' || op === '-(') {
+            if (depth === 0) groupStart = start;
+            depth++;
+        } else if (depth > 0) {
+            if (op === ')') {
+                depth--;
+                if (depth === 0) terms.push({ start: groupStart, end });
+            }
+        } else if (op === '||') return null;
+        else if (op === '&&') {
+            runs.push(terms);
+            terms = [];
+        } else terms.push({ start, end });
+    }
+    if (depth > 0) terms.push({ start: groupStart, end: search.length });
+    runs.push(terms);
+    return runs;
+}
+
 /**
  * Splits into terms and operators, keeping "quoted phrases" (also as `field:"a value"`)
  * together. `field:""` is an empty value; `field:"` with nothing after it yet is skipped.

@@ -1,5 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, describe, expect, test } from 'bun:test';
+import { rejects } from 'node:assert/strict';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -35,7 +36,7 @@ describe('database', () => {
         copy.close();
 
         // VACUUM INTO refuses to overwrite; the worker's error reaches the caller.
-        await expect(copyDatabase(db, target)).rejects.toThrow();
+        await rejects(copyDatabase(db, target));
     });
 
     test('creates the file, enables WAL and applies migrations', () => {
