@@ -391,15 +391,40 @@ describe('second review', () => {
         expect(toggleTerm(search, term, true)).toBe(excluded);
         expect(toggleTerm(excluded, term, true)).toBe(search);
         expect(toggleTerm('', '-has:utm_source', true)).toBe('has:utm_source');
-        expect(toggleTerm('is:qr || is:bot', 'isp:=ebox', true)).toBe(
-            '(is:qr || is:bot) -isp:=ebox'
+        expect(toggleTerm('is:qr || is:bot', 'isp:=examplenet', true)).toBe(
+            '(is:qr || is:bot) -isp:=examplenet'
         );
     });
 
     test('shift-click replaces the normal row filter with its opposite', () => {
-        expect(toggleTerm('is:qr ISP:="Ebox"', 'isp:=ebox', true)).toBe('is:qr -isp:=ebox');
-        expect(toggleTerm('isp:=ebox -isp:=ebox', 'isp:=ebox', true)).toBe('-isp:=ebox');
-        expect(toggleTerm('-is:qr country:=CA', '-is:qr', true)).toBe('country:=CA is:qr');
+        expect(toggleTerm('is:qr ISP:="ExampleNet"', 'isp:=examplenet', true)).toBe(
+            'is:qr -isp:=examplenet'
+        );
+        expect(toggleTerm('isp:=examplenet -isp:=examplenet', 'isp:=examplenet', true)).toBe(
+            '-isp:=examplenet'
+        );
+        expect(toggleTerm('-is:qr country:=CA', '-is:qr', true)).toBe('is:qr country:=CA');
+    });
+
+    test('shift-click inverts an explicit AND operand and keeps the other search terms', () => {
+        const flipped = toggleTerm('country:=US country:=CA&&is:qr', 'country:=CA', true);
+        expect(flipped).toBe('country:=US -country:=CA && is:qr');
+        expect(toggleTerm(flipped, 'country:=CA', true)).toBe('country:=US && is:qr');
+    });
+
+    test('shift-click matches query parameter aliases without folding the key case', () => {
+        expect(toggleTerm('param.Ref:=campaign', 'query.Ref:=campaign', true)).toBe(
+            '-query.Ref:=campaign'
+        );
+        expect(toggleTerm('param.Ref:=campaign', 'query.ref:=campaign', true)).toBe(
+            'param.Ref:=campaign -query.ref:=campaign'
+        );
+    });
+
+    test('shift-click replaces an active term before an unfinished quote', () => {
+        expect(toggleTerm('country:=CA city:"New', 'country:=CA', true)).toBe(
+            '-country:=CA city:"New'
+        );
     });
 
     test('autocomplete splits only at && and ||', () => {

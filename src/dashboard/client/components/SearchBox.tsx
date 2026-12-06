@@ -104,13 +104,10 @@ export function withTerm(search: string, term: string): string {
     return `${topLevelTerms(current) === null ? `(${current})` : current} ${term}`;
 }
 
-/**
- * The terms AND-ed at the top level of `search`: split at whitespace outside quotes and
- * brackets. Null when `||` or `&&` joins them there, since taking one out would leave
- * the operator dangling.
- */
-function topLevelTerms(search: string): string[] | null {
-    const terms: string[] = [];
+/** Split top-level terms into runs joined by `&&`. A top-level `||` makes the search indivisible. */
+function topLevelRuns(search: string): string[][] | null {
+    const runs: string[][] = [];
+    let terms: string[] = [];
     let depth = 0;
     let quoted = false;
     let start = 0;
@@ -123,14 +120,27 @@ function topLevelTerms(search: string): string[] | null {
         else if (c === '(') depth++;
         else if (c === ')') depth = Math.max(0, depth - 1);
         else if (depth > 0) continue;
-        else if (search.startsWith('||', i) || search.startsWith('&&', i)) return null;
-        else if (/\s/.test(c)) {
+        else if (search.startsWith('||', i)) return null;
+        else if (search.startsWith('&&', i)) {
+            if (i > start) terms.push(search.slice(start, i));
+            runs.push(terms);
+            terms = [];
+            i++;
+            start = i + 1;
+        } else if (/\s/.test(c)) {
             if (i > start) terms.push(search.slice(start, i));
             start = i + 1;
         }
     }
     if (start < search.length) terms.push(search.slice(start));
-    return terms;
+    runs.push(terms);
+    return runs;
+}
+
+/** The space-separated top-level terms, when no explicit operator joins them. */
+function topLevelTerms(search: string): string[] | null {
+    const runs = topLevelRuns(search);
+    return runs?.length === 1 ? (runs[0] ?? null) : null;
 }
 
 /**
@@ -138,13 +148,19 @@ function topLevelTerms(search: string): string[] | null {
  * `os:=iOS`. Values ignore case like the server's NOCASE and LIKE, which fold only A–Z;
  * query parameter keys keep theirs (they're in `field`).
  */
-function parsedTerm(text: string): string {
+function parsedTerm(text: string, resolveAlias = false): string {
     return JSON.stringify(
-        tokenize(text).map(token =>
-            'value' in token
-                ? { ...token, value: token.value.replaceAll(/[A-Z]/g, c => c.toLowerCase()) }
-                : token
-        )
+        tokenize(text).map(token => {
+            if ('op' in token) return token;
+            let { field, value } = token;
+            value = value.replaceAll(/[A-Z]/g, c => c.toLowerCase());
+            if (resolveAlias && field !== null) {
+                field = CLICK_DIALECT.aliases?.[field] ?? field.replace(/^param\./, 'query.');
+                if (field === 'is' || field === 'has')
+                    value = CLICK_DIALECT.aliases?.[value] ?? value;
+            }
+            return { ...token, field, value };
+        })
     );
 }
 
@@ -154,20 +170,46 @@ export function hasTerm(search: string, term: string): boolean {
     return topLevelTerms(search.trim())?.some(t => parsedTerm(t) === parsed) ?? false;
 }
 
+/** Replace the first matching term in place, removing other copies of the original. */
+function reverseTerm(search: string, term: string): string {
+    const inverse = term.startsWith('-') ? term.slice(1) : `-${term}`;
+    const runs = topLevelRuns(search.trim());
+    if (!runs) return withTerm(search, inverse);
+
+    const originalKey = parsedTerm(term, true);
+    const inverseKey = parsedTerm(inverse, true);
+    const terms = runs.map(run => run.map(text => ({ text, key: parsedTerm(text, true) })));
+    const allTerms = terms.flat();
+    const hasOriginal = allTerms.some(({ key }) => key === originalKey);
+    const hasInverse = allTerms.some(({ key }) => key === inverseKey);
+    if (!hasOriginal && !hasInverse) return withTerm(search, inverse);
+
+    const remove = hasOriginal ? originalKey : inverseKey;
+    let replacement = hasOriginal && !hasInverse ? inverse : '';
+    return terms
+        .map(run =>
+            run
+                .map(({ text, key }) => {
+                    if (key !== remove) return text;
+                    const next = replacement;
+                    replacement = '';
+                    return next;
+                })
+                .filter(Boolean)
+                .join(' ')
+        )
+        .filter(Boolean)
+        .join(' && ');
+}
+
 /** Toggle a top-level term. Shift-click replaces it with its opposite, or toggles that opposite. */
 export function toggleTerm(search: string, term: string, reverse = false): string {
-    const selected = reverse ? (term.startsWith('-') ? term.slice(1) : `-${term}`) : term;
+    if (reverse) return reverseTerm(search, term);
     const terms = topLevelTerms(search.trim());
-    if (reverse && terms) {
-        const original = parsedTerm(term);
-        const others = terms.filter(t => parsedTerm(t) !== original);
-        if (others.length !== terms.length) return withTerm(others.join(' '), selected);
-    }
-
-    const parsed = parsedTerm(selected);
+    const parsed = parsedTerm(term);
     return terms?.some(t => parsedTerm(t) === parsed)
         ? terms.filter(t => parsedTerm(t) !== parsed).join(' ')
-        : withTerm(search, selected);
+        : withTerm(search, term);
 }
 
 /**
