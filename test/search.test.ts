@@ -427,6 +427,25 @@ describe('second review', () => {
         );
     });
 
+    test('shift-click recognizes terms adjacent to parenthesized groups', () => {
+        expect(toggleTerm('country:=CA(is:qr)&&browser:=Firefox', 'country:=CA', true)).toBe(
+            '-country:=CA (is:qr) && browser:=Firefox'
+        );
+        expect(toggleTerm('country:="CA"-(is:qr)browser:=Firefox', 'country:=CA', true)).toBe(
+            '-country:=CA -(is:qr) browser:=Firefox'
+        );
+        expect(toggleTerm('(is:qr)country:=CA', 'country:=CA', true)).toBe('(is:qr) -country:=CA');
+        expect(toggleTerm('country:=CA-(is:qr)', 'country:=CA', true)).toBe(
+            'country:=CA-(is:qr) -country:=CA'
+        );
+    });
+
+    test('shift-click recognizes via filters with implicit exact matching', () => {
+        expect(toggleTerm('via:script && is:pixel', 'via:=script', true)).toBe(
+            '-via:=script && is:pixel'
+        );
+    });
+
     test('autocomplete splits only at && and ||', () => {
         const text = 'destination:https://x/?a=1&b';
         expect(termAt(text, text.length).term).toBe(text);

@@ -5,6 +5,7 @@ import {
     describeSearch,
     parseSearch,
     quoteValue,
+    searchAndRuns,
     type SearchDialect,
     tokenize
 } from '../../../analytics/search.ts';
@@ -104,10 +105,13 @@ export function withTerm(search: string, term: string): string {
     return `${topLevelTerms(current) === null ? `(${current})` : current} ${term}`;
 }
 
-/** Split top-level terms into runs joined by `&&`. A top-level `||` makes the search indivisible. */
-function topLevelRuns(search: string): string[][] | null {
-    const runs: string[][] = [];
-    let terms: string[] = [];
+/**
+ * The terms AND-ed at the top level of `search`: split at whitespace outside quotes and
+ * brackets. Null when `||` or `&&` joins them there, since taking one out would leave
+ * the operator dangling.
+ */
+function topLevelTerms(search: string): string[] | null {
+    const terms: string[] = [];
     let depth = 0;
     let quoted = false;
     let start = 0;
@@ -120,27 +124,14 @@ function topLevelRuns(search: string): string[][] | null {
         else if (c === '(') depth++;
         else if (c === ')') depth = Math.max(0, depth - 1);
         else if (depth > 0) continue;
-        else if (search.startsWith('||', i)) return null;
-        else if (search.startsWith('&&', i)) {
-            if (i > start) terms.push(search.slice(start, i));
-            runs.push(terms);
-            terms = [];
-            i++;
-            start = i + 1;
-        } else if (/\s/.test(c)) {
+        else if (search.startsWith('||', i) || search.startsWith('&&', i)) return null;
+        else if (/\s/.test(c)) {
             if (i > start) terms.push(search.slice(start, i));
             start = i + 1;
         }
     }
     if (start < search.length) terms.push(search.slice(start));
-    runs.push(terms);
-    return runs;
-}
-
-/** The space-separated top-level terms, when no explicit operator joins them. */
-function topLevelTerms(search: string): string[] | null {
-    const runs = topLevelRuns(search);
-    return runs?.length === 1 ? (runs[0] ?? null) : null;
+    return terms;
 }
 
 /**
@@ -158,6 +149,7 @@ function parsedTerm(text: string, resolveAlias = false): string {
                 field = CLICK_DIALECT.aliases?.[field] ?? field.replace(/^param\./, 'query.');
                 if (field === 'is' || field === 'has')
                     value = CLICK_DIALECT.aliases?.[value] ?? value;
+                if (field === 'via' && value.startsWith('=')) value = value.slice(1);
             }
             return { ...token, field, value };
         })
@@ -173,7 +165,7 @@ export function hasTerm(search: string, term: string): boolean {
 /** Replace the first matching term in place, removing other copies of the original. */
 function reverseTerm(search: string, term: string): string {
     const inverse = term.startsWith('-') ? term.slice(1) : `-${term}`;
-    const runs = topLevelRuns(search.trim());
+    const runs = searchAndRuns(search.trim());
     if (!runs) return withTerm(search, inverse);
 
     const originalKey = parsedTerm(term, true);
