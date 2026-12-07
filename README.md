@@ -315,7 +315,7 @@ A `link.clicked` event looks like this:
 ### Delivery
 
 - **At least once.** An event is stored in the same transaction as its click, so it survives restarts. Use `webhook-id` to drop duplicates.
-- **A short delay.** Endpoints that leave out datacenter, scraper or abusive traffic get each click about 10 s late, because those verdicts arrive after the click. Other endpoints get it within about a second.
+- **A short delay.** Endpoints with a filter get each click about 10 s late (longer while an IP lookup or device report it reads is still to come), because verdicts arrive after the click. Endpoints without a filter get it within about a second.
 - **Retries.** A non-2xx response or a timeout (10 s) is retried after 1 min, 5 min, 30 min, 2 h, 6 h and 12 h. After that the event is marked failed. An endpoint that has failed for 3 days straight is turned off.
 - **Private networks are refused.** In production, URLs that resolve to loopback, private or link-local addresses are rejected when saved and again before every send.
 - The delivery log keeps finished events for 7 days.

@@ -447,10 +447,14 @@ export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }:
                         setActive((highlighted + step + suggestions.length) % suggestions.length);
                     } else if (
                         shown &&
-                        (e.key === 'Enter' || e.key === 'Tab') &&
-                        // Tab completes what's being typed. Without typing since focus or a click
-                        // it moves on, so passing through a form can't rewrite a saved search.
-                        (highlighted >= 0 || (e.key === 'Tab' && term !== '' && edited.current))
+                        // Enter takes the highlighted suggestion. Tab completes only what's being
+                        // typed: without typing since focus or a click it moves on, so passing
+                        // through a form (even over a hovered suggestion) can't rewrite a search.
+                        (e.key === 'Enter'
+                            ? highlighted >= 0
+                            : e.key === 'Tab' &&
+                              edited.current &&
+                              (highlighted >= 0 || term !== ''))
                     ) {
                         const pick = suggestions[Math.max(highlighted, 0)];
                         if (!pick) return;
