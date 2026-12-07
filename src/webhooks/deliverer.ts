@@ -2,16 +2,18 @@
 // time, and are retried with backoff until they are delivered or give up.
 import type { Database } from 'bun:sqlite';
 
-import type { WebhookKind, WebhookSkipCategory } from '../shared/types.ts';
+import { compileSearch, type Condition } from '../analytics/search.ts';
+import type { WebhookKind } from '../shared/types.ts';
 import { clicksMessage, DISCORD_INTERVAL_MS, discordWaitMs, testMessage } from './discord.ts';
+import { SETTLE_DELAY_MS } from './outbox.ts';
 import {
     type ClickReader,
     createClickReader,
     type LinkClickedEvent,
     linkClickedEvent,
     lookupVerdictAt,
+    REPORT_RECHECK_MS,
     scraperVerdictAt,
-    skipReason,
     testEvent,
     type WebhookEvent
 } from './payload.ts';
@@ -33,6 +35,8 @@ const MAINTENANCE_INTERVAL_MS = 60_000;
 export const PAUSE_AFTER_ERROR_MS = 60_000;
 /** Events a standard endpoint's worker sends before giving its slot to the next endpoint. */
 export const STANDARD_BATCH = 20;
+/** Events a standard endpoint's worker looks at per turn, sent or not. */
+const MAX_SEEN = 200;
 /** Due events read per Discord message; past 10 they are summarized. */
 const DISCORD_BATCH = 200;
 const MAX_ERROR = 300;
@@ -72,8 +76,19 @@ interface DueRow {
     kind: WebhookKind;
     url: string;
     secret: string | null;
-    skip: string;
     include_ip: number;
+    filter: string | null;
+    created_at: number;
+}
+
+interface CompiledFilter {
+    condition: Condition | null;
+    /** It reads verdicts the IP's reputation lookup can change. */
+    lookup: boolean;
+    /** It reads the scraper verdict, or the VPN label the verdict can clear. */
+    scraper: boolean;
+    /** The search no longer accepts it. */
+    invalid: boolean;
 }
 
 /** What one attempt came to. */
@@ -96,6 +111,8 @@ export class WebhookDeliverer {
     readonly #discordBusy = new Map<number, Promise<void>>();
     /** Earliest time each Discord endpoint may get its next message. */
     readonly #discordNext = new Map<number, number>();
+    /** Compiled endpoint filters, by query. */
+    readonly #filters = new Map<string, CompiledFilter>();
     #timer: ReturnType<typeof setInterval> | null = null;
     #stopping = false;
     #lastMaintenance = 0;
@@ -175,10 +192,21 @@ export class WebhookDeliverer {
 
     async #drainStandard(endpointId: number): Promise<void> {
         const next = this.#dueQuery('ev.endpoint_id = ?');
-        for (let sent = 0; sent < STANDARD_BATCH && !this.#stopping; sent++) {
+        // Only requests count: events skipped or put off for a verdict are one UPDATE
+        // each, and a burst of them mustn't hold up the clicks that do get sent.
+        let sent = 0;
+        for (let seen = 0; sent < STANDARD_BATCH && seen < MAX_SEEN && !this.#stopping; seen++) {
             const row = next.get(this.#opts.now(), endpointId, 1);
             if (!row) return;
-            await this.#attempt(row);
+            const outcome = await this.#attempt(row);
+            if (outcome === 'delivered' || outcome === 'failed') {
+                sent++;
+            } else {
+                // Skips and deferrals never wait on the network, so let redirects run between them.
+                await new Promise(resolve => {
+                    setImmediate(resolve);
+                });
+            }
         }
     }
 
@@ -212,7 +240,7 @@ export class WebhookDeliverer {
     #dueQuery(where: string) {
         return this.#db.query<DueRow, number[]>(
             `SELECT ev.id, ev.type, ev.click_id, ev.event_id, ev.attempts, ev.endpoint_id,
-                    e.kind, e.url, e.secret, e.skip, e.include_ip
+                    e.kind, e.url, e.secret, e.include_ip, e.filter, ev.created_at
              FROM webhook_events ev JOIN webhook_endpoints e ON e.id = ev.endpoint_id
              WHERE ev.status = 'pending' AND ev.due_at <= ? AND e.enabled = 1 AND ${where}
              ORDER BY ev.due_at, ev.id LIMIT ?`
@@ -234,7 +262,7 @@ export class WebhookDeliverer {
             .run(now, this.#opts.maxPending);
     }
 
-    async #attempt(row: DueRow): Promise<void> {
+    async #attempt(row: DueRow): Promise<Outcome['kind']> {
         let outcome: Outcome;
         try {
             outcome = await this.#deliver(row);
@@ -242,6 +270,7 @@ export class WebhookDeliverer {
             outcome = { kind: 'failed', status: null, error: errorMessage(error) };
         }
         this.#record(row, outcome);
+        return outcome.kind;
     }
 
     async #deliver(row: DueRow): Promise<Outcome> {
@@ -318,16 +347,70 @@ export class WebhookDeliverer {
         const click = this.#readClick(row.click_id);
         if (!click) return { reason: 'Click was deleted' };
         if (click.slug === null || click.url === null) return { reason: 'Link was deleted' };
-        const skip = new Set(JSON.parse(row.skip) as WebhookSkipCategory[]);
-        const reason = skipReason(click, skip, this.#opts.abuseMinScore);
-        if (reason) return { reason: `Skipped: ${reason}` };
-        const lookupAt = lookupVerdictAt(click, skip, this.#lookupPending, now);
-        if (lookupAt !== null) return { dueAt: lookupAt };
-        const verdictAt = scraperVerdictAt(click, skip);
-        if (verdictAt !== null && verdictAt > now) return { dueAt: verdictAt };
+        if (row.filter !== null) {
+            const filter = this.#filter(row.filter);
+            if (filter.invalid) return { reason: 'Skipped: the filter is no longer valid' };
+            // A filter added after the click was queued still waits for late verdicts.
+            const settled = row.created_at + SETTLE_DELAY_MS;
+            if (settled > now) return { dueAt: settled };
+            // Wait for the verdicts the filter reads, then check it.
+            if (filter.lookup) {
+                const lookupAt = lookupVerdictAt(click, this.#lookupPending, now);
+                if (lookupAt !== null) return { dueAt: lookupAt };
+            }
+            if (filter.scraper) {
+                const verdictAt = scraperVerdictAt(click);
+                if (verdictAt !== null && verdictAt > now) {
+                    return { dueAt: Math.min(verdictAt, now + REPORT_RECHECK_MS) };
+                }
+            }
+            if (!this.#matches(row.click_id, filter.condition)) {
+                return { reason: 'Skipped: didn’t match the filter' };
+            }
+        }
         return linkClickedEvent(
             { ...click, slug: click.slug, url: click.url },
             { shortOrigin: this.#opts.shortOrigin, includeIp: row.include_ip === 1, now }
+        );
+    }
+
+    /** An endpoint's filter, compiled once per query. */
+    #filter(query: string): CompiledFilter {
+        let filter = this.#filters.get(query);
+        if (!filter) {
+            let condition: Condition | null = null;
+            let invalid = false;
+            // Saved filters were checked; one the search no longer accepts sends nothing.
+            try {
+                condition = compileSearch(query, this.#opts.abuseMinScore).condition;
+            } catch {
+                invalid = true;
+            }
+            const sql = condition?.sql ?? '';
+            filter = {
+                condition,
+                // The reputation lookup sets the ISP, datacenter flag and abuse score,
+                // and through the datacenter flag the scraper and VPN labels.
+                lookup: /\bc\.(isp|is_datacenter|abuse_score|scraper|vpn)\b/.test(sql),
+                // A scraper verdict clears a hosting IP's provisional VPN label.
+                scraper: /\bc\.(scraper|vpn)\b/.test(sql),
+                invalid
+            };
+            if (this.#filters.size >= 100) this.#filters.clear();
+            this.#filters.set(query, filter);
+        }
+        return filter;
+    }
+
+    /** Whether the click matches a compiled filter. */
+    #matches(clickId: number, condition: Condition | null): boolean {
+        if (condition === null) return true;
+        return (
+            this.#db
+                .query<{ n: number }, (string | number)[]>(
+                    `SELECT EXISTS (SELECT 1 FROM clicks c WHERE c.id = ? AND (${condition.sql})) AS n`
+                )
+                .get(clickId, ...condition.params)?.n === 1
         );
     }
 

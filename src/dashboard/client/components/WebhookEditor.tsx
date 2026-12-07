@@ -1,24 +1,23 @@
-import { type FormEvent, useRef, useState } from 'react';
+import { type FormEvent, useId, useMemo, useRef, useState } from 'react';
 
 import { isDiscordWebhookUrl } from '../../../shared/discord.ts';
-import {
-    DEFAULT_WEBHOOK_SKIP,
-    WEBHOOK_SKIP_CATEGORIES,
-    type WebhookEndpoint,
-    type WebhookSkipCategory
-} from '../../../shared/types.ts';
+import { DEFAULT_WEBHOOK_FILTER, type WebhookEndpoint } from '../../../shared/types.ts';
 import { api, ApiRequestError } from '../api.ts';
 import { Dialog, DialogClose, type DialogHandle } from './Dialog.tsx';
 import { LinkPicker, type PickedLink } from './LinkPicker.tsx';
+import { clickSyntax, SearchBox, type SearchSyntax } from './SearchBox.tsx';
 import { useToast } from './Toast.tsx';
 
-const SKIP_LABELS: Record<WebhookSkipCategory, string> = {
-    bot: 'Bots and crawlers',
-    datacenter: 'Datacenter and hosting IPs',
-    scraper: 'Scrapers',
-    abusive: 'Abusive IPs',
-    vpn: 'VPN, Tor and relays'
-};
+/** The click search, with value suggestions from the last 30 days of clicks. */
+function filterSyntax(): SearchSyntax {
+    const to = Date.now();
+    const params = new URLSearchParams({ from: String(to - 30 * 86_400_000), to: String(to) });
+    return { ...clickSyntax(params), label: 'Filter clicks', placeholder: 'e.g. region:ontario' };
+}
+
+function capitalize(text: string): string {
+    return text.charAt(0).toUpperCase() + text.slice(1);
+}
 
 export const KIND_LABELS = { standard: 'Signed JSON', discord: 'Discord' } as const;
 
@@ -38,10 +37,12 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
     const [allLinks, setAllLinks] = useState(endpoint ? endpoint.allLinks : !forLink);
     const [links, setLinks] = useState<PickedLink[]>(endpoint?.links ?? (forLink ? [forLink] : []));
     const [tags, setTags] = useState(endpoint?.tags.join(', ') ?? '');
-    const [skip, setSkip] = useState<Set<WebhookSkipCategory>>(
-        () => new Set(endpoint?.skip ?? DEFAULT_WEBHOOK_SKIP)
-    );
     const [includeIp, setIncludeIp] = useState(endpoint?.includeIp ?? false);
+    const [filter, setFilter] = useState(
+        endpoint ? (endpoint.filter ?? '') : DEFAULT_WEBHOOK_FILTER
+    );
+    const syntax = useMemo(() => filterSyntax(), []);
+    const filterErrorId = useId();
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [saving, setSaving] = useState(false);
     const [secret, setSecret] = useState<string | null>(null);
@@ -62,8 +63,8 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
                 .split(',')
                 .map(t => t.trim())
                 .filter(t => t !== ''),
-            skip: WEBHOOK_SKIP_CATEGORIES.filter(c => skip.has(c)),
-            includeIp
+            includeIp,
+            filter: filter.trim() || null
         };
         try {
             if (endpoint) {
@@ -85,16 +86,22 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
             // button back to its idle label would flicker during that.
             setSaving(false);
             if (error instanceof ApiRequestError) {
-                const fieldErrors: Record<string, string> = { form: error.message };
+                const fieldErrors: Record<string, string> = {};
                 for (const issue of error.issues ?? []) {
-                    fieldErrors[issue.path.split('.')[0] ?? issue.path] = issue.message;
+                    fieldErrors[issue.path.split('.')[0] || 'form'] = issue.message;
                 }
+                if (Object.keys(fieldErrors).length === 0) fieldErrors.form = error.message;
                 setErrors(fieldErrors);
             } else {
                 setErrors({ form: String(error) });
             }
         }
     };
+
+    // A field's error shows under it while it's on screen, else at the end of the form.
+    const onScreen = new Set(allLinks ? ['url', 'filter'] : ['url', 'filter', 'tags']);
+    const offScreen = Object.entries(errors).find(([f]) => f !== 'form' && !onScreen.has(f));
+    const formError = errors.form ?? (offScreen && `${capitalize(offScreen[0])}: ${offScreen[1]}`);
 
     if (secret) return <SecretDialog secret={secret} onClose={onClose} />;
 
@@ -185,31 +192,32 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
                         </div>
                     )}
                 </fieldset>
-                <fieldset className="webhook-skip">
-                    <legend>Don’t send clicks from</legend>
-                    {WEBHOOK_SKIP_CATEGORIES.map(category => (
-                        <label className="checkbox" key={category}>
-                            <input
-                                type="checkbox"
-                                checked={skip.has(category)}
-                                onChange={e => {
-                                    const checked = e.target.checked;
-                                    setSkip(current => {
-                                        const next = new Set(current);
-                                        if (checked) next.add(category);
-                                        else next.delete(category);
-                                        return next;
-                                    });
-                                }}
-                            />
-                            {SKIP_LABELS[category]}
-                        </label>
-                    ))}
-                    <small className="muted">
-                        Datacenter, scraper and abuse verdicts can take a few seconds, so skipping
-                        any of them delays each click by 10 seconds.
-                    </small>
-                </fieldset>
+                <div className="field">
+                    <span>Only clicks matching</span>
+                    <div>
+                        <SearchBox
+                            value={filter}
+                            onChange={setFilter}
+                            onCommit={setFilter}
+                            syntax={syntax}
+                            errorId={errors.filter ? filterErrorId : undefined}
+                        />
+                    </div>
+                    {errors.filter ? (
+                        <small className="field-error" id={filterErrorId}>
+                            {errors.filter}
+                        </small>
+                    ) : (
+                        <small className="muted">
+                            Uses the click history’s search. The default leaves out bots, datacenter
+                            IPs, scrapers and abusive IPs; add e.g. <code>region:ontario</code> or{' '}
+                            <code>-is:vpn</code>, or clear it to send every click. With a filter,
+                            each click waits 10 seconds so verdicts are in, and longer while one it
+                            reads is still to come: up to 10 minutes for an IP lookup, 11 for a
+                            browser that doesn’t report back.
+                        </small>
+                    )}
+                </div>
                 <label className="checkbox track-device">
                     <input
                         type="checkbox"
@@ -225,7 +233,7 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
                         </small>
                     </span>
                 </label>
-                {errors.form && <p className="error">{errors.form}</p>}
+                {formError && <p className="error">{formError}</p>}
                 <div className="button-row spread">
                     <span />
                     <span className="button-row">

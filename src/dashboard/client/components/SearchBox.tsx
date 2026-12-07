@@ -294,10 +294,12 @@ interface SearchBoxProps {
     syntax: SearchSyntax;
     /** What the applied search found, shown at the end of the input; omitted until known. */
     count?: { label: string; stale: boolean };
+    /** The id of an error shown for this search outside the box; marks the input invalid. */
+    errorId?: string;
 }
 
 /** A search input with suggestions for field names, flags and common values. */
-export function SearchBox({ value, onChange, onCommit, syntax, count }: SearchBoxProps) {
+export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }: SearchBoxProps) {
     const listId = useId();
     const input = useRef<HTMLInputElement>(null);
     const list = useRef<HTMLUListElement>(null);
@@ -305,6 +307,8 @@ export function SearchBox({ value, onChange, onCommit, syntax, count }: SearchBo
     const [open, setOpen] = useState(false);
     const [active, setActive] = useState(-1);
     const nextCaret = useRef<number | null>(null);
+    /** Whether the search changed since the box got focus or was clicked; Tab completes only then. */
+    const edited = useRef(false);
 
     const { start, end, term } = termAt(value, caret);
     const { negate, field, text } = parseTerm(term);
@@ -358,6 +362,9 @@ export function SearchBox({ value, onChange, onCommit, syntax, count }: SearchBo
     const shown = open && suggestions.length > 0;
     const explained = interpretation(value, syntax.dialect);
     const highlighted = shown && active < suggestions.length ? active : -1;
+    const describedBy =
+        [errorId, explained && !shown ? `${listId}-explain` : null].filter(Boolean).join(' ') ||
+        undefined;
 
     // Put the caret after an accepted suggestion once the new value has rendered.
     useLayoutEffect(() => {
@@ -373,6 +380,7 @@ export function SearchBox({ value, onChange, onCommit, syntax, count }: SearchBo
     }, [highlighted]);
 
     const update = (next: string, at: number) => {
+        edited.current = true;
         onChange(next);
         setCaret(at);
         setActive(-1);
@@ -400,7 +408,9 @@ export function SearchBox({ value, onChange, onCommit, syntax, count }: SearchBo
                 aria-expanded={shown}
                 aria-controls={listId}
                 aria-autocomplete="list"
-                aria-describedby={explained ? `${listId}-explain` : undefined}
+                aria-describedby={describedBy}
+                aria-invalid={errorId ? true : undefined}
+                aria-errormessage={errorId}
                 aria-activedescendant={highlighted >= 0 ? `${listId}-${highlighted}` : undefined}
                 value={value}
                 placeholder={syntax.placeholder}
@@ -412,7 +422,16 @@ export function SearchBox({ value, onChange, onCommit, syntax, count }: SearchBo
                     setOpen(true);
                 }}
                 onSelect={e => setCaret(e.currentTarget.selectionStart ?? 0)}
-                onFocus={() => setOpen(true)}
+                onFocus={() => {
+                    edited.current = false;
+                    setActive(-1);
+                    setOpen(true);
+                }}
+                // A click moves the caret to another term, which wasn't being typed.
+                onMouseDown={() => {
+                    edited.current = false;
+                    setActive(-1);
+                }}
                 onBlur={() => setOpen(false)}
                 onKeyDown={e => {
                     if (e.key === 'Escape' && shown) {
@@ -428,7 +447,14 @@ export function SearchBox({ value, onChange, onCommit, syntax, count }: SearchBo
                         setActive((highlighted + step + suggestions.length) % suggestions.length);
                     } else if (
                         shown &&
-                        ((e.key === 'Enter' && highlighted >= 0) || e.key === 'Tab')
+                        // Enter takes the highlighted suggestion. Tab completes only what's being
+                        // typed: without typing since focus or a click it moves on, so passing
+                        // through a form (even over a hovered suggestion) can't rewrite a search.
+                        (e.key === 'Enter'
+                            ? highlighted >= 0
+                            : e.key === 'Tab' &&
+                              edited.current &&
+                              (highlighted >= 0 || term !== ''))
                     ) {
                         const pick = suggestions[Math.max(highlighted, 0)];
                         if (!pick) return;

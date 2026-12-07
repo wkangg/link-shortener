@@ -56,6 +56,13 @@ async function statusOf(method: string, path: string, body?: unknown): Promise<n
     return res.status;
 }
 
+/** A crawler's click on /crawled; how many webhook events there are then. */
+async function crawl(): Promise<number | undefined> {
+    await t.click('/crawled', { 'user-agent': 'Googlebot/2.1' });
+    t.app.clicks.flush();
+    return t.db.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM webhook_events').get()?.n;
+}
+
 const create = (body: Record<string, unknown>) =>
     send<WebhookEndpointCreated>('POST', '/api/webhooks', body);
 
@@ -80,7 +87,7 @@ describe('webhook endpoints API', () => {
             allLinks: true,
             links: [],
             tags: [],
-            skip: ['bot', 'datacenter', 'scraper', 'abusive'],
+            filter: '-is:bot -is:datacenter -is:scraper -is:abusive',
             includeIp: false,
             counts: { pending: 0, delivered: 0, skipped: 0, failed: 0 },
             lastEvent: null
@@ -125,12 +132,12 @@ describe('webhook endpoints API', () => {
         expect(notDiscord.status).toBe(400);
         expect(notDiscord.body.error).toContain('discord.com/api/webhooks');
 
-        const badSkip = await send<ApiError>('POST', '/api/webhooks', {
+        // `skip` was folded into `filter`.
+        const skip = await send<ApiError>('POST', '/api/webhooks', {
             url: 'https://hooks.example/in',
-            skip: ['humans']
+            skip: ['bot']
         });
-        expect(badSkip.status).toBe(400);
-        expect(badSkip.body.issues?.[0]?.path).toBe('skip.0');
+        expect(skip.status).toBe(400);
 
         const extra = await send<ApiError>('POST', '/api/webhooks', {
             url: 'https://hooks.example/in',
@@ -139,19 +146,71 @@ describe('webhook endpoints API', () => {
         expect(extra.status).toBe(400);
     });
 
+    test('a filter is checked, saved, and cleared when blank', async () => {
+        const bad = await send<ApiError>('POST', '/api/webhooks', {
+            url: 'https://hooks.example/in',
+            filter: 'colour:red'
+        });
+        expect(bad.status).toBe(400);
+        expect(bad.body.issues?.[0]?.path).toBe('filter');
+        expect(bad.body.error).toContain('Unknown search field');
+
+        // The live search skips a field with no value yet; a saved one would send everything.
+        const unfinished = await send<ApiError>('POST', '/api/webhooks', {
+            url: 'https://hooks.example/in',
+            filter: 'region:'
+        });
+        expect(unfinished.status).toBe(400);
+        expect(unfinished.body.issues?.[0]?.path).toBe('filter');
+
+        // An open quote would drop the term, or swallow the rest of the filter.
+        for (const filter of ['region:"', '-is:bot region:"new york', 'region:=', '-region:=']) {
+            const open = await send<ApiError>('POST', '/api/webhooks', {
+                url: 'https://hooks.example/in',
+                filter
+            });
+            expect(open.status).toBe(400);
+            expect(open.body.issues?.[0]?.path).toBe('filter');
+        }
+
+        // An empty value is a value.
+        const blank = await create({ url: 'https://hooks.example/in', filter: 'region:=""' });
+        expect(blank.body.filter).toBe('region:=""');
+
+        // Operators with nothing to search for would send every click; blank means that.
+        for (const filter of ['()', '||', '-(']) {
+            const nothing = await send<ApiError>('POST', '/api/webhooks', {
+                url: 'https://hooks.example/in',
+                filter
+            });
+            expect(nothing.status).toBe(400);
+            expect(nothing.body.issues?.[0]?.path).toBe('filter');
+        }
+
+        const created = await create({
+            url: 'https://hooks.example/in',
+            filter: ' region:ontario '
+        });
+        expect(created.body.filter).toBe('region:ontario');
+        const cleared = await send<WebhookEndpoint>('PATCH', `/api/webhooks/${created.body.id}`, {
+            filter: '  '
+        });
+        expect(cleared.body.filter).toBeNull();
+    });
+
     test('update, turn off (skipping the queue) and back on', async () => {
-        const created = await create({ url: 'https://hooks.example/in', skip: [] });
+        const created = await create({ url: 'https://hooks.example/in', filter: null });
         const id = created.body.id;
         const updated = await send<WebhookEndpoint>('PATCH', `/api/webhooks/${id}`, {
             description: 'CRM',
             tags: ['Promo', 'promo'],
-            skip: ['bot', 'vpn'],
+            filter: '-is:bot -is:vpn',
             includeIp: true
         });
         expect(updated.body).toMatchObject({
             description: 'CRM',
             tags: ['promo'],
-            skip: ['bot', 'vpn'],
+            filter: '-is:bot -is:vpn',
             includeIp: true
         });
 
@@ -416,8 +475,16 @@ describe('webhook endpoints API', () => {
         expect(t.app.outbox.active).toBe(false);
     });
 
+    test('bots are queued again once the filter stops leaving them out', async () => {
+        const created = await create({ url: 'https://hooks.example/in', filter: '-is:bot' });
+        await send('POST', '/api/links', { url: 'https://example.com', slug: 'crawled' });
+        expect(await crawl()).toBe(0);
+        await send('PATCH', `/api/webhooks/${created.body.id}`, { filter: 'is:bot' });
+        expect(await crawl()).toBe(1);
+    });
+
     test('a click reaches the endpoint end to end', async () => {
-        await create({ url: 'https://hooks.example/in', skip: ['bot'] });
+        await create({ url: 'https://hooks.example/in', filter: null });
         const link = await send<Link>('POST', '/api/links', {
             url: 'https://example.com/landing',
             slug: 'hooked'
