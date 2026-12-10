@@ -19,6 +19,7 @@ const LINK: CachedLink = {
     expiresAt: null,
     track: false,
     complete: false,
+    blank: false,
     pixel: false,
     emailImage: false
 };
@@ -240,6 +241,19 @@ describe('device tracking', () => {
         const { get } = setup({ s: TRACKED, c: { ...TRACKED, complete: true } });
         expect(await get('/s').text()).toContain(',C=0;');
         expect(await get('/c').text()).toContain(',C=1;');
+    });
+
+    test('a blank page has no text or title but still forwards', async () => {
+        const { get } = setup({ s: TRACKED, b: { ...TRACKED, blank: true } });
+        const shown = await get('/s').text();
+        expect(shown).toContain('<title>');
+        expect(shown).toContain('Redirecting to');
+        const blank = await get('/b').text();
+        expect(blank).not.toContain('<title>');
+        expect(blank).not.toContain('Redirecting to');
+        expect(blank).toContain('content="light dark"');
+        expect(blank).toContain('http-equiv="refresh"');
+        expect(blank).toContain('<script>var D=');
     });
 
     test('bots and HEAD still get the plain redirect', () => {

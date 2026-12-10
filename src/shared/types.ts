@@ -76,6 +76,8 @@ export interface Link {
     trackDevice: boolean;
     /** Whether that page prefers speed or complete data. */
     trackMode: TrackMode;
+    /** That page shows nothing, so it looks like the browser is still loading. */
+    blankPage: boolean;
     /** Pixels only: the email image records views. */
     emailImage: boolean;
     tags: string[];

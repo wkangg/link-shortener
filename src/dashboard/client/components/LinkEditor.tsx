@@ -54,6 +54,7 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
     const [expires, setExpires] = useState(toLocalInput(link.expiresAt));
     const [trackDevice, setTrackDevice] = useState(link.trackDevice);
     const [trackMode, setTrackMode] = useState<TrackMode>(link.trackMode);
+    const [blankPage, setBlankPage] = useState(link.blankPage);
     const [utm, setUtm] = useState(() => utmOf(link.url));
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [saving, setSaving] = useState(false);
@@ -90,7 +91,8 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
                           url: withUtm(url.trim(), utm),
                           redirectType,
                           trackDevice,
-                          trackMode
+                          trackMode,
+                          blankPage
                       }
             );
             onSaved(saved);
@@ -261,6 +263,23 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
                             With speed, a fast destination can cut the slowest checks short; those
                             clicks are marked partial. Complete data is rarely partial.
                         </small>
+                    </label>
+                )}
+                {!site && trackDevice && (
+                    <label className="checkbox track-device">
+                        <input
+                            type="checkbox"
+                            checked={blankPage}
+                            onChange={e => setBlankPage(e.target.checked)}
+                        />
+                        <span>
+                            Blank redirect page
+                            <small>
+                                Shows an empty page instead of “Redirecting to …”, so it looks like
+                                the browser is still loading. With complete data, visitors may stare
+                                at a blank page for up to a second.
+                            </small>
+                        </span>
                     </label>
                 )}
                 {errors.form && <p className="error">{errors.form}</p>}
