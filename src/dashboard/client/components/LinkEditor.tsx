@@ -277,7 +277,8 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
                             <small>
                                 Shows an empty page instead of “Redirecting to …”, so it looks like
                                 the browser is still loading. With complete data, visitors may stare
-                                at a blank page for up to a second.
+                                at a blank page for up to 1.5 s. Not for downloads or app-store
+                                links: the page stays up, blank, after the hand-off.
                             </small>
                         </span>
                     </label>
