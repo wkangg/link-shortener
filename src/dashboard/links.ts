@@ -35,6 +35,7 @@ interface LinkRow {
     archived: number;
     track_device: number;
     track_mode: TrackMode;
+    blank_page: number;
     email_image: number;
     created_at: number;
     updated_at: number;
@@ -179,8 +180,8 @@ export class LinkRepo {
     create(input: CreateLinkInput): Link {
         const now = this.#now();
         const insert = this.#db.query<{ id: number }, (string | number | null)[]>(
-            `INSERT INTO links (kind, slug, url, title, redirect_type, expires_at, track_device, track_mode, email_image, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`
+            `INSERT INTO links (kind, slug, url, title, redirect_type, expires_at, track_device, track_mode, blank_page, email_image, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`
         );
         const custom = input.slug ?? null;
         if (input.kind === 'pixel') {
@@ -205,6 +206,7 @@ export class LinkRepo {
                         input.expiresAt ?? null,
                         input.trackDevice ? 1 : 0,
                         input.trackMode ?? 'speed',
+                        input.blankPage ? 1 : 0,
                         input.emailImage ? 1 : 0,
                         now,
                         now
@@ -256,6 +258,7 @@ export class LinkRepo {
         if (patch.archived !== undefined) column('archived', patch.archived ? 1 : 0);
         if (patch.trackDevice !== undefined) column('track_device', patch.trackDevice ? 1 : 0);
         if (patch.trackMode !== undefined) column('track_mode', patch.trackMode);
+        if (patch.blankPage !== undefined) column('blank_page', patch.blankPage ? 1 : 0);
         if (patch.emailImage !== undefined) column('email_image', patch.emailImage ? 1 : 0);
         column('updated_at', this.#now());
 
@@ -486,6 +489,7 @@ function toLink(row: LinkRow, tags: string[]): Link {
         archived: row.archived === 1,
         trackDevice: row.track_device === 1,
         trackMode: row.track_mode,
+        blankPage: row.blank_page === 1,
         emailImage: row.email_image === 1,
         tags,
         createdAt: row.created_at,

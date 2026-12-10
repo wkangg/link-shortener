@@ -292,6 +292,24 @@ describe('detailed device tracking', () => {
         expect(bad.status).toBe(400);
     });
 
+    test('the blank page is off by default and can be turned on', async () => {
+        const created = await send('POST', '/api/links', {
+            url: 'https://example.com/blank',
+            slug: 'blank',
+            trackDevice: true
+        });
+        const link = (await created.json()) as Link;
+        expect(link.blankPage).toBe(false);
+        const shown = await t.click('/blank', { 'user-agent': SAFARI });
+        expect(await shown.text()).toContain('Redirecting to');
+        const updated = await send('PATCH', `/api/links/${link.id}`, { blankPage: true });
+        expect(((await updated.json()) as Link).blankPage).toBe(true);
+        const blank = await t.click('/blank', { 'user-agent': SAFARI });
+        const page = await blank.text();
+        expect(page).not.toContain('Redirecting to');
+        expect(page).toContain('<script>var D=');
+    });
+
     test('tracked link reports signals that land on the click', async () => {
         const created = await send('POST', '/api/links', {
             url: 'https://example.com/dev',
@@ -411,7 +429,7 @@ describe('about', () => {
         expect(about.database).toMatchObject({
             path: '',
             walBytes: 0,
-            migration: '0006_webhook_filter.sql',
+            migration: '0007_blank_page.sql',
             sqliteVersion: expect.stringMatching(/^3\./)
         });
         expect(about.database.sizeBytes).toBeGreaterThan(0);

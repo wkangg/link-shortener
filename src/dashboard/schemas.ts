@@ -28,6 +28,7 @@ export function linkSchemas(shortHost: string) {
         archived: z.boolean(),
         trackDevice: z.boolean(),
         trackMode: z.enum(['speed', 'complete']),
+        blankPage: z.boolean(),
         emailImage: z.boolean(),
         tags: z
             .array(tag)
@@ -55,6 +56,7 @@ export function linkSchemas(shortHost: string) {
                 expiresAt: fields.expiresAt.optional(),
                 trackDevice: fields.trackDevice.optional(),
                 trackMode: fields.trackMode.optional(),
+                blankPage: fields.blankPage.optional(),
                 emailImage: fields.emailImage.optional(),
                 tags: fields.tags.optional()
             })
@@ -93,6 +95,7 @@ export function linkSchemas(shortHost: string) {
             archived: fields.archived.optional(),
             trackDevice: fields.trackDevice.optional(),
             trackMode: fields.trackMode.optional(),
+            blankPage: fields.blankPage.optional(),
             emailImage: fields.emailImage.optional(),
             tags: fields.tags.optional()
         })

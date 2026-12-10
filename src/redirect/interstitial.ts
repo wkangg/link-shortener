@@ -516,19 +516,31 @@ function jsString(value: string): string {
     return JSON.stringify(value).replaceAll('<', `${String.fromCodePoint(92)}u003c`);
 }
 
-/** `complete`: finish probing and report before forwarding (the link's track_mode). */
-export function interstitialHtml(destination: string, token: string, complete = false): string {
+/**
+ * `complete`: finish probing and report before forwarding (the link's track_mode).
+ * `blank`: show nothing (no text, no title), so it looks like the browser is still
+ * loading; the color scheme follows the visitor's, so dark mode doesn't flash white.
+ */
+export function interstitialHtml(
+    destination: string,
+    token: string,
+    complete = false,
+    blank = false
+): string {
     const href = escapeHtml(destination);
+    const visible = blank
+        ? '<meta name="color-scheme" content="light dark">\n</head><body>'
+        : `<title>Redirecting…</title>
+<style>body{font:15px system-ui,sans-serif;color:#666;display:grid;place-items:center;min-height:90vh;margin:0}a{color:inherit}</style>
+</head><body>
+<p>Redirecting to <a href="${href}">${escapeHtml(hostOf(destination))}</a>…</p>`;
     return `<!doctype html>
 <html><head><meta charset="utf-8">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer-when-downgrade">
 <meta name="viewport" content="width=device-width">
 <meta http-equiv="refresh" content="3;url=${href}">
-<title>Redirecting…</title>
-<style>body{font:15px system-ui,sans-serif;color:#666;display:grid;place-items:center;min-height:90vh;margin:0}a{color:inherit}</style>
-</head><body>
-<p>Redirecting to <a href="${href}">${escapeHtml(hostOf(destination))}</a>…</p>
+${visible}
 <script>var D=${jsString(destination)},T=${jsString(token)},P=${jsString(SIGNALS_PATH)},C=${complete ? 1 : 0};${CLOAKED_SCRIPT}</script>
 </body></html>`;
 }

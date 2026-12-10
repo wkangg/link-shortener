@@ -280,7 +280,7 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
                 query,
                 token
             });
-            if (token) return interstitial(destination, token, link.complete);
+            if (token) return interstitial(destination, token, link.complete, link.blank);
         }
 
         return redirect(destination, link.status);
@@ -356,8 +356,13 @@ async function receiveSignals(req: Request, clicks: ClickSink, ts: number): Prom
     return new Response(null, { status: 204, headers: { 'Cache-Control': NO_STORE } });
 }
 
-function interstitial(destination: string, token: string, complete: boolean): Response {
-    return new Response(interstitialHtml(destination, token, complete), {
+function interstitial(
+    destination: string,
+    token: string,
+    complete: boolean,
+    blank: boolean
+): Response {
+    return new Response(interstitialHtml(destination, token, complete, blank), {
         status: 200,
         headers: {
             'Content-Type': 'text/html; charset=utf-8',

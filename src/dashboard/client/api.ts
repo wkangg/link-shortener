@@ -84,6 +84,7 @@ interface LinkInput {
     archived?: boolean;
     trackDevice?: boolean;
     trackMode?: TrackMode;
+    blankPage?: boolean;
     emailImage?: boolean;
 }
 

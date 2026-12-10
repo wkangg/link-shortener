@@ -11,6 +11,8 @@ export interface CachedLink {
     track: boolean;
     /** That page finishes probing before forwarding (track_mode = 'complete'). */
     complete: boolean;
+    /** That page shows nothing (blank_page). */
+    blank: boolean;
     /** A pixel (kind = 'pixel'): no redirect, only the script tag and email image. */
     pixel: boolean;
     /** A pixel's email image records views. */
