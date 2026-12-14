@@ -135,6 +135,21 @@ describe('database', () => {
         db.close();
     });
 
+    test('token expiry searches pending clicks by time and reports look up individual tokens', () => {
+        const db = openDatabase(':memory:');
+        const plan = (where: string) =>
+            db
+                .query<{ detail: string }, []>(
+                    `EXPLAIN QUERY PLAN UPDATE clicks SET token = NULL WHERE ${where} RETURNING id`
+                )
+                .all()
+                .map(r => r.detail)
+                .join('\n');
+        expect(plan('token IS NOT NULL AND ts < 1000')).toContain('clicks_pending_ts');
+        expect(plan("token = 'report' AND ts >= 1000")).toContain('clicks_token');
+        db.close();
+    });
+
     test('pingDatabase is false once closed', () => {
         const db = openDatabase(':memory:');
         db.close();
