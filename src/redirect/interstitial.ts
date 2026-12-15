@@ -38,11 +38,9 @@ var CODECS=${JSON.stringify(CODECS.map(([mime]) => mime))},FONTS=${JSON.stringif
 var n=navigator,s={t:T},sent=false,left=false,probed=false,pending=0;
 function tryit(f){try{return f()}catch(e){}}
 function hash(t){var h=0x811c9dc5;for(var i=0;i<t.length;i++){h^=t.charCodeAt(i);h=Math.imul(h,16777619)}return (h>>>0).toString(16)}
-// Leave right after the first paint, then probe while the destination loads. This page
-// stays up until the destination's response arrives (for good, if it's a download), and
-// pagehide sends whatever has been collected by then. Leaving before the first paint
-// would stop animation frames, which the refresh rate needs. Scheduled before anything
-// that could throw, so the visitor is always sent on.
+// Speed mode starts navigation immediately, even if that stops the animation frames
+// needed to measure refresh rate. The page stays up until the destination responds
+// (for good, if it's a download), and pagehide sends what was collected by then.
 function go(){
   if(left)return;
   left=true;
@@ -86,7 +84,8 @@ else if(C){
   setTimeout(runProbe,100);
   leaveWhenReported();
 }
-else if(document.visibilityState==='visible'){
+else if(!D&&document.visibilityState==='visible'){
+  // Only a tracked site's own page waits for paint here. It has no destination.
   requestAnimationFrame(function(){setTimeout(go,0)});
   setTimeout(go,100);
 }else go();

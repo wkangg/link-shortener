@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { runInNewContext } from 'node:vm';
 
 import { emailPixelSnippet, noscriptSnippet } from '../src/dashboard/client/siteSnippet.ts';
 import { type CachedLink, LinkCache } from '../src/redirect/cache.ts';
@@ -11,6 +12,8 @@ import {
     takeQrFlag
 } from '../src/redirect/handler.ts';
 import type { RawClick } from '../src/shared/types.ts';
+
+const noop = () => {};
 
 const LINK: CachedLink = {
     id: 7,
@@ -237,10 +240,33 @@ describe('device tracking', () => {
         );
     });
 
-    test("the page carries the link's tracking mode", async () => {
+    test('only active speed-mode pages navigate before the first frame or timer', async () => {
         const { get } = setup({ s: TRACKED, c: { ...TRACKED, complete: true } });
-        expect(await get('/s').text()).toContain(',C=0;');
-        expect(await get('/c').text()).toContain(',C=1;');
+        const immediate = async (path: string, prerendering = false) => {
+            const html = await get(path).text();
+            const script = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1];
+            if (!script) throw new Error('Missing interstitial script');
+            const destinations: string[] = [];
+            runInNewContext(script, {
+                atob,
+                navigator: {},
+                location: { replace: (url: string) => destinations.push(url) },
+                document: {
+                    visibilityState: 'visible',
+                    prerendering,
+                    addEventListener: noop,
+                    createElement: () => ({ style: {} }),
+                    body: { appendChild: noop }
+                },
+                addEventListener: noop,
+                requestAnimationFrame: noop,
+                setTimeout: noop
+            });
+            return destinations;
+        };
+        expect(await immediate('/s')).toEqual([TRACKED.url]);
+        expect(await immediate('/c')).toEqual([]);
+        expect(await immediate('/s', true)).toEqual([]);
     });
 
     test('a blank page has no text or title but still forwards', async () => {
