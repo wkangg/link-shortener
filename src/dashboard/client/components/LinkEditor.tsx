@@ -256,12 +256,13 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
                                 Speed: forward at once, record while the destination loads
                             </option>
                             <option value="complete">
-                                Complete data: record everything first (about 0.5–1 s slower)
+                                Complete data: send the report before forwarding
                             </option>
                         </select>
                         <small className="muted">
-                            With speed, a fast destination can cut the slowest checks short; those
-                            clicks are marked partial. Complete data is rarely partial.
+                            A fast destination can cut Speed checks short. Complete data waits for
+                            checks up to a timeout, but includes Bluetooth only if ready. Unfinished
+                            checks mark the click partial.
                         </small>
                     </label>
                 )}

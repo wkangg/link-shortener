@@ -114,7 +114,6 @@ var tasks=[
     return window.PublicKeyCredential&&PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable
       ?PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then(function(v){s.biometrics=v}):0;
   }),
-  tryit(function(){return n.bluetooth&&n.bluetooth.getAvailability?n.bluetooth.getAvailability().then(function(v){s.bluetooth=v}):0}),
   tryit(keyboard),
   tryit(audio),
   tryit(voices),
@@ -131,6 +130,19 @@ var tasks=[
     bait.remove();
   })
 ];
+function track(p){
+  pending++;
+  return Promise.resolve(p).catch(function(){}).then(function(){pending--});
+}
+// Bluetooth can take seconds. In Complete mode count it for partial reports, but
+// don't hold up navigation once the other checks finish.
+var bluetooth=tryit(function(){
+  if(n.bluetooth&&n.bluetooth.getAvailability)return n.bluetooth.getAvailability().then(function(v){s.bluetooth=v});
+});
+if(bluetooth){
+  if(C)track(bluetooth);
+  else tasks.push(bluetooth);
+}
 // The synchronous probes.
 function probe(){
 s.screen=screen.width+'x'+screen.height+'@'+(Math.round(devicePixelRatio*100)/100);
@@ -452,7 +464,7 @@ function webgpu(){
     });
   });
 }
-// Sent once (the server takes one report per token): when every probe is done or
+// Sent once (the server takes one report per token): when the tasks finish or
 // 0.5 s after the synchronous ones, or earlier if the page is going away.
 function send(){
   if(sent)return;
@@ -462,7 +474,7 @@ function send(){
   // Headless Chrome denies notifications while the permission API still says "prompt".
   if(s.automation&&window.Notification&&Notification.permission==='denied'&&s.permissions&&s.permissions.notifications==='prompt')
     s.automation.push('notification permission mismatch');
-  // Some async probes hadn't finished (the visitor left, or the 0.5 s limit): their fields are missing.
+  // Unfinished probes, including best-effort Bluetooth, leave their fields out.
   s.partial=pending>0;
   // Compared with the server's clock when the report arrives.
   s.clock=Date.now();
@@ -472,10 +484,7 @@ function send(){
 }
 // Once the refresh rate has its frames (or isn't measured), the synchronous probes can run.
 Promise.resolve(tasks[1]).catch(function(){}).then(function(){if(left)setTimeout(runProbe,0)});
-Promise.race([
-  Promise.all(tasks.map(function(p){pending++;return Promise.resolve(p).catch(function(){}).then(function(){pending--})})),
-  capped
-]).then(send);
+Promise.race([Promise.all(tasks.map(track)),capped]).then(send);
 })();`;
 
 const XOR_KEY = 'k7Qd';

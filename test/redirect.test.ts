@@ -269,6 +269,68 @@ describe('device tracking', () => {
         expect(await immediate('/s', true)).toEqual([]);
     });
 
+    test('only complete mode reports without waiting for Bluetooth alone', async () => {
+        const { get } = setup({ s: TRACKED, c: { ...TRACKED, complete: true } });
+        const run = async (path: string, getAvailability?: () => Promise<boolean>) => {
+            const script = /<script>([\s\S]*?)<\/script>/.exec(await get(path).text())?.[1];
+            if (!script) throw new Error('Missing interstitial script');
+            const events: unknown[] = [];
+            const battery = Promise.withResolvers<{ level: number }>();
+            runInNewContext(script, {
+                atob,
+                navigator: {
+                    bluetooth: { getAvailability },
+                    getBattery: () => battery.promise,
+                    sendBeacon: (_: string, body: string) => {
+                        events.push(JSON.parse(body));
+                        return true;
+                    }
+                },
+                location: { replace: (url: string) => events.push(url) },
+                document: {
+                    visibilityState: 'visible',
+                    addEventListener: noop,
+                    createElement: () => ({ style: {}, remove: noop }),
+                    body: { appendChild: noop }
+                },
+                addEventListener: noop,
+                getComputedStyle: () => ({}),
+                requestAnimationFrame: queueMicrotask,
+                // Finish the probes without firing the report or navigation timeouts.
+                setTimeout: (fn: () => void, ms: number) => {
+                    if (ms <= 30) queueMicrotask(fn);
+                }
+            });
+            await Bun.sleep(0);
+            expect(events).toEqual(path === '/c' ? [] : [TRACKED.url]);
+            battery.resolve({ level: 0.75 });
+            await Bun.sleep(0);
+            return events;
+        };
+
+        const slow = Promise.withResolvers<boolean>();
+        const complete = await run('/c', () => slow.promise);
+        expect(complete).toEqual([
+            expect.objectContaining({ battery: 75, partial: true }),
+            TRACKED.url
+        ]);
+        expect(complete[0]).not.toHaveProperty('bluetooth');
+        const speed = await run('/s', () => slow.promise);
+        expect(speed).toEqual([TRACKED.url]);
+        slow.resolve(true);
+        await Bun.sleep(0);
+        expect(complete).toHaveLength(2);
+        expect(speed[1]).toMatchObject({ bluetooth: true, partial: false });
+
+        const fast = await run('/c', () => Promise.resolve(false));
+        expect(fast[0]).toMatchObject({ bluetooth: false, partial: false });
+        for (const getAvailability of [undefined, () => Promise.reject(new Error('denied'))]) {
+            const events = await run('/c', getAvailability);
+            expect(events[0]).toMatchObject({ partial: false });
+            expect(events[0]).not.toHaveProperty('bluetooth');
+        }
+    });
+
     test('a blank page has no text or title but still forwards', async () => {
         const { get } = setup({ s: TRACKED, b: { ...TRACKED, blank: true } });
         const shown = await get('/s').text();
