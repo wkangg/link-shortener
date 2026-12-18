@@ -536,14 +536,20 @@ export function interstitialHtml(
     blank = false
 ): string {
     const href = escapeHtml(destination);
+    // Warm the destination connection while Complete mode collects signals.
+    const url = complete ? URL.parse(destination) : null;
+    const hint =
+        url && (url.protocol === 'https:' || url.protocol === 'http:')
+            ? `<link rel="preconnect" href="${escapeHtml(url.origin)}">`
+            : '';
     const visible = blank
         ? '<meta name="color-scheme" content="light dark">\n</head><body>'
         : `<title>Redirecting…</title>
 <style>body{font:15px system-ui,sans-serif;color:#666;display:grid;place-items:center;min-height:90vh;margin:0}a{color:inherit}</style>
 </head><body>
-<p>Redirecting to <a href="${href}">${escapeHtml(hostOf(destination))}</a>…</p>`;
+<p>Redirecting to <a href="${href}">${escapeHtml(url?.host ?? hostOf(destination))}</a>…</p>`;
     return `<!doctype html>
-<html><head><meta charset="utf-8">
+<html><head><meta charset="utf-8">${hint}
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer-when-downgrade">
 <meta name="viewport" content="width=device-width">

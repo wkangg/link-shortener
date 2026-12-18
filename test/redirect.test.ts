@@ -240,6 +240,22 @@ describe('device tracking', () => {
         );
     });
 
+    test('only Complete mode preconnects to the destination origin', async () => {
+        const link = {
+            ...TRACKED,
+            complete: true,
+            url: 'https://example.com:8443/private?q=1#top'
+        };
+        const { get } = setup({ s: TRACKED, c: link, b: { ...link, blank: true } });
+        for (const path of ['/c', '/b']) {
+            const html = await get(path).text();
+            expect(html.split('</head>')[0]).toContain(
+                '<link rel="preconnect" href="https://example.com:8443">'
+            );
+        }
+        expect(await get('/s').text()).not.toContain('rel="preconnect"');
+    });
+
     test('only active speed-mode pages navigate before the first frame or timer', async () => {
         const { get } = setup({ s: TRACKED, c: { ...TRACKED, complete: true } });
         const immediate = async (path: string, prerendering = false) => {
