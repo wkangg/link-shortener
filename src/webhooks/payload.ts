@@ -46,6 +46,7 @@ export interface ClickSnapshot {
     vpn: string | null;
     scraper: string | null;
     abuse_score: number | null;
+    isp: string | null;
     ip: string | null;
     user_agent: string | null;
 }
@@ -59,7 +60,7 @@ export function createClickReader(db: Database): ClickReader {
                 c.source, c.referrer_host, c.page, c.via, c.via_qr, c.device, c.browser, c.os, c.os_version, c.platform,
                 c.language, c.utm_source, c.utm_medium, c.utm_campaign, c.utm_term, c.utm_content,
                 c.visitor_hash, c.js, c.is_bot, c.bot_name, c.is_datacenter, c.vpn, c.scraper,
-                c.abuse_score, c.ip, c.user_agent
+                c.abuse_score, c.isp, c.ip, c.user_agent
          FROM clicks c LEFT JOIN links l ON l.id = c.link_id WHERE c.id = ?`
     );
     const tags = db.query<{ tag: string }, [number]>(
@@ -165,6 +166,7 @@ interface WebhookClick {
     };
     /** Only for endpoints that include IP addresses. */
     ip?: string | null;
+    isp?: string | null;
     userAgent?: string | null;
 }
 
@@ -249,7 +251,7 @@ export function linkClickedEvent(
                     scraper: click.scraper,
                     abuseScore: click.abuse_score
                 },
-                ...(opts.includeIp && { ip: click.ip, userAgent: click.user_agent })
+                ...(opts.includeIp && { ip: click.ip, isp: click.isp, userAgent: click.user_agent })
             }
         }
     };

@@ -310,7 +310,7 @@ A `link.clicked` event looks like this:
 }
 ```
 
-`visitor` is the salted visitor hash: the same value means the same visitor. `abuseScore` is `null` until the IP has been checked. The IP address and user agent (`ip`, `userAgent`) are included only for endpoints with **Include IP address and user agent** turned on. **Send test** sends a `webhook.test` event.
+`visitor` is the salted visitor hash: the same value means the same visitor. `abuseScore` is `null` until the IP has been checked. Both webhook types include `ip`, `isp` and `userAgent` only when **Include IP address, ISP and user agent** is turned on. If the ISP is unknown, signed JSON sends `isp: null` and Discord omits the field. **Send test** sends a `webhook.test` event.
 
 ### Delivery
 

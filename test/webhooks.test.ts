@@ -552,6 +552,30 @@ describe('delivery', () => {
         expect(p.events()[0]).toMatchObject({ status: 'delivered' });
     });
 
+    test('only Discord endpoints with IP sharing enabled get the ISP in embeds', async () => {
+        const p = pipeline();
+        const link = p.links.create({ url: 'https://example.com' });
+        const discord = 'https://discord.com/api/webhooks';
+        for (const includeIp of [true, false]) {
+            p.addEndpoint({
+                kind: 'discord',
+                url: `${discord}/${includeIp ? 1 : 2}/x`,
+                secret: null,
+                filter: null,
+                includeIp
+            });
+        }
+        p.click(raw(link.id));
+        p.db.run("UPDATE clicks SET isp = 'A_B Telecom'");
+        p.clock.now = Date.now() + 1;
+        await p.deliverer.tick();
+
+        const fields = (id: number) =>
+            embedsOf(p.requests.find(r => r.url === `${discord}/${id}/x`)?.body)[0]?.fields;
+        expect(fields(1)?.find(f => f.name === 'ISP')?.value).toBe(String.raw`A\_B Telecom`);
+        expect(fields(2)?.some(f => f.name === 'ISP' || f.name === 'IP')).toBe(false);
+    });
+
     test('tracked clicks wait for the device page, so Windows 11 is reported', async () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com', trackDevice: true });
@@ -584,15 +608,20 @@ describe('delivery', () => {
         expect(p.events().find(e => e.endpoint_id === discord)?.status).toBe('delivered');
     });
 
-    test('IP and user agent are sent only to endpoints that ask for them', async () => {
+    test('signed JSON includes IP, ISP and user agent when IP sharing is enabled', async () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com' });
         p.addEndpoint({ filter: null, includeIp: true });
         p.click(raw(link.id));
+        p.db.run("UPDATE clicks SET isp = 'A_B Telecom'");
         p.clock.now = Date.now() + 1;
         await p.deliverer.tick();
         const body = JSON.parse(p.requests[0]?.body ?? '{}') as LinkClickedEvent;
-        expect(body.data.click).toMatchObject({ ip: '203.0.113.5', userAgent: SAFARI });
+        expect(body.data.click).toMatchObject({
+            ip: '203.0.113.5',
+            isp: 'A_B Telecom',
+            userAgent: SAFARI
+        });
     });
 
     test('verdicts that land after the click are applied at send time', async () => {
@@ -1420,6 +1449,7 @@ describe('discord formatting', () => {
                 content: null
             };
             e.data.click.userAgent = '_'.repeat(512);
+            e.data.click.isp = '_'.repeat(512);
             return e;
         });
         const message = clicksMessage(events, DASH);

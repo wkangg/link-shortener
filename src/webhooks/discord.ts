@@ -71,6 +71,7 @@ export function clickEmbed(event: LinkClickedEvent, dashOrigin: string): Discord
 
     const place = joined([click.city, click.region, click.country], ', ');
     field('Location', place && `${flag(click.country)}${plain(place)}`);
+    if (click.isp) field('ISP', plain(click.isp));
     const source = joined([click.source, click.referrerHost]);
     field('Source', source && plain(source));
     const device = joined([click.browser, joined([click.os, click.osVersion], ' '), click.device]);

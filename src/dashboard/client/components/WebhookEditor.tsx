@@ -225,7 +225,7 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
                         onChange={e => setIncludeIp(e.target.checked)}
                     />
                     <span>
-                        Include IP address and user agent
+                        Include IP address, ISP and user agent
                         <small>
                             {kind === 'discord'
                                 ? 'Everyone who can read the channel will see them.'

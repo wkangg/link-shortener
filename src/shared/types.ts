@@ -495,7 +495,7 @@ export interface WebhookEndpoint {
     links: { id: number; slug: string }[];
     /** Links with one of these tags (used when `allLinks` is false). */
     tags: string[];
-    /** Send the visitor's IP address and user agent. */
+    /** Send the visitor's IP address, ISP and user agent. */
     includeIp: boolean;
     /** A click search (e.g. `region:ontario`) a click must match to be sent; null for every click. */
     filter: string | null;
