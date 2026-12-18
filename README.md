@@ -94,7 +94,7 @@ Short links are served on one domain (e.g. `s.example`) and the dashboard on ano
 
 ## Quick start
 
-> **Requirements:** [Bun](https://bun.com) 1.4.5+ (canary for `bun lint`; see [Development](#development))
+> **Requirements:** [Bun](https://bun.com) 1.5.0+
 
 ```sh
 git clone https://github.com/wkangg/link-shortener.git
@@ -380,9 +380,6 @@ You're responsible for meeting the privacy laws that apply to you (GDPR and simi
 | `bun run seed [--clicks 5000]` | Fill the database with sample data                                |
 | `bun run backup`               | Consistent copy of the database, keeping the newest `BACKUP_KEEP` |
 | `bun run bench`                | Measure redirect latency and throughput                           |
-
-> [!NOTE]
-> `bun fmt` ships in Bun 1.4.4, but `bun lint` is only in canary builds so far. Run `bun upgrade --canary` to get it.
 
 ### Database migrations
 
