@@ -237,10 +237,10 @@ describe('links API + redirects + analytics, end to end', () => {
         await t.click(`/${gone.slug}`, { 'user-agent': SAFARI });
         expect(await t.status(`/api/links/${gone.id}`, { method: 'DELETE' })).toBe(204);
 
-        // The next link gets the same id, and must not start with that click.
         const next = await createLink();
-        expect(next.id).toBe(gone.id);
-        t.app.clicks.flush();
+        expect(next.id).toBeGreaterThan(gone.id);
+        expect(t.app.clicks.flush()).toBe(0);
+        expect(t.db.query('SELECT id FROM clicks WHERE link_id = ?').get(gone.id)).toBeNull();
         const list = await t.get<LinkListResponse>('/api/links');
         expect(list.links.find(l => l.id === next.id)).toMatchObject({ clicks: 0 });
     });

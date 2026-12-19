@@ -341,8 +341,7 @@ export function apiRoutes(deps: ApiDeps) {
             }),
             DELETE: guard<'/api/links/:id'>(req => {
                 const id = parseId(req.params.id);
-                // Write its buffered clicks first so they go with it, rather than
-                // landing on the next link, which gets the same id.
+                // Write its buffered clicks first so they are removed with the link.
                 if (!deps.flushClicks()) {
                     return error('Couldn’t save recent clicks before deleting; try again', 503);
                 }

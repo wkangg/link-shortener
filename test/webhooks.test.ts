@@ -390,10 +390,6 @@ describe('outbox', () => {
         p.links.delete(gone.id);
 
         expect(p.buffer.flush()).toBe(1);
-        // SQLite hands the deleted link's id to the next link, which starts empty.
-        const next = p.links.create({ url: 'https://example.net' });
-        expect(next.id).toBe(gone.id);
-        expect(p.links.list().links.find(l => l.id === next.id)).toMatchObject({ clicks: 0 });
         const orphans = p.db
             .query<{ n: number }, []>(
                 'SELECT COUNT(*) AS n FROM clicks WHERE link_id NOT IN (SELECT id FROM links)'
