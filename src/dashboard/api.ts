@@ -25,7 +25,7 @@ import {
 } from '../webhooks/endpoints.ts';
 import { WebhookUrlError } from '../webhooks/url.ts';
 import type { Authenticate } from './auth.ts';
-import { type LinkRepo, type ListOptions, SlugTakenError } from './links.ts';
+import { LinkOrderChangedError, type LinkRepo, type ListOptions, SlugTakenError } from './links.ts';
 import { type LinkSchemas, webhookSchemas } from './schemas.ts';
 
 export interface ApiDeps {
@@ -54,6 +54,7 @@ type Handler<Path extends string> = (
 ) => Response | Promise<Response>;
 
 const MAX_RANGE = 5 * 366 * 86_400_000;
+const CSV_EXPORT_TIMEOUT_MS = 5 * 60_000;
 
 /** An optional `1`/`true` query flag. */
 const flag = z
@@ -319,8 +320,13 @@ export function apiRoutes(deps: ApiDeps) {
 
         '/api/links': {
             GET: guard(req => {
-                const prefix = numberParam(new URL(req.url).searchParams, 'prefix', 0);
-                return json(links.list(parseListQuery(req), prefix > 0 ? prefix : undefined));
+                const orderToken = new URL(req.url).searchParams.get('orderToken') ?? undefined;
+                try {
+                    return json(links.list(parseListQuery(req), orderToken));
+                } catch (error) {
+                    if (!(error instanceof LinkOrderChangedError)) throw error;
+                    return json({ error: 'The link order changed. Try again.' }, 409);
+                }
             }),
             POST: guard(async req => {
                 const parsed = schemas.create.safeParse(await readJson(req));
@@ -420,20 +426,40 @@ export function apiRoutes(deps: ApiDeps) {
                 // The first piece is read here, so a bad filter is a 400 and not a broken download.
                 let next = pages.next();
                 const encoder = new TextEncoder();
+                let finished = false;
+                let timer: ReturnType<typeof setTimeout>;
+                const finish = () => {
+                    finished = true;
+                    clearTimeout(timer);
+                    pages.return(null);
+                };
                 const body = new ReadableStream<Uint8Array>({
-                    async pull(controller) {
-                        if (next.done) return controller.close();
-                        controller.enqueue(encoder.encode(next.value));
-                        // A fast reader asks for the next page at once. Waiting a turn lets
-                        // redirects and other requests run between pages.
-                        await new Promise<void>(resolve => {
-                            setImmediate(resolve);
-                        });
-                        next = pages.next();
+                    start(controller) {
+                        // A stalled client can otherwise retain the WAL snapshot indefinitely.
+                        timer = setTimeout(() => {
+                            finish();
+                            controller.error(new Error('CSV export timed out'));
+                        }, CSV_EXPORT_TIMEOUT_MS);
                     },
-                    cancel() {
-                        pages.return(null);
-                    }
+                    async pull(controller) {
+                        try {
+                            controller.enqueue(encoder.encode(next.value));
+                            // Let redirects and other requests run between pages.
+                            await new Promise<void>(resolve => {
+                                setImmediate(resolve);
+                            });
+                            if (finished) return;
+                            next = pages.next();
+                            if (next.done) {
+                                finish();
+                                controller.close();
+                            }
+                        } catch (error) {
+                            finish();
+                            throw error;
+                        }
+                    },
+                    cancel: finish
                 });
                 const date = new Date().toISOString().slice(0, 10);
                 return new Response(body, {

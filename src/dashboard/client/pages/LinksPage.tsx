@@ -8,8 +8,8 @@ import {
     PIXEL_SEARCH_FIELDS,
     PIXEL_SEARCH_HAS
 } from '../../../shared/search.ts';
-import type { LinkKind, LinkWithStats } from '../../../shared/types.ts';
-import { api, localTime } from '../api.ts';
+import type { LinkKind, LinkListResponse, LinkWithStats } from '../../../shared/types.ts';
+import { api, ApiRequestError, localTime } from '../api.ts';
 import { CreateBar } from '../components/CreateBar.tsx';
 import { LinkActions } from '../components/LinkActions.tsx';
 import { SearchBox, type SearchSyntax } from '../components/SearchBox.tsx';
@@ -22,6 +22,38 @@ import { linkClick, navigate, useLocation } from '../router.ts';
 import { useApi } from '../useApi.ts';
 
 const PAGE = 50;
+const MAX_BATCH = 500;
+
+async function loadLinks(
+    filters: URLSearchParams,
+    depth: number,
+    signal: AbortSignal
+): Promise<LinkListResponse> {
+    const params = new URLSearchParams(filters);
+    for (let attempt = 0; ; attempt++) {
+        const links: LinkWithStats[] = [];
+        let total: number;
+        let orderToken: string | undefined = '';
+        try {
+            do {
+                params.set('limit', String(Math.min(depth - links.length, MAX_BATCH)));
+                params.set('offset', String(links.length));
+                if (orderToken === undefined) params.delete('orderToken');
+                else params.set('orderToken', orderToken);
+                const page = await api.links(params, signal);
+                links.push(...page.links);
+                total = page.total;
+                orderToken = page.orderToken;
+                if (page.links.length === 0) break;
+            } while (links.length < Math.min(depth, total));
+            return { links, total };
+        } catch (error) {
+            if (attempt >= 2 || !(error instanceof ApiRequestError) || error.status !== 409) {
+                throw error;
+            }
+        }
+    }
+}
 
 /** Short links, or with `kind="pixel"`, the pixels (a script tag and an email image). */
 export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
@@ -45,15 +77,15 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
     // The bookmarklet opens /links?new=<url>.
     const initialUrl = site ? '' : (search.get('new') ?? '');
 
-    const params = new URLSearchParams({ kind, sort, prefix: String(limit), ...localTime() });
+    const params = new URLSearchParams({ kind, sort, ...localTime() });
     if (q.trim()) params.set('q', q.trim());
     if (tag) params.set('tag', tag);
     if (archived) params.set('archived', '1');
     // Kept only in the state the page opens in, so returning never shows other filters' rows.
     const atDefaults = !q.trim() && !tag && sort === 'created' && !archived && limit === PAGE;
     const { data, error, loading } = useApi(
-        `${version}|${params}`,
-        () => api.links(params),
+        `${version}|${limit}|${params}`,
+        signal => loadLinks(params, limit, signal),
         atDefaults ? `${kind}s` : undefined
     );
     const tags = useApi(`tags|${version}`, () => api.tags(), 'tags');
@@ -120,7 +152,10 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
 
             {error && (
                 <p className="error">
-                    Couldn’t load {site ? 'pixels' : 'links'}: {error.message}
+                    Couldn’t load {site ? 'pixels' : 'links'}: {error.message}{' '}
+                    <button type="button" className="button" onClick={refresh}>
+                        Retry
+                    </button>
                 </p>
             )}
             {data?.links.length === 0 && !loading && (

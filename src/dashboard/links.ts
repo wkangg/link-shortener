@@ -53,6 +53,8 @@ export class SlugTakenError extends Error {
     }
 }
 
+export class LinkOrderChangedError extends Error {}
+
 export interface ListOptions {
     q?: string;
     tag?: string;
@@ -157,14 +159,29 @@ export class LinkRepo {
         return { links };
     }
 
-    /** A dashboard prefix grows from the start so changing click ranks cannot skip links. */
-    list(opts: ListOptions = {}, prefix?: number): LinkListResponse {
-        return this.#db.transaction(() => this.#readList(opts, prefix))();
+    list(opts: ListOptions = {}, orderToken?: string): LinkListResponse {
+        return this.#db.transaction(() => this.#readList(opts, orderToken))();
     }
 
-    #readList(opts: ListOptions, prefix?: number): LinkListResponse {
+    #readList(opts: ListOptions, orderToken?: string): LinkListResponse {
         const { whereSql, params, order, limit, offset } = this.#listQuery(opts);
         const shown = this.#shown;
+
+        let preceding = '';
+        if (orderToken !== undefined && offset > 0) {
+            // Compare the ordered IDs before this page without enriching those links again.
+            const rank = opts.sort === 'clicks' ? `${this.#clickCount} AS clicks,` : '';
+            preceding =
+                this.#db
+                    .query<{ ids: string | null }, (string | number)[]>(
+                        `SELECT group_concat(id) AS ids FROM (
+                            SELECT ${rank} l.id FROM links l
+                            WHERE ${whereSql} ORDER BY ${order} LIMIT ?
+                        )`
+                    )
+                    .get(...(rank ? shown.params : []), ...params, offset)?.ids ?? '';
+            if (Bun.hash(preceding).toString() !== orderToken) throw new LinkOrderChangedError();
+        }
 
         const rows = this.#db
             .query<LinkRow & { clicks: number; visitors: number }, (string | number)[]>(
@@ -174,13 +191,7 @@ export class LinkRepo {
                      WHERE c.link_id = l.id AND ${shown.sql}) AS visitors
                  FROM links l WHERE ${whereSql} ORDER BY ${order} LIMIT ? OFFSET ?`
             )
-            .all(
-                ...shown.params,
-                ...shown.params,
-                ...params,
-                prefix ?? limit,
-                prefix === undefined ? offset : 0
-            );
+            .all(...shown.params, ...shown.params, ...params, limit, offset);
         const total =
             this.#db
                 .query<{ n: number }, (string | number)[]>(
@@ -199,7 +210,9 @@ export class LinkRepo {
             spark: sparks.get(row.id) ?? Array.from({ length: SPARK_DAYS }, () => 0),
             webhooks: webhooks.get(row.id) ?? []
         }));
-        return { links, total };
+        if (orderToken === undefined) return { links, total };
+        const orderedIds = preceding ? `${preceding},${ids.join(',')}` : ids.join(',');
+        return { links, total, orderToken: Bun.hash(orderedIds).toString() };
     }
 
     allTags(): { tag: string; count: number }[] {
@@ -362,10 +375,10 @@ export class LinkRepo {
         const out = new Map<number, string[]>();
         if (ids.length === 0) return out;
         const rows = this.#db
-            .query<{ link_id: number; tag: string }, [string]>(
-                'SELECT link_id, tag FROM link_tags WHERE link_id IN (SELECT value FROM json_each(?)) ORDER BY tag'
+            .query<{ link_id: number; tag: string }, number[]>(
+                `SELECT link_id, tag FROM link_tags WHERE link_id IN (${placeholders(ids)}) ORDER BY tag`
             )
-            .all(JSON.stringify(ids));
+            .all(...ids);
         for (const row of rows) {
             const list = out.get(row.link_id);
             if (list) list.push(row.tag);
@@ -389,14 +402,14 @@ export class LinkRepo {
                     enabled: number;
                     all_links: number;
                 },
-                [string]
+                number[]
             >(
                 `SELECT l.id AS link_id, e.id, e.kind, e.url, e.description, e.enabled, e.all_links
                  FROM links l JOIN webhook_endpoints e ON ${endpointGetsLink('l.id')}
-                 WHERE l.id IN (SELECT value FROM json_each(?))
+                 WHERE l.id IN (${placeholders(ids)})
                  ORDER BY l.id, e.id`
             )
-            .all(JSON.stringify(ids));
+            .all(...ids);
         for (const row of rows) {
             const ref: LinkWebhookRef = {
                 id: row.id,
@@ -422,15 +435,10 @@ export class LinkRepo {
         const rows = this.#db
             .query<{ link_id: number; d: number; n: number }, (string | number)[]>(
                 `SELECT c.link_id, ${local.sql} / ${DAY} AS d, COUNT(*) AS n FROM clicks c
-                 WHERE c.link_id IN (SELECT value FROM json_each(?)) AND c.ts >= ? AND ${this.#shown.sql}
+                 WHERE c.link_id IN (${placeholders(ids)}) AND c.ts >= ? AND ${this.#shown.sql}
                  GROUP BY c.link_id, d`
             )
-            .all(
-                ...local.params,
-                JSON.stringify(ids),
-                clock.utc(firstDay * DAY),
-                ...this.#shown.params
-            );
+            .all(...local.params, ...ids, clock.utc(firstDay * DAY), ...this.#shown.params);
         for (const row of rows) {
             let spark = out.get(row.link_id);
             if (!spark) {
@@ -553,6 +561,10 @@ function toLink(row: LinkRow, tags: string[]): Link {
 
 function hostOf(url: string): string {
     return URL.canParse(url) ? new URL(url).host : url;
+}
+
+function placeholders(values: unknown[]): string {
+    return values.map(() => '?').join(', ');
 }
 
 function isUniqueViolation(error: unknown): boolean {
