@@ -27,6 +27,7 @@ import {
     type DiscordMessage,
     discordWaitMs
 } from '../src/webhooks/discord.ts';
+import { EndpointRepo } from '../src/webhooks/endpoints.ts';
 import { SETTLE_DELAY_MS, SIGNALS_DELAY_MS, WebhookOutbox } from '../src/webhooks/outbox.ts';
 import {
     createClickReader,
@@ -820,6 +821,63 @@ describe('delivery', () => {
         p.click(raw(link.id));
         expect(p.events()).toHaveLength(2);
     });
+
+    test.each([false, true])(
+        'a queue-capped failure respects the endpoint reset (reset=%s)',
+        async reset => {
+            const p = pipeline();
+            const link = p.links.create({ url: 'https://example.com' });
+            const endpoint = p.addEndpoint({ filter: null });
+            p.click(raw(link.id));
+            const now = Date.now() + 1;
+            p.db
+                .query('UPDATE webhook_endpoints SET failing_since = ? WHERE id = ?')
+                .run(now - AUTO_DISABLE_AFTER_MS, endpoint);
+
+            const started = Promise.withResolvers<void>();
+            const response = Promise.withResolvers<Response>();
+            const deliverer = new WebhookDeliverer(p.db, {
+                shortOrigin: SHORT,
+                dashOrigin: DASH,
+                abuseMinScore: 25,
+                allowPrivate: true,
+                maxPending: 1,
+                now: () => now,
+                fetch: () => {
+                    started.resolve();
+                    return response.promise;
+                }
+            });
+            const tick = deliverer.tick();
+            await started.promise;
+            p.click(raw(link.id));
+            p.db.query('UPDATE webhook_events SET due_at = ? WHERE id = 2').run(now + 1);
+            deliverer.maintain();
+            const [dropped] = p.events();
+            expect(dropped).toMatchObject({
+                status: 'failed',
+                last_error: 'Dropped: too many pending events'
+            });
+            if (reset) {
+                const endpoints = new EndpointRepo(p.db, p.outbox, {
+                    allowPrivate: true,
+                    now: () => now
+                });
+                await endpoints.update(endpoint, { enabled: false });
+                await endpoints.update(endpoint, { enabled: true });
+            }
+            response.resolve(new Response(null, { status: 503 }));
+            await tick;
+
+            expect(p.endpoint(endpoint)).toMatchObject(
+                reset
+                    ? { enabled: 1, failing_since: null }
+                    : { enabled: 0, disabled_reason: 'Failing for 3 days' }
+            );
+            expect(p.events()[0]).toEqual(dropped);
+            expect(p.events()[1]?.status).toBe('skipped');
+        }
+    );
 
     test('URLs on private networks are refused unless allowed', async () => {
         const p = pipeline({ allowPrivate: false, resolve: () => Promise.resolve(['10.0.0.8']) });

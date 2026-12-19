@@ -158,18 +158,22 @@ export class EndpointRepo {
             if (patch.enabled) {
                 column('disabled_reason', null);
                 column('failing_since', null);
+                sets.push('failure_streak_revision = failure_streak_revision + 1');
             }
         }
 
-        this.#db.transaction(() => {
-            this.#db
+        const updated = this.#db.transaction(() => {
+            const { changes } = this.#db
                 .query(`UPDATE webhook_endpoints SET ${sets.join(', ')} WHERE id = ?`)
                 .run(...params, id);
+            if (changes === 0) return false;
             if (patch.links !== undefined) this.#setLinks(id, patch.links);
             if (patch.enabled === false && existing.enabled === 1) {
                 skipPending(this.#db, id, 'Endpoint turned off', now);
             }
+            return true;
         })();
+        if (!updated) return null;
         this.#outbox.refresh();
         return this.get(id);
     }
