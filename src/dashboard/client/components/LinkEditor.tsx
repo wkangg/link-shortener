@@ -223,7 +223,7 @@ export function LinkEditor({
                     {errors.tags && <small className="field-error">{errors.tags}</small>}
                 </label>
                 {!site && (
-                    <fieldset className="utm">
+                    <fieldset className="utm" disabled={!URL.canParse(url)}>
                         <legend>UTM parameters added to the destination</legend>
                         {UTM_FIELDS.map(key => (
                             <label className="field" key={key}>
