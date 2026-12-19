@@ -305,23 +305,39 @@ export class LinkRepo {
 
     /** Deletes the link and all of its clicks. */
     delete(id: number): boolean {
-        const existing = this.get(id);
-        if (!existing) return false;
-        this.#db.transaction(() => {
-            // Click ids can be reused once deleted, so events must stop pointing at them.
-            this.#db
-                .query(
-                    `UPDATE webhook_events SET click_id = NULL,
-                        status = CASE status WHEN 'pending' THEN 'skipped' ELSE status END,
-                        last_error = CASE status WHEN 'pending' THEN 'Link was deleted' ELSE last_error END,
-                        finished_at = CASE status WHEN 'pending' THEN ? ELSE finished_at END
-                     WHERE click_id IN (SELECT id FROM clicks WHERE link_id = ?)`
-                )
-                .run(this.#now(), id);
-            this.#db.query('DELETE FROM clicks WHERE link_id = ?').run(id);
-            this.#db.query('DELETE FROM links WHERE id = ?').run(id);
-        })();
-        this.#cache.invalidate(existing.slug);
+        // A missing link can return without waiting for another writer.
+        if (!this.#db.query('SELECT 1 FROM links WHERE id = ?').get(id)) return false;
+
+        // Acquire the write lock before checking for clicks to avoid upgrading a read transaction.
+        const slug = this.#db
+            .transaction(() => {
+                const link = this.#db
+                    .query<{ slug: string; has_clicks: number }, [number]>(
+                        `SELECT slug, EXISTS (SELECT 1 FROM clicks WHERE link_id = links.id) AS has_clicks
+                         FROM links WHERE id = ?`
+                    )
+                    .get(id);
+                if (!link) return null;
+
+                if (link.has_clicks) {
+                    // Click ids can be reused once deleted, so events must stop pointing at them.
+                    this.#db
+                        .query(
+                            `UPDATE webhook_events SET click_id = NULL,
+                                status = CASE status WHEN 'pending' THEN 'skipped' ELSE status END,
+                                last_error = CASE status WHEN 'pending' THEN 'Link was deleted' ELSE last_error END,
+                                finished_at = CASE status WHEN 'pending' THEN ? ELSE finished_at END
+                             WHERE click_id IN (SELECT id FROM clicks WHERE link_id = ?)`
+                        )
+                        .run(this.#now(), id);
+                    this.#db.query('DELETE FROM clicks WHERE link_id = ?').run(id);
+                }
+                this.#db.query('DELETE FROM links WHERE id = ?').run(id);
+                return link.slug;
+            })
+            .immediate();
+        if (slug === null) return false;
+        this.#cache.invalidate(slug);
         return true;
     }
 
