@@ -31,14 +31,11 @@ function utmOf(url: string): Record<string, string> {
     }
 }
 
-function withUtm(url: string, utm: Record<string, string>): string {
+function withUtm(url: string, key: string, value: string): string {
     try {
         const u = new URL(url);
-        for (const key of UTM_FIELDS) {
-            const value = utm[key]?.trim() ?? '';
-            if (value) u.searchParams.set(key, value);
-            else u.searchParams.delete(key);
-        }
+        if (value) u.searchParams.set(key, value);
+        else u.searchParams.delete(key);
         return u.href;
     } catch {
         return url;
@@ -100,7 +97,7 @@ export function LinkEditor({
                     ? common
                     : {
                           ...common,
-                          url: withUtm(url.trim(), utm),
+                          url: url.trim(),
                           redirectType,
                           trackDevice,
                           trackMode,
@@ -164,7 +161,11 @@ export function LinkEditor({
                             type="url"
                             required
                             value={url}
-                            onChange={e => setUrl(e.target.value)}
+                            onChange={e => {
+                                const value = e.target.value;
+                                setUrl(value);
+                                setUtm(utmOf(value));
+                            }}
                         />
                         {errors.url && <small className="field-error">{errors.url}</small>}
                     </label>
@@ -229,6 +230,7 @@ export function LinkEditor({
                             value={expires}
                             onChange={e => setExpires(e.target.value)}
                         />
+                                        setUrl(current => withUtm(current, key, value.trim()));
                     </label>
                     {!site && (
                         <label className="field field-redirect">
