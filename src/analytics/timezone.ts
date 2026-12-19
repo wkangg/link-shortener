@@ -81,6 +81,39 @@ function offsetPeriods(zone: string, from: number, to: number): OffsetPeriod[] {
     return periods;
 }
 
+// Each worker keeps the last scan, with room for rolling chart refreshes.
+let recent: { zone: string; from: number; to: number; periods: OffsetPeriod[] } | undefined;
+
+function recentOffsetPeriods(zone: string, from: number, to: number): OffsetPeriod[] {
+    // Historical sub-minute offsets can depend on where the scan starts. Keep those,
+    // dates near the Intl limit, and ranges longer than the chart presets on the old path.
+    if (
+        !Number.isInteger(from) ||
+        !Number.isInteger(to) ||
+        from < Date.UTC(1973, 0, 1) ||
+        to <= from ||
+        to > Date.UTC(9999, 0, 1) ||
+        to - from > 366 * DAY
+    ) {
+        return offsetPeriods(zone, from, to);
+    }
+
+    if (!recent || recent.zone !== zone || from < recent.from || to > recent.to) {
+        const end = to + DAY;
+        recent = { zone, from, to: end, periods: offsetPeriods(zone, from, end) };
+    }
+
+    // Preserve the initial offset and the exact SQL transitions for [from, to).
+    let offset = recent.periods[0]?.offset ?? 0;
+    const later: OffsetPeriod[] = [];
+    for (const period of recent.periods) {
+        if (period.from >= to) break;
+        if (period.from <= from) offset = period.offset;
+        else later.push(period);
+    }
+    return [{ from, offset }, ...later];
+}
+
 /** Converts between UTC and local time over one query's range. */
 export class LocalClock {
     readonly #periods: OffsetPeriod[];
@@ -96,7 +129,7 @@ export class LocalClock {
         // From a day early: the first local day can start before `from`, and on the far
         // side of a change.
         this.#periods = zone
-            ? offsetPeriods(zone, from - DAY, to)
+            ? recentOffsetPeriods(zone, from - DAY, to)
             : [{ from, offset: opts.tz ?? 0 }];
     }
 

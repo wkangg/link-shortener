@@ -35,6 +35,20 @@ describe('LocalClock', () => {
         expect(new LocalClock({ zone: 'Etc/Unknown', tz: -300 }, 0, DAY).sql('c.ts')).toEqual(one);
     });
 
+    test('rolling scans include a transition only while it is inside the clock range', () => {
+        const opts = { zone: TORONTO };
+        const before = new LocalClock(opts, FALL_BACK - DAY, FALL_BACK);
+        const crossing = new LocalClock(opts, FALL_BACK - DAY + 1, FALL_BACK + 1);
+        expect(before.sql('c.ts').params).toEqual([-240 * 60_000]);
+        expect(crossing.sql('c.ts').params).toEqual([FALL_BACK, -300 * 60_000, -240 * 60_000]);
+
+        // The lookbehind starts at the transition after the range rolls one day.
+        new LocalClock(opts, FALL_BACK - DAY, FALL_BACK + DAY);
+        const after = new LocalClock(opts, FALL_BACK + DAY, FALL_BACK + DAY + 1);
+        expect(after.sql('c.ts').params).toEqual([-300 * 60_000]);
+        expect(crossing.offsetAt(FALL_BACK - 1)).toBe(-240);
+    });
+
     test('a local midnight the clocks repeat starts at the first one', () => {
         // Amman went from 00:59 back to 00:00 on 29 October 2021 (22:00 UTC), so that
         // midnight came twice: 21:00 and 22:00 UTC.
