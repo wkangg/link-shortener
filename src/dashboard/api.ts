@@ -236,6 +236,7 @@ function parseListQuery(req: Request): ListOptions {
 /** /api/* routes for Bun.serve's `routes` table. Everything except health needs auth. */
 export function apiRoutes(deps: ApiDeps) {
     const { links, webhooks, stats, schemas } = deps;
+    const dashOrigin = new URL(deps.dashOrigin).origin;
 
     function guard<Path extends string>(handler: Handler<Path>): Handler<Path> {
         return async (req, server) => {
@@ -243,7 +244,7 @@ export function apiRoutes(deps: ApiDeps) {
                 const origin = req.headers.get('origin');
                 const allowed =
                     !origin ||
-                    origin === deps.dashOrigin ||
+                    origin === dashOrigin ||
                     (deps.dev === true && isOwnAddress(origin, req.headers.get('host')));
                 if (!allowed) return error('Cross-origin request', 403);
             }

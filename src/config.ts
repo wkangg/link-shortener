@@ -1,7 +1,11 @@
 import { z } from 'zod/v4';
 
 const port = z.coerce.number().int().min(0).max(65535);
-const origin = z.url({ protocol: /^https?$/ }).transform(s => new URL(s).origin);
+const origin = z.url({ protocol: /^https?$/ }).transform(s => {
+    const url = new URL(s);
+    const base = s.replace(/\/+$/, '');
+    return url.pathname === '/' && !url.search && !url.hash ? url.origin : base;
+});
 
 const schema = z.object({
     // Production unless told otherwise, so a deploy that forgets NODE_ENV still requires Access.
