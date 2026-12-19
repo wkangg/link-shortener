@@ -83,6 +83,11 @@ interface DueRow {
     failure_streak_revision: number;
 }
 
+interface DueEndpoint {
+    id: number;
+    url: string;
+}
+
 interface CompiledFilter {
     condition: Condition | null;
     /** It reads verdicts the IP's reputation lookup can change. */
@@ -112,7 +117,7 @@ export class WebhookDeliverer {
     /** Discord endpoints with a message being sent, by endpoint id. */
     readonly #discordBusy = new Map<number, Promise<void>>();
     /** Earliest time each Discord endpoint may get its next message. */
-    readonly #discordNext = new Map<number, number>();
+    readonly #discordNext = new Map<number, { url: string; dueAt: number }>();
     /** Compiled endpoint filters, by query. */
     readonly #filters = new Map<string, CompiledFilter>();
     #timer: ReturnType<typeof setInterval> | null = null;
@@ -181,6 +186,7 @@ export class WebhookDeliverer {
         const room = this.#opts.concurrency - this.#inFlight.size;
         if (room <= 0) return [];
         const endpoints = this.#dueEndpoints('standard', now)
+            .map(endpoint => endpoint.id)
             .filter(id => !this.#inFlight.has(id))
             .slice(0, room);
         return endpoints.map(id => {
@@ -213,26 +219,30 @@ export class WebhookDeliverer {
     }
 
     /** Enabled endpoints of this kind with events due, the longest-waiting first. */
-    #dueEndpoints(kind: WebhookKind, now: number): number[] {
+    #dueEndpoints(kind: WebhookKind, now: number): DueEndpoint[] {
         // Seek each enabled endpoint's due range in the pending index.
         return this.#db
-            .query<{ id: number }, [number, string]>(
-                `SELECT e.id
+            .query<DueEndpoint, [number, string]>(
+                `SELECT e.id, e.url
                  FROM webhook_endpoints e
                  CROSS JOIN webhook_events ev INDEXED BY webhook_pending_endpoint_due ON ev.endpoint_id = e.id
                  WHERE ev.status = 'pending' AND ev.due_at <= ? AND e.enabled = 1 AND e.kind = ?
                  GROUP BY e.id ORDER BY MIN(ev.due_at), MIN(ev.id)`
             )
-            .all(now, kind)
-            .map(r => r.id);
+            .all(now, kind);
     }
 
     /** One batch per Discord endpoint that has due events, isn't busy and isn't paced. */
     #startDiscord(now: number): Promise<void>[] {
-        const endpoints = this.#dueEndpoints('discord', now).filter(
-            id => !this.#discordBusy.has(id) && (this.#discordNext.get(id) ?? 0) <= now
-        );
-        return endpoints.map(id => {
+        for (const [id, cooldown] of this.#discordNext) {
+            if (cooldown.dueAt <= now) this.#discordNext.delete(id);
+        }
+        const endpoints = this.#dueEndpoints('discord', now).filter(endpoint => {
+            if (this.#discordBusy.has(endpoint.id)) return false;
+            const cooldown = this.#discordNext.get(endpoint.id);
+            return cooldown?.url !== endpoint.url;
+        });
+        return endpoints.map(({ id }) => {
             const run = this.#discordBatch(id, now)
                 .catch(error => this.#failed(error))
                 .finally(() => this.#discordBusy.delete(id));
@@ -321,7 +331,13 @@ export class WebhookDeliverer {
                       this.#opts.dashOrigin
                   );
 
-        this.#discordNext.set(endpointId, now + DISCORD_INTERVAL_MS);
+        const pace = (dueAt: number) => {
+            this.#discordNext.set(endpointId, {
+                url: first.url,
+                dueAt
+            });
+        };
+        pace(now + DISCORD_INTERVAL_MS);
         let res: Response;
         try {
             res = await this.#post(
@@ -330,6 +346,7 @@ export class WebhookDeliverer {
                 JSON.stringify(message)
             );
         } catch (error) {
+            if (!this.#isCurrentDiscordDestination(first)) return;
             const outcome: Outcome = { kind: 'failed', status: null, error: errorMessage(error) };
             for (const row of batch) this.#record(row, outcome);
             return;
@@ -337,9 +354,8 @@ export class WebhookDeliverer {
         const receivedAt = this.#opts.now();
         const wait = await discordWaitMs(res);
         await res.body?.cancel().catch(() => null);
-        if (wait !== null) {
-            this.#discordNext.set(endpointId, receivedAt + Math.max(wait, DISCORD_INTERVAL_MS));
-        }
+        if (!this.#isCurrentDiscordDestination(first)) return;
+        if (wait !== null) pace(receivedAt + Math.max(wait, DISCORD_INTERVAL_MS));
         if (res.status === 429) return;
         if (res.status === 401 || res.status === 404) {
             this.disable(endpointId, 'Discord says this webhook no longer exists', now);
@@ -349,6 +365,17 @@ export class WebhookDeliverer {
             ? { kind: 'delivered', status: res.status }
             : { kind: 'failed', status: res.status, error: `HTTP ${res.status}` };
         for (const row of batch) this.#record(row, outcome);
+    }
+
+    #isCurrentDiscordDestination(row: DueRow): boolean {
+        return (
+            this.#db
+                .query(
+                    `SELECT 1 FROM webhook_endpoints
+             WHERE id = ? AND url = ? AND kind = 'discord' AND enabled = 1`
+                )
+                .get(row.endpoint_id, row.url) !== null
+        );
     }
 
     /** The event to send, why not to send it, or when it will be ready. */

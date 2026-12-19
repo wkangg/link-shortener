@@ -1627,6 +1627,28 @@ describe('discord delivery', () => {
         expect(p.outbox.active).toBe(false);
     });
 
+    test('a late 429 does not pace a replacement Discord destination', async () => {
+        const p = discordPipeline();
+        p.click(raw(p.link.id));
+        const sent = Promise.withResolvers<void>();
+        const reply = Promise.withResolvers<Response>();
+        p.replies.push(() => {
+            sent.resolve();
+            return reply.promise;
+        });
+        const sending = p.deliverer.tick();
+        await sent.promise;
+        const replacement = 'https://discord.com/api/webhooks/123456789/new-token';
+        p.db.run('UPDATE webhook_endpoints SET url = ? WHERE id = ?', [replacement, p.endpointId]);
+        p.clock.now += 5000;
+        reply.resolve(Response.json({ retry_after: 30 }, { status: 429 }));
+        await sending;
+
+        await p.deliverer.tick();
+        expect(p.requests.map(request => request.url)).toEqual([DISCORD_URL, replacement]);
+        expect(p.events()[0]).toMatchObject({ status: 'delivered', attempts: 1 });
+    });
+
     test('other failures retry like any endpoint', async () => {
         const p = discordPipeline();
         p.click(raw(p.link.id));

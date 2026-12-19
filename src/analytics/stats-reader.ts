@@ -1,7 +1,8 @@
 import type { Database } from 'bun:sqlite';
 import { availableParallelism } from 'node:os';
 
-import type { StatsQuery } from '../shared/types.ts';
+import { LinkOrderChangedError, type LinkRepo, type ListOptions } from '../dashboard/links.ts';
+import type { LinkListResponse, StatsQuery } from '../shared/types.ts';
 import type { StatsInit, StatsMethod, StatsReply, StatsRequest } from './stats-worker.ts';
 import { BadQueryError, Stats } from './stats.ts';
 
@@ -82,6 +83,16 @@ export class StatsReader {
         return this.#stats.csvPages(query);
     }
 
+    /** Order checks may scan the matching prefix, so use a bounded worker pool. */
+    async linkPage(links: LinkRepo, opts: ListOptions, token: string, signal: AbortSignal) {
+        if (this.#closed) throw new Error('Stats are shut down');
+        if (!this.#init) return links.list(opts, token);
+        return this.#enqueue<LinkListResponse>(
+            { id: this.#next++, method: 'linkPage', args: [opts, token] },
+            signal
+        );
+    }
+
     /**
      * Answers the queries already asked, then closes each worker's connection (so the
      * database file isn't held open) and ends the workers. Queries after this are refused.
@@ -126,14 +137,18 @@ export class StatsReader {
                 return Promise.reject(error);
             }
         }
+        return this.#enqueue<ReturnType<Stats[M]>>({ id: this.#next++, method, args }, signal);
+    }
+
+    #enqueue<T>(request: StatsRequest, signal: AbortSignal | undefined): Promise<T> {
         const job: Job = {
-            request: { id: this.#next++, method, args },
+            request,
             reply: Promise.withResolvers<unknown>(),
             signal
         };
         this.#queue.push(job);
         this.#pump();
-        return job.reply.promise as Promise<ReturnType<Stats[M]>>;
+        return job.reply.promise as Promise<T>;
     }
 
     /** Hands waiting queries to idle workers, starting workers up to the pool's size. */
@@ -179,11 +194,9 @@ export class StatsReader {
             slot.job = null;
             if (job?.request.id === reply.id) {
                 if (reply.ok) job.reply.resolve(reply.value);
-                else {
-                    job.reply.reject(
-                        reply.badQuery ? new BadQueryError(reply.message) : new Error(reply.message)
-                    );
-                }
+                else if (reply.linkOrderChanged) job.reply.reject(new LinkOrderChangedError());
+                else if (reply.badQuery) job.reply.reject(new BadQueryError(reply.message));
+                else job.reply.reject(new Error(reply.message));
             }
             this.#pump();
             if (slot.job || slot.retiring) return;

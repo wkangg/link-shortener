@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -54,7 +55,7 @@ type Handler<Path extends string> = (
 ) => Response | Promise<Response>;
 
 const MAX_RANGE = 5 * 366 * 86_400_000;
-const CSV_EXPORT_TIMEOUT_MS = 5 * 60_000;
+const CSV_PREPARE_TIMEOUT_MS = 5 * 60_000;
 
 /** An optional `1`/`true` query flag. */
 const flag = z
@@ -99,6 +100,40 @@ function error(message: string, status: number, issues?: ApiError['issues']): Re
     return json(body, status);
 }
 
+function temporaryDownload(file: string, cleanup: () => void, headers: HeadersInit): Response {
+    const reader = Bun.file(file).stream().getReader();
+    const body = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+            try {
+                const { done, value } = await reader.read();
+                if (done) {
+                    controller.close();
+                    cleanup();
+                } else controller.enqueue(value);
+            } catch (error) {
+                controller.error(error);
+                cleanup();
+            }
+        },
+        async cancel(reason) {
+            try {
+                await reader.cancel(reason);
+            } finally {
+                cleanup();
+            }
+        }
+    });
+    return new Response(body, { headers });
+}
+
+function removeExport(dir: string): void {
+    try {
+        rmSync(dir, { recursive: true, force: true });
+    } catch (error) {
+        console.error('[export] could not remove', dir, error);
+    }
+}
+
 /**
  * A compact, consistent copy of the database as a `.db` download. The copy is
  * made in a private (0700) temporary directory and streamed, so a large
@@ -110,42 +145,15 @@ async function exportDatabase(deps: ApiDeps): Promise<Response> {
         return error('Couldn’t save recent clicks before exporting; try again', 503);
     }
     const dir = mkdtempSync(path.join(tmpdir(), 'links-export-'));
-    const cleanup = () => {
-        try {
-            rmSync(dir, { recursive: true, force: true });
-        } catch (error) {
-            console.error('[export] could not remove', dir, error);
-        }
-    };
+    const cleanup = () => removeExport(dir);
     try {
         const file = path.join(dir, 'links.db');
         await copyDatabase(deps.db, file);
-        const reader = Bun.file(file).stream().getReader();
-        const body = new ReadableStream<Uint8Array>({
-            async pull(controller) {
-                try {
-                    const { done, value } = await reader.read();
-                    if (done) {
-                        controller.close();
-                        cleanup();
-                    } else controller.enqueue(value);
-                } catch (error) {
-                    controller.error(error);
-                    cleanup();
-                }
-            },
-            async cancel(reason) {
-                await reader.cancel(reason);
-                cleanup();
-            }
-        });
         const stamp = new Date().toISOString().replaceAll(/[:.]/g, '-');
-        return new Response(body, {
-            headers: {
-                'Content-Type': 'application/vnd.sqlite3',
-                'Content-Disposition': `attachment; filename="links-${stamp}.db"`,
-                'Cache-Control': 'no-store'
-            }
+        return temporaryDownload(file, cleanup, {
+            'Content-Type': 'application/vnd.sqlite3',
+            'Content-Disposition': `attachment; filename="links-${stamp}.db"`,
+            'Cache-Control': 'no-store'
         });
     } catch (error) {
         cleanup();
@@ -238,6 +246,7 @@ function parseListQuery(req: Request): ListOptions {
 export function apiRoutes(deps: ApiDeps) {
     const { links, webhooks, stats, schemas } = deps;
     const dashOrigin = new URL(deps.dashOrigin).origin;
+    let csvExportActive = false;
 
     function guard<Path extends string>(handler: Handler<Path>): Handler<Path> {
         return async (req, server) => {
@@ -319,10 +328,15 @@ export function apiRoutes(deps: ApiDeps) {
         },
 
         '/api/links': {
-            GET: guard(req => {
+            GET: guard(async req => {
                 const orderToken = new URL(req.url).searchParams.get('orderToken') ?? undefined;
+                const opts = parseListQuery(req);
                 try {
-                    return json(links.list(parseListQuery(req), orderToken));
+                    const result =
+                        orderToken !== undefined && (opts.offset ?? 0) > 0
+                            ? await stats.linkPage(links, opts, orderToken, req.signal)
+                            : links.list(opts, orderToken);
+                    return json(result);
                 } catch (error) {
                     if (!(error instanceof LinkOrderChangedError)) throw error;
                     return json({ error: 'The link order changed. Try again.' }, 409);
@@ -421,54 +435,53 @@ export function apiRoutes(deps: ApiDeps) {
         },
 
         '/api/export.csv': {
-            GET: guard(req => {
-                const pages = stats.csvPages(statsQueryOf(req));
-                // The first piece is read here, so a bad filter is a 400 and not a broken download.
-                let next = pages.next();
-                const encoder = new TextEncoder();
-                let finished = false;
-                let timer: ReturnType<typeof setTimeout>;
-                const finish = () => {
-                    finished = true;
-                    clearTimeout(timer);
-                    pages.return(null);
+            GET: guard(async (req, server) => {
+                const query = statsQueryOf(req);
+                if (csvExportActive)
+                    return error('A CSV export is already running. Try again shortly.', 503);
+                csvExportActive = true;
+                let dir: string | undefined;
+                const cleanup = () => {
+                    if (dir === undefined) return;
+                    removeExport(dir);
+                    dir = undefined;
+                    csvExportActive = false;
                 };
-                const body = new ReadableStream<Uint8Array>({
-                    start(controller) {
-                        // A stalled client can otherwise retain the WAL snapshot indefinitely.
-                        timer = setTimeout(() => {
-                            finish();
-                            controller.error(new Error('CSV export timed out'));
-                        }, CSV_EXPORT_TIMEOUT_MS);
-                    },
-                    async pull(controller) {
-                        try {
-                            controller.enqueue(encoder.encode(next.value));
-                            // Let redirects and other requests run between pages.
-                            await new Promise<void>(resolve => {
-                                setImmediate(resolve);
-                            });
-                            if (finished) return;
-                            next = pages.next();
-                            if (next.done) {
-                                finish();
-                                controller.close();
-                            }
-                        } catch (error) {
-                            finish();
-                            throw error;
+                const deadline = performance.now() + CSV_PREPARE_TIMEOUT_MS;
+                try {
+                    server.timeout(req, CSV_PREPARE_TIMEOUT_MS / 1000 + 10);
+                    dir = mkdtempSync(path.join(tmpdir(), 'clicks-export-'));
+                    const file = path.join(dir, 'clicks.csv');
+                    // Prepare one snapshot at a time. Socket backpressure only applies to the file download.
+                    const output = await open(file, 'wx');
+                    try {
+                        for (const piece of stats.csvPages(query)) {
+                            req.signal.throwIfAborted();
+                            if (performance.now() >= deadline) break;
+                            await output.writeFile(piece);
                         }
-                    },
-                    cancel: finish
-                });
-                const date = new Date().toISOString().slice(0, 10);
-                return new Response(body, {
-                    headers: {
+                    } finally {
+                        await output.close();
+                    }
+                    req.signal.throwIfAborted();
+                    if (performance.now() >= deadline) {
+                        cleanup();
+                        return error(
+                            'Preparing the CSV took too long. Try a shorter date range.',
+                            503
+                        );
+                    }
+                    const date = new Date().toISOString().slice(0, 10);
+                    return temporaryDownload(file, cleanup, {
                         'Content-Type': 'text/csv; charset=utf-8',
                         'Content-Disposition': `attachment; filename="clicks-${date}.csv"`,
                         'Cache-Control': 'no-store'
-                    }
-                });
+                    });
+                } catch (error) {
+                    cleanup();
+                    csvExportActive = false;
+                    throw error;
+                }
             })
         },
 

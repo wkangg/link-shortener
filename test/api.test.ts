@@ -1,7 +1,9 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, describe, expect, test } from 'bun:test';
-import { readdirSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import net from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
 import { isOwnAddress } from '../src/dashboard/api.ts';
 import { inconsistencies } from '../src/dashboard/client/components/ClickDetails.tsx';
@@ -478,6 +480,48 @@ describe('about', () => {
 });
 
 describe('export', () => {
+    test('a slow CSV download has released its WAL snapshot and occupies one export slot', async () => {
+        const dir = mkdtempSync(path.join(tmpdir(), 'csv-download-test-'));
+        const r = testApp({ file: path.join(dir, 'links.db') });
+        try {
+            r.db.run(`INSERT INTO links (id, slug, url, created_at, updated_at)
+                      VALUES (1, 'csv-test', 'https://example.com', 0, 0)`);
+            r.db.run(
+                `WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i + 1 FROM n WHERE i < 8000)
+                      INSERT INTO clicks (link_id, ts, visitor_hash, user_agent)
+                      SELECT 1, ?, 'visitor', hex(zeroblob(1024)) FROM n`,
+                [Date.now()]
+            );
+            const url = `/api/export.csv?${range()}`;
+            const res = await r.api(url);
+            try {
+                expect(res.status).toBe(200);
+                r.db.run('UPDATE clicks SET is_bot = 1 WHERE id = 1');
+                const checkpoint = r.db
+                    .query<{ busy: number; log: number; checkpointed: number }, []>(
+                        'PRAGMA wal_checkpoint(PASSIVE)'
+                    )
+                    .get();
+                expect(checkpoint?.busy).toBe(0);
+                expect(checkpoint?.log).toBeGreaterThan(0);
+                expect(checkpoint?.checkpointed).toBe(checkpoint?.log);
+                expect(await r.status(url)).toBe(503);
+
+                const csv = await res.text();
+                expect(csv.split('\n')).toHaveLength(8002);
+            } finally {
+                if (!res.bodyUsed) await res.body?.cancel();
+            }
+            const next = await r.api(url);
+            expect(next.status).toBe(200);
+            const nextCsv = await next.text();
+            expect(nextCsv.split('\n')).toHaveLength(8001);
+        } finally {
+            await r.close();
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     test('downloads a standalone copy of the database', async () => {
         await send('POST', '/api/links', { url: 'https://example.com/', slug: 'exported' });
         await t.click('/exported'); // still buffered, not yet flushed

@@ -12,8 +12,10 @@ export const DASH = 'https://dash.example';
  * IP reputation is off unless a `checkIp` stub is passed. Webhooks go to
  * `webhookFetch` (204 by default) and only on `app.webhooks.tick()`.
  */
-export function testApp(opts: { checkIp?: CheckIp; webhookFetch?: WebhookFetch } = {}) {
-    const db = openDatabase(':memory:');
+export function testApp(
+    opts: { checkIp?: CheckIp; webhookFetch?: WebhookFetch; file?: string } = {}
+) {
+    const db = openDatabase(opts.file ?? ':memory:');
     const config = loadConfig({
         NODE_ENV: 'test',
         SHORT_PORT: '0',

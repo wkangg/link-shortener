@@ -171,19 +171,19 @@ export class LinkRepo {
         const rankParams = sortByClicks ? shown.params : [];
         const identity = 'json_array(l.id, l.created_at, l.updated_at, l.slug)';
 
-        let preceding = '';
+        let fingerprint = 0n;
         if (orderToken !== undefined && offset > 0) {
-            // Validate the order of the earlier pages. Each page keeps its own stats.
-            const prefix = this.#db
-                .query<{ identities: string | null }, (string | number)[]>(
-                    `SELECT group_concat(${identity}) AS identities FROM (
-                            SELECT l.id, l.created_at, l.updated_at, l.slug${rank} FROM links l
-                            WHERE ${whereSql} ORDER BY ${order} LIMIT ?
-                        ) l`
-                )
-                .get(...rankParams, ...params, offset);
-            preceding = prefix?.identities ?? '';
-            if (Bun.hash(preceding).toString() !== orderToken) throw new LinkOrderChangedError();
+            if (!/^\d{1,20}$/.test(orderToken)) throw new LinkOrderChangedError();
+            // Fold identities in order, holding only one row and the running hash.
+            const prefix = this.#db.query<{ identity: string }, (string | number)[]>(
+                `SELECT ${identity} AS identity FROM links l
+                 WHERE ${whereSql} ORDER BY ${sortByClicks ? `${this.#clickCount} DESC, l.id DESC` : order}
+                 LIMIT ?`
+            );
+            for (const row of prefix.iterate(...params, ...rankParams, offset)) {
+                fingerprint = Bun.hash(row.identity, fingerprint);
+            }
+            if (fingerprint.toString() !== orderToken) throw new LinkOrderChangedError();
         }
 
         const rows = this.#db
@@ -229,9 +229,8 @@ export class LinkRepo {
             webhooks: webhooks.get(row.id) ?? []
         }));
         if (orderToken === undefined) return { links, total };
-        const pageIdentities = rows.map(row => row.identity).join(',');
-        const identities = [preceding, pageIdentities].filter(Boolean).join(',');
-        return { links, total, orderToken: Bun.hash(identities).toString() };
+        for (const row of rows) fingerprint = Bun.hash(row.identity, fingerprint);
+        return { links, total, orderToken: fingerprint.toString() };
     }
 
     allTags(): { tag: string; count: number }[] {
