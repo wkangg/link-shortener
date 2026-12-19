@@ -1,9 +1,11 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, describe, expect, test } from 'bun:test';
+import { readdirSync } from 'node:fs';
 import net from 'node:net';
 
 import { isOwnAddress } from '../src/dashboard/api.ts';
 import { inconsistencies } from '../src/dashboard/client/components/ClickDetails.tsx';
+import { MIGRATIONS_DIR } from '../src/db/client.ts';
 import type {
     AboutResponse,
     ApiError,
@@ -429,7 +431,10 @@ describe('about', () => {
         expect(about.database).toMatchObject({
             path: '',
             walBytes: 0,
-            migration: '0008_pending_tokens.sql',
+            migration: readdirSync(MIGRATIONS_DIR)
+                .filter(f => f.endsWith('.sql'))
+                .toSorted()
+                .at(-1),
             sqliteVersion: expect.stringMatching(/^3\./)
         });
         expect(about.database.sizeBytes).toBeGreaterThan(0);
