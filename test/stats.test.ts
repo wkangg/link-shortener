@@ -1,6 +1,12 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 
-import { BadQueryError, csvCell, filterCondition, Stats } from '../src/analytics/stats.ts';
+import {
+    BadQueryError,
+    csvCell,
+    filterCondition,
+    Stats,
+    whereClause
+} from '../src/analytics/stats.ts';
 import { openDatabase } from '../src/db/client.ts';
 import type { StatsQuery } from '../src/shared/types.ts';
 
@@ -319,6 +325,23 @@ describe('datacenter and fingerprint', () => {
     test('fingerprint is a group-by and filter dimension', () => {
         expect(stats2.top(qq(), 'fingerprint').rows.find(r => r.value === 'fp1')?.clicks).toBe(2);
         expect(stats2.summary(qq({ filters: ['fingerprint:fp1'] })).clicks).toBe(2);
+        expect(stats2.summary(qq({ filters: ['fingerprint:FP1'] })).clicks).toBe(0);
+    });
+
+    test('exact fingerprint search ignores case and reads history in index order', () => {
+        const query = qq({ q: 'fp:=FP1' });
+        expect(stats2.history(query).clicks.map(c => c.ts)).toEqual([T + 2 * HOUR, T + HOUR]);
+        const { sql, params } = whereClause(query);
+        const plan = db2
+            .query<{ detail: string }, (string | number)[]>(
+                `EXPLAIN QUERY PLAN SELECT c.id FROM clicks c WHERE ${sql}
+                 ORDER BY c.ts DESC, c.id DESC LIMIT 50`
+            )
+            .all(...params)
+            .map(r => r.detail)
+            .join('\n');
+        expect(plan).toContain('clicks_fingerprint_search');
+        expect(plan).not.toContain('TEMP B-TREE');
     });
 
     test('history carries the datacenter flag and fingerprint', () => {
