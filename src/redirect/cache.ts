@@ -21,9 +21,37 @@ export interface CachedLink {
 
 const MISS_TTL_MS = 60_000;
 
+class CacheMap<V> extends Map<string, V> {
+    #oldest?: MapIterator<string>;
+    #deletes = 0;
+
+    evictOldest(): void {
+        // Continue past deleted entries instead of scanning them again on every eviction.
+        this.#oldest ??= this.keys();
+        const oldest = this.#oldest.next();
+        if (!oldest.done) this.delete(oldest.value);
+    }
+
+    override delete(key: string): boolean {
+        if (!super.delete(key)) return false;
+        // A dormant iterator can retain old backing stores during LRU hits or invalidations.
+        if (this.#oldest && ++this.#deletes === 1024) {
+            this.#oldest = undefined;
+            this.#deletes = 0;
+        }
+        return true;
+    }
+
+    override clear(): void {
+        this.#oldest = undefined;
+        this.#deletes = 0;
+        super.clear();
+    }
+}
+
 export class LinkCache {
-    readonly #hits = new Map<string, CachedLink>();
-    readonly #misses = new Map<string, number>();
+    readonly #hits = new CacheMap<CachedLink>();
+    readonly #misses = new CacheMap<number>();
     readonly #maxHits: number;
     readonly #maxMisses: number;
 
@@ -52,10 +80,10 @@ export class LinkCache {
         if (link) {
             this.#misses.delete(slug);
             this.#hits.set(slug, link);
-            if (this.#hits.size > this.#maxHits) evictOldest(this.#hits);
+            if (this.#hits.size > this.#maxHits) this.#hits.evictOldest();
         } else {
             this.#misses.set(slug, now + MISS_TTL_MS);
-            if (this.#misses.size > this.#maxMisses) evictOldest(this.#misses);
+            if (this.#misses.size > this.#maxMisses) this.#misses.evictOldest();
         }
     }
 
@@ -74,9 +102,4 @@ export class LinkCache {
     get size(): number {
         return this.#hits.size;
     }
-}
-
-function evictOldest(map: Map<string, unknown>): void {
-    const oldest = map.keys().next();
-    if (!oldest.done) map.delete(oldest.value);
 }
