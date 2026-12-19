@@ -83,9 +83,12 @@ export function LinkEditor({
     const save = async (event: FormEvent) => {
         event.preventDefault();
         if (saving) return;
-        const expiresAt = expires
-            ? new Date(expires.indexOf('-') === 6 ? `+${expires}` : expires).getTime()
-            : null;
+        const yearEnd = expires.indexOf('-');
+        const dateTime =
+            yearEnd > 4
+                ? `+${expires.slice(0, yearEnd).padStart(6, '0')}${expires.slice(yearEnd)}`
+                : expires;
+        const expiresAt = dateTime ? new Date(dateTime).getTime() : null;
         if (expiresEdited && Number.isNaN(expiresAt)) {
             setErrors({ expiresAt: 'Enter a valid expiration date' });
             return;

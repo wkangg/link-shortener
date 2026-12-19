@@ -23,13 +23,6 @@ import { useApi } from '../useApi.ts';
 
 const PAGE = 50;
 
-interface LinkPageRequest {
-    links: LinkWithStats[];
-    total: number;
-    nextOffset: number;
-    attempt: number;
-}
-
 /** Short links, or with `kind="pixel"`, the pixels (a script tag and an email image). */
 export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
     const site = kind === 'pixel';
@@ -39,20 +32,9 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
     const [tag, setTag] = useState<string | null>(null);
     const [sort, setSort] = useState<'created' | 'clicks'>('created');
     const [archived, setArchived] = useState(false);
-    const [page, setPage] = useState<LinkPageRequest | null>(null);
+    const [limit, setLimit] = useState(PAGE);
     const [version, setVersion] = useState(0);
-    const refresh = () => {
-        setPage(null);
-        setVersion(v => v + 1);
-    };
-    const searchLinks = (value: string) => {
-        if (value.trim() !== q.trim()) setPage(null);
-        setQ(value);
-    };
-    const filterTag = (value: string | null) => {
-        if (value !== tag) setPage(null);
-        setTag(value);
-    };
+    const refresh = () => setVersion(v => v + 1);
     // Re-render each minute so links that expire while the page is open get marked.
     const [now, setNow] = useState(Date.now);
     useEffect(() => {
@@ -63,37 +45,17 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
     // The bookmarklet opens /links?new=<url>.
     const initialUrl = site ? '' : (search.get('new') ?? '');
 
-    const offset = page?.nextOffset ?? 0;
-    const params = new URLSearchParams({
-        kind,
-        sort,
-        limit: String(PAGE),
-        offset: String(offset),
-        ...localTime()
-    });
+    const params = new URLSearchParams({ kind, sort, prefix: String(limit), ...localTime() });
     if (q.trim()) params.set('q', q.trim());
     if (tag) params.set('tag', tag);
     if (archived) params.set('archived', '1');
     // Kept only in the state the page opens in, so returning never shows other filters' rows.
-    const atDefaults = !q.trim() && !tag && sort === 'created' && !archived && page === null;
-    const {
-        data: loaded,
-        error,
-        loading
-    } = useApi(
-        `${version}|${page?.attempt ?? 0}|${params}`,
-        async () => {
-            const result = await api.links(params);
-            const seen = new Set(page?.links.map(link => link.id));
-            return {
-                links: [...(page?.links ?? []), ...result.links.filter(link => !seen.has(link.id))],
-                total: result.total,
-                nextOffset: offset + result.links.length
-            };
-        },
+    const atDefaults = !q.trim() && !tag && sort === 'created' && !archived && limit === PAGE;
+    const { data, error, loading } = useApi(
+        `${version}|${params}`,
+        () => api.links(params),
         atDefaults ? `${kind}s` : undefined
     );
-    const data = loaded ?? page;
     const tags = useApi(`tags|${version}`, () => api.tags(), 'tags');
 
     return (
@@ -112,8 +74,8 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
                 <div className="field-inline grow">
                     <SearchBox
                         value={q}
-                        onChange={searchLinks}
-                        onCommit={searchLinks}
+                        onChange={setQ}
+                        onCommit={setQ}
                         syntax={site ? PIXEL_SYNTAX : LINK_SYNTAX}
                     />
                 </div>
@@ -121,10 +83,7 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
                     <span className="visually-hidden">Sort</span>
                     <select
                         value={sort}
-                        onChange={e => {
-                            setPage(null);
-                            setSort(e.target.value as 'created' | 'clicks');
-                        }}
+                        onChange={e => setSort(e.target.value as 'created' | 'clicks')}
                     >
                         <option value="created">Newest first</option>
                         <option value="clicks">{site ? 'Most viewed' : 'Most clicked'}</option>
@@ -134,10 +93,7 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
                     <input
                         type="checkbox"
                         checked={archived}
-                        onChange={e => {
-                            setPage(null);
-                            setArchived(e.target.checked);
-                        }}
+                        onChange={e => setArchived(e.target.checked)}
                     />
                     Archived
                 </label>
@@ -151,7 +107,9 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
                                 type="button"
                                 className="chip"
                                 aria-pressed={tag === t.tag}
-                                onClick={() => filterTag(tag === t.tag ? null : t.tag)}
+                                onClick={() =>
+                                    setTag(current => (current === t.tag ? null : t.tag))
+                                }
                             >
                                 {t.tag} <span className="muted">{t.count}</span>
                             </button>
@@ -182,22 +140,20 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
                         link={link}
                         host={hostOf(shortOrigin)}
                         now={now}
-                        onTag={filterTag}
+                        onTag={setTag}
                         onChanged={refresh}
                     />
                 ))}
             </ul>
 
-            {data && data.total > data.nextOffset && (
+            {data && data.total > data.links.length && (
                 <button
                     type="button"
                     className="button load-more"
                     disabled={loading}
-                    onClick={() =>
-                        setPage({ ...data, attempt: error ? (page?.attempt ?? 0) + 1 : 0 })
-                    }
+                    onClick={() => setLimit(l => l + PAGE)}
                 >
-                    Show more ({data.total - data.nextOffset} left)
+                    Show more ({data.total - data.links.length} left)
                 </button>
             )}
         </main>
