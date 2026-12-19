@@ -28,6 +28,7 @@ export const AUTO_DISABLE_AFTER_MS = 3 * 86_400_000;
 export const KEEP_FINISHED_MS = 7 * 86_400_000;
 /** Pending events beyond this are dropped, oldest first, so a dead endpoint can't fill the disk. */
 const MAX_PENDING = 100_000;
+const QUEUE_CAP_ERROR = 'Dropped: too many pending events';
 
 const MAINTENANCE_INTERVAL_MS = 60_000;
 // After a database error, delivery waits this long: an event that was sent but not
@@ -79,6 +80,7 @@ interface DueRow {
     include_ip: number;
     filter: string | null;
     created_at: number;
+    failure_streak_revision: number;
 }
 
 interface CompiledFilter {
@@ -242,7 +244,8 @@ export class WebhookDeliverer {
     #dueQuery(where: string) {
         return this.#db.query<DueRow, number[]>(
             `SELECT ev.id, ev.type, ev.click_id, ev.event_id, ev.attempts, ev.endpoint_id,
-                    e.kind, e.url, e.secret, e.include_ip, e.filter, ev.created_at
+                    e.kind, e.url, e.secret, e.include_ip, e.filter, ev.created_at,
+                    e.failure_streak_revision
              FROM webhook_events ev JOIN webhook_endpoints e ON e.id = ev.endpoint_id
              WHERE ev.status = 'pending' AND ev.due_at <= ? AND e.enabled = 1 AND ${where}
              ORDER BY ev.due_at, ev.id LIMIT ?`
@@ -258,7 +261,7 @@ export class WebhookDeliverer {
         // A zero LIMIT skips the history scan when the pending index has no overflow.
         this.#db
             .query(
-                `UPDATE webhook_events SET status = 'failed', last_error = 'Dropped: too many pending events', finished_at = ?1
+                `UPDATE webhook_events SET status = 'failed', last_error = ?3, finished_at = ?1
                  WHERE id IN (SELECT id FROM webhook_events WHERE status = 'pending'
                               ORDER BY id DESC
                               LIMIT CASE WHEN EXISTS (
@@ -266,7 +269,7 @@ export class WebhookDeliverer {
                                   WHERE status = 'pending' LIMIT 1 OFFSET ?2
                               ) THEN -1 ELSE 0 END OFFSET ?2)`
             )
-            .run(now, this.#opts.maxPending);
+            .run(now, this.#opts.maxPending, QUEUE_CAP_ERROR);
     }
 
     async #attempt(row: DueRow): Promise<Outcome['kind']> {
@@ -487,7 +490,6 @@ export class WebhookDeliverer {
             case 'failed': {
                 const delay = RETRY_DELAYS_MS[attempts - 1];
                 const error = outcome.error.slice(0, MAX_ERROR);
-                // Only while still pending: turning the endpoint off mid-request skipped it.
                 const failingSince = this.#db.transaction(() => {
                     const schedule =
                         delay === undefined ? "status = 'failed', finished_at = ?" : 'due_at = ?';
@@ -504,15 +506,27 @@ export class WebhookDeliverer {
                             row.id,
                             row.event_id
                         );
-                    if (changes === 0) return null;
+                    // A queue cap drop ends retries, but the response still counts against the endpoint.
+                    if (changes === 0) {
+                        const dropped = this.#db
+                            .query(
+                                `SELECT 1 FROM webhook_events
+                                 WHERE id = ? AND event_id = ? AND endpoint_id = ?
+                                   AND status = 'failed' AND last_error = ?`
+                            )
+                            .get(row.id, row.event_id, row.endpoint_id, QUEUE_CAP_ERROR);
+                        if (!dropped) return null;
+                    }
                     // Read back: a delivery that finished meanwhile may have ended the streak.
                     return (
                         this.#db
-                            .query<{ failing_since: number }, [number, number]>(
+                            .query<{ failing_since: number }, [number, number, number]>(
                                 `UPDATE webhook_endpoints SET failing_since = COALESCE(failing_since, ?)
-                                 WHERE id = ? RETURNING failing_since`
+                                 WHERE id = ? AND enabled = 1 AND failure_streak_revision = ?
+                                 RETURNING failing_since`
                             )
-                            .get(now, row.endpoint_id)?.failing_since ?? null
+                            .get(now, row.endpoint_id, row.failure_streak_revision)
+                            ?.failing_since ?? null
                     );
                 })();
                 if (failingSince !== null && now - failingSince >= AUTO_DISABLE_AFTER_MS) {

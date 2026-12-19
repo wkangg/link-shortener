@@ -158,6 +158,7 @@ export class EndpointRepo {
             if (patch.enabled) {
                 column('disabled_reason', null);
                 column('failing_since', null);
+                sets.push('failure_streak_revision = failure_streak_revision + 1');
             }
         }
 

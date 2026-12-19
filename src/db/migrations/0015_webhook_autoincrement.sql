@@ -23,7 +23,9 @@ CREATE TABLE webhook_endpoints (
     -- 1 = clicks on every link; 0 = only the links in webhook_endpoint_links and
     -- links with one of the endpoint's tags.
     all_links       INTEGER NOT NULL DEFAULT 1 CHECK (all_links IN (0, 1)),
-    filter          TEXT
+    filter          TEXT,
+    -- Incremented when enabling resets the failure streak.
+    failure_streak_revision INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 
 CREATE TABLE webhook_events (
