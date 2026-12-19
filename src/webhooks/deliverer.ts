@@ -334,10 +334,11 @@ export class WebhookDeliverer {
             for (const row of batch) this.#record(row, outcome);
             return;
         }
+        const receivedAt = this.#opts.now();
         const wait = await discordWaitMs(res);
         await res.body?.cancel().catch(() => null);
         if (wait !== null) {
-            this.#discordNext.set(endpointId, now + Math.max(wait, DISCORD_INTERVAL_MS));
+            this.#discordNext.set(endpointId, receivedAt + Math.max(wait, DISCORD_INTERVAL_MS));
         }
         if (res.status === 429) return;
         if (res.status === 401 || res.status === 404) {
