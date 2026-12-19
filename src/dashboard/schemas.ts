@@ -24,7 +24,7 @@ export function linkSchemas(shortHost: string) {
             .regex(SLUG_RE, 'Slugs are 1-64 letters, digits, `-` or `_`, or `/` for the root link'),
         title: z.string().trim().max(200).nullable(),
         redirectType: z.union([z.literal(301), z.literal(302), z.literal(307), z.literal(308)]),
-        expiresAt: z.number().int().positive().nullable(),
+        expiresAt: z.number().int().positive().max(8_640_000_000_000_000).nullable(),
         archived: z.boolean(),
         trackDevice: z.boolean(),
         trackMode: z.enum(['speed', 'complete']),

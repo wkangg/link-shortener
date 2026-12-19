@@ -17,8 +17,14 @@ interface LinkEditorProps {
 
 function toLocalInput(ms: number | null): string {
     if (ms === null) return '';
-    const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60_000);
-    return d.toISOString().slice(0, 16);
+    const d = new Date(ms);
+    if (Number.isNaN(d.getTime())) return '';
+    const year = String(d.getFullYear()).padStart(4, '0');
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    const hour = String(d.getHours()).padStart(2, '0');
+    const minute = String(d.getMinutes()).padStart(2, '0');
+    return `${year}-${month}-${day}T${hour}:${minute}`;
 }
 
 function parseUrl(url: string): URL | null {
@@ -50,6 +56,7 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
     const [tags, setTags] = useState(link.tags.join(', '));
     const [redirectType, setRedirectType] = useState<RedirectType>(link.redirectType);
     const [expires, setExpires] = useState(toLocalInput(link.expiresAt));
+    const [expiresEdited, setExpiresEdited] = useState(false);
     const [trackDevice, setTrackDevice] = useState(link.trackDevice);
     const [trackMode, setTrackMode] = useState<TrackMode>(link.trackMode);
     const [blankPage, setBlankPage] = useState(link.blankPage);
@@ -68,6 +75,16 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
 
     const save = async (event: FormEvent) => {
         event.preventDefault();
+        const yearEnd = expires.indexOf('-');
+        const dateTime =
+            yearEnd > 4
+                ? `+${expires.slice(0, yearEnd).padStart(6, '0')}${expires.slice(yearEnd)}`
+                : expires;
+        const expiresAt = dateTime ? new Date(dateTime).getTime() : null;
+        if (expiresEdited && Number.isNaN(expiresAt)) {
+            setErrors({ expiresAt: 'Enter a valid expiration date' });
+            return;
+        }
         setSaving(true);
         setErrors({});
         try {
@@ -78,7 +95,7 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
                     .split(',')
                     .map(t => t.trim())
                     .filter(t => t !== ''),
-                expiresAt: expires ? new Date(expires).getTime() : null
+                ...(expiresEdited && { expiresAt })
             };
             const saved = await api.updateLink(
                 link.id,
@@ -196,6 +213,7 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
                                     onChange={e => {
                                         const value = e.target.value;
                                         setUtm(current => ({ ...current, [key]: value }));
+                                        setUrl(current => withUtm(current, key, value.trim()));
                                     }}
                                 />
                             </label>
@@ -208,9 +226,14 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
                         <input
                             type="datetime-local"
                             value={expires}
-                            onChange={e => setExpires(e.target.value)}
+                            onChange={e => {
+                                setExpires(e.target.value);
+                                setExpiresEdited(true);
+                            }}
                         />
-                                        setUrl(current => withUtm(current, key, value.trim()));
+                        {errors.expiresAt && (
+                            <small className="field-error">{errors.expiresAt}</small>
+                        )}
                     </label>
                     {!site && (
                         <label className="field field-redirect">
