@@ -255,11 +255,16 @@ export class WebhookDeliverer {
         this.#db
             .query("DELETE FROM webhook_events WHERE status != 'pending' AND finished_at < ?")
             .run(now - KEEP_FINISHED_MS);
+        // A zero LIMIT skips the history scan when the pending index has no overflow.
         this.#db
             .query(
-                `UPDATE webhook_events SET status = 'failed', last_error = 'Dropped: too many pending events', finished_at = ?
+                `UPDATE webhook_events SET status = 'failed', last_error = 'Dropped: too many pending events', finished_at = ?1
                  WHERE id IN (SELECT id FROM webhook_events WHERE status = 'pending'
-                              ORDER BY id DESC LIMIT -1 OFFSET ?)`
+                              ORDER BY id DESC
+                              LIMIT CASE WHEN EXISTS (
+                                  SELECT 1 FROM webhook_events INDEXED BY webhook_events_due
+                                  WHERE status = 'pending' LIMIT 1 OFFSET ?2
+                              ) THEN -1 ELSE 0 END OFFSET ?2)`
             )
             .run(now, this.#opts.maxPending);
     }
