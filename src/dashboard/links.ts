@@ -172,13 +172,11 @@ export class LinkRepo {
         const identity = 'json_array(l.id, l.created_at, l.updated_at, l.slug)';
 
         let preceding = '';
-        let precedingClicks: number[] | undefined;
         if (orderToken !== undefined && offset > 0) {
-            // Check the links already shown without recalculating their visitor stats.
+            // Validate the order of the earlier pages. Each page keeps its own stats.
             const prefix = this.#db
-                .query<{ identities: string | null; clicks?: string | null }, (string | number)[]>(
-                    `SELECT group_concat(${identity}) AS identities
-                            ${sortByClicks ? ', group_concat(l.clicks) AS clicks' : ''} FROM (
+                .query<{ identities: string | null }, (string | number)[]>(
+                    `SELECT group_concat(${identity}) AS identities FROM (
                             SELECT l.id, l.created_at, l.updated_at, l.slug${rank} FROM links l
                             WHERE ${whereSql} ORDER BY ${order} LIMIT ?
                         ) l`
@@ -186,7 +184,6 @@ export class LinkRepo {
                 .get(...rankParams, ...params, offset);
             preceding = prefix?.identities ?? '';
             if (Bun.hash(preceding).toString() !== orderToken) throw new LinkOrderChangedError();
-            precedingClicks = prefix?.clicks?.split(',').map(Number);
         }
 
         const rows = this.#db
@@ -234,7 +231,7 @@ export class LinkRepo {
         if (orderToken === undefined) return { links, total };
         const pageIdentities = rows.map(row => row.identity).join(',');
         const identities = [preceding, pageIdentities].filter(Boolean).join(',');
-        return { links, total, orderToken: Bun.hash(identities).toString(), precedingClicks };
+        return { links, total, orderToken: Bun.hash(identities).toString() };
     }
 
     allTags(): { tag: string; count: number }[] {

@@ -108,8 +108,6 @@ export interface LinkWebhookRef {
 
 export interface LinkListResponse {
     orderToken?: string;
-    /** Current click counts for the ordered prefix validated by the token. */
-    precedingClicks?: number[];
     links: LinkWithStats[];
     total: number;
 }

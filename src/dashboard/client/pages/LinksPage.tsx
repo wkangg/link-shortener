@@ -41,10 +41,6 @@ async function loadLinks(
                 if (orderToken === undefined) params.delete('orderToken');
                 else params.set('orderToken', orderToken);
                 const page = await api.links(params, signal);
-                page.precedingClicks?.forEach((clicks, index) => {
-                    const link = links[index];
-                    if (link) links[index] = { ...link, clicks };
-                });
                 links.push(...page.links);
                 total = page.total;
                 orderToken = page.orderToken;
