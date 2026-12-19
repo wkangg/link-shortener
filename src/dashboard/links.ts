@@ -305,6 +305,9 @@ export class LinkRepo {
 
     /** Deletes the link and all of its clicks. */
     delete(id: number): boolean {
+        // A missing link can return without waiting for another writer.
+        if (!this.#db.query('SELECT 1 FROM links WHERE id = ?').get(id)) return false;
+
         // Acquire the write lock before checking for clicks to avoid upgrading a read transaction.
         const slug = this.#db
             .transaction(() => {
