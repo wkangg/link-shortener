@@ -1627,7 +1627,7 @@ describe('discord delivery', () => {
         expect(p.outbox.active).toBe(false);
     });
 
-    test('a late 429 does not pace a replacement Discord destination', async () => {
+    test('Discord cooldown stays with the rate-limited URL when an endpoint switches back', async () => {
         const p = discordPipeline();
         p.click(raw(p.link.id));
         const sent = Promise.withResolvers<void>();
@@ -1647,6 +1647,41 @@ describe('discord delivery', () => {
         await p.deliverer.tick();
         expect(p.requests.map(request => request.url)).toEqual([DISCORD_URL, replacement]);
         expect(p.events()[0]).toMatchObject({ status: 'delivered', attempts: 1 });
+
+        p.db.run('UPDATE webhook_endpoints SET url = ? WHERE id = ?', [DISCORD_URL, p.endpointId]);
+        p.click(raw(p.link.id));
+        p.clock.now += 29_000;
+        await p.deliverer.tick();
+        expect(p.requests).toHaveLength(2);
+        p.clock.now += 1000;
+        await p.deliverer.tick();
+        expect(p.requests[2]?.url).toBe(DISCORD_URL);
+    });
+
+    test('re-enabling a Discord destination retains its in-flight rate limit', async () => {
+        const p = discordPipeline();
+        p.click(raw(p.link.id));
+        const sent = Promise.withResolvers<void>();
+        const reply = Promise.withResolvers<Response>();
+        p.replies.push(() => {
+            sent.resolve();
+            return reply.promise;
+        });
+        const sending = p.deliverer.tick();
+        await sent.promise;
+        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
+        await repo.update(p.endpointId, { enabled: false });
+        p.clock.now += 5000;
+        reply.resolve(Response.json({ retry_after: 30 }, { status: 429 }));
+        await sending;
+        await repo.update(p.endpointId, { enabled: true });
+        p.click(raw(p.link.id));
+        p.clock.now += 1000;
+        await p.deliverer.tick();
+        expect(p.requests).toHaveLength(1);
+        p.clock.now += 29_000;
+        await p.deliverer.tick();
+        expect(p.requests[1]?.url).toBe(DISCORD_URL);
     });
 
     test('other failures retry like any endpoint', async () => {

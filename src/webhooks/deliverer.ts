@@ -116,8 +116,8 @@ export class WebhookDeliverer {
     readonly #inFlight = new Map<number, Promise<void>>();
     /** Discord endpoints with a message being sent, by endpoint id. */
     readonly #discordBusy = new Map<number, Promise<void>>();
-    /** Earliest time each Discord endpoint may get its next message. */
-    readonly #discordNext = new Map<number, { url: string; dueAt: number }>();
+    /** Earliest time for each Discord destination, keyed by endpoint ID and URL. */
+    readonly #discordNext = new Map<string, number>();
     /** Compiled endpoint filters, by query. */
     readonly #filters = new Map<string, CompiledFilter>();
     #timer: ReturnType<typeof setInterval> | null = null;
@@ -234,14 +234,12 @@ export class WebhookDeliverer {
 
     /** One batch per Discord endpoint that has due events, isn't busy and isn't paced. */
     #startDiscord(now: number): Promise<void>[] {
-        for (const [id, cooldown] of this.#discordNext) {
-            if (cooldown.dueAt <= now) this.#discordNext.delete(id);
+        for (const [key, dueAt] of this.#discordNext) {
+            if (dueAt <= now) this.#discordNext.delete(key);
         }
-        const endpoints = this.#dueEndpoints('discord', now).filter(endpoint => {
-            if (this.#discordBusy.has(endpoint.id)) return false;
-            const cooldown = this.#discordNext.get(endpoint.id);
-            return cooldown?.url !== endpoint.url;
-        });
+        const endpoints = this.#dueEndpoints('discord', now).filter(
+            ({ id, url }) => !this.#discordBusy.has(id) && !this.#discordNext.has(`${id}:${url}`)
+        );
         return endpoints.map(({ id }) => {
             const run = this.#discordBatch(id, now)
                 .catch(error => this.#failed(error))
@@ -331,13 +329,8 @@ export class WebhookDeliverer {
                       this.#opts.dashOrigin
                   );
 
-        const pace = (dueAt: number) => {
-            this.#discordNext.set(endpointId, {
-                url: first.url,
-                dueAt
-            });
-        };
-        pace(now + DISCORD_INTERVAL_MS);
+        const destination = `${endpointId}:${first.url}`;
+        this.#discordNext.set(destination, now + DISCORD_INTERVAL_MS);
         let res: Response;
         try {
             res = await this.#post(
@@ -354,9 +347,10 @@ export class WebhookDeliverer {
         const receivedAt = this.#opts.now();
         const wait = await discordWaitMs(res);
         await res.body?.cancel().catch(() => null);
-        if (!this.#isCurrentDiscordDestination(first)) return;
-        if (wait !== null) pace(receivedAt + Math.max(wait, DISCORD_INTERVAL_MS));
-        if (res.status === 429) return;
+        if (wait !== null) {
+            this.#discordNext.set(destination, receivedAt + Math.max(wait, DISCORD_INTERVAL_MS));
+        }
+        if (res.status === 429 || !this.#isCurrentDiscordDestination(first)) return;
         if (res.status === 401 || res.status === 404) {
             this.disable(endpointId, 'Discord says this webhook no longer exists', now);
             return;

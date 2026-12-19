@@ -54,6 +54,7 @@ type Handler<Path extends string> = (
     server: Server<undefined>
 ) => Response | Promise<Response>;
 
+export const DASHBOARD_IDLE_TIMEOUT_SECONDS = 120;
 const MAX_RANGE = 5 * 366 * 86_400_000;
 const CSV_PREPARE_TIMEOUT_MS = 5 * 60_000;
 
@@ -455,10 +456,17 @@ export function apiRoutes(deps: ApiDeps) {
                     // Prepare one snapshot at a time. Socket backpressure only applies to the file download.
                     const output = await open(file, 'wx');
                     try {
-                        for (const piece of stats.csvPages(query)) {
-                            req.signal.throwIfAborted();
-                            if (performance.now() >= deadline) break;
-                            await output.writeFile(piece);
+                        const pages = stats.csvPages(query);
+                        try {
+                            while (true) {
+                                req.signal.throwIfAborted();
+                                if (performance.now() >= deadline) break;
+                                const piece = pages.next();
+                                if (piece.done) break;
+                                await output.writeFile(piece.value);
+                            }
+                        } finally {
+                            pages.return(null);
                         }
                     } finally {
                         await output.close();
@@ -471,6 +479,7 @@ export function apiRoutes(deps: ApiDeps) {
                             503
                         );
                     }
+                    server.timeout(req, DASHBOARD_IDLE_TIMEOUT_SECONDS);
                     const date = new Date().toISOString().slice(0, 10);
                     return temporaryDownload(file, cleanup, {
                         'Content-Type': 'text/csv; charset=utf-8',
