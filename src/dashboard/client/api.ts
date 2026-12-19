@@ -6,6 +6,7 @@ import type {
     Link,
     LinkKind,
     LinkListResponse,
+    LinkSuggestion,
     RedirectType,
     SuggestResponse,
     SummaryResponse,
@@ -105,6 +106,8 @@ interface WebhookInput {
 export const api = {
     config: () => getJson<ConfigResponse>('/api/config'),
     about: () => getJson<AboutResponse>('/api/about'),
+    linkSuggestions: (params: URLSearchParams) =>
+        getJson<{ links: LinkSuggestion[] }>(`/api/link-suggestions?${params}`),
     links: (params: URLSearchParams) => getJson<LinkListResponse>(`/api/links?${params}`),
     link: (id: number) => getJson<Link>(`/api/links/${id}`),
     tags: () => getJson<{ tag: string; count: number }[]>('/api/tags'),
