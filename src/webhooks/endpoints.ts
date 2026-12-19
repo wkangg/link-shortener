@@ -315,14 +315,17 @@ export class EndpointRepo {
 
     #toEndpoint(row: EndpointRow): WebhookEndpoint {
         const since = this.#now() - KEEP_FINISHED_MS;
-        const counts = { pending: 0, delivered: 0, skipped: 0, failed: 0 };
-        const rows = this.#db
-            .query<{ status: keyof typeof counts; n: number }, [number, number]>(
-                `SELECT status, COUNT(*) AS n FROM webhook_events
-                 WHERE endpoint_id = ? AND (status = 'pending' OR finished_at >= ?) GROUP BY status`
+        const counts = this.#db
+            .query<WebhookEndpoint['counts'], [number, number]>(
+                `SELECT (SELECT COUNT(*) FROM webhook_events
+                         WHERE endpoint_id = ?1 AND status = 'pending') AS pending,
+                        COUNT(*) FILTER (WHERE status = 'delivered') AS delivered,
+                        COUNT(*) FILTER (WHERE status = 'skipped') AS skipped,
+                        COUNT(*) FILTER (WHERE status = 'failed') AS failed
+                 FROM webhook_events WHERE endpoint_id = ?1 AND finished_at >= ?2`
             )
-            .all(row.id, since);
-        for (const r of rows) counts[r.status] = r.n;
+            .get(row.id, since);
+        if (!counts) throw new Error('Webhook event counts returned no row');
         const last = this.#db
             .query<
                 {
