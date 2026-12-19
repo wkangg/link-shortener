@@ -137,6 +137,28 @@ const SELECT = `SELECT id, ts, ip, user_agent AS ua, is_bot, language, timezone,
                        gpu, hostname, isp, is_datacenter, vpn, scraper
                 FROM clicks`;
 const BATCH = 5000;
+const VPN_CACHE_LIMIT = 512;
+
+function batchLookup(rows: Row[], lookup: VpnLookup): VpnLookup {
+    if (rows.length < 2) return lookup;
+    // Avoid a cache on mostly unique traffic by sampling the start of the batch.
+    const seen = new Set<string>();
+    for (const { ip } of rows.slice(0, VPN_CACHE_LIMIT)) {
+        if (!ip) continue;
+        if (seen.has(ip)) {
+            const cached = new Map<string, string | null>();
+            return address => {
+                const result = cached.get(address);
+                if (result !== undefined) return result;
+                const label = lookup(address);
+                if (cached.size < VPN_CACHE_LIMIT) cached.set(address, label);
+                return label;
+            };
+        }
+        seen.add(ip);
+    }
+    return lookup;
+}
 
 interface ClickClassifierOptions {
     lookup?: VpnLookup;
@@ -211,9 +233,11 @@ export class ClickClassifier {
 
     #apply(rows: Row[]): number {
         const now = this.#now();
+        // Each application is synchronous, including one turn of allInTurns.
+        const lookup = batchLookup(rows, this.#lookup);
         let changed = 0;
         for (const row of rows) {
-            const { vpn, scraper } = classify(row, this.#lookup, now);
+            const { vpn, scraper } = classify(row, lookup, now);
             if (vpn === row.vpn && scraper === row.scraper) continue;
             this.#update.run(vpn, scraper, row.id);
             changed++;

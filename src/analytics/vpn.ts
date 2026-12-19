@@ -51,6 +51,15 @@ function parseV6(ip: string): bigint | null {
     return n;
 }
 
+function parseAddress(ip: string): number | bigint | null {
+    const v4 = parseV4(ip);
+    if (v4 !== null) return v4;
+    const v6 = parseV6(ip);
+    // IPv4-mapped IPv6 (::ffff:a.b.c.d) is the IPv4 address.
+    if (v6 !== null && v6 >> 32n === 65_535n) return Number(v6 % 4_294_967_296n);
+    return v6;
+}
+
 /** Sorts and merges overlapping or adjacent ranges. */
 function merge<T extends number | bigint>(ranges: Range<T>[], one: T): Range<T>[] {
     ranges.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
@@ -143,13 +152,15 @@ export class RangeSet {
     }
 
     has(ip: string): boolean {
-        const v4 = parseV4(ip);
-        if (v4 !== null) return contains(this.#v4, v4);
-        const v6 = parseV6(ip);
-        if (v6 === null) return false;
-        // IPv4-mapped IPv6 (::ffff:a.b.c.d) is the IPv4 address.
-        if (v6 >> 32n === 65_535n) return contains(this.#v4, Number(v6 % 4_294_967_296n));
-        return contains(this.#v6, v6);
+        const address = parseAddress(ip);
+        return address !== null && this.hasAddress(address);
+    }
+
+    /** Checks a parsed address: IPv4 is a number, IPv6 is a bigint. */
+    hasAddress(address: number | bigint): boolean {
+        return typeof address === 'number'
+            ? contains(this.#v4, address)
+            : contains(this.#v6, address);
     }
 }
 
@@ -240,10 +251,12 @@ export class VpnLists {
 
     /** The VPN or relay the IP belongs to (e.g. "Tor"), or null. */
     lookup(ip: string): string | null {
+        const address = parseAddress(ip);
+        if (address === null) return null;
         for (const source of SOURCES) {
-            if (this.#lists.get(source.name)?.ranges.has(ip)) return source.label;
+            if (this.#lists.get(source.name)?.ranges.hasAddress(address)) return source.label;
         }
-        return WARP.ranges.has(ip) ? WARP.label : null;
+        return WARP.ranges.hasAddress(address) ? WARP.label : null;
     }
 
     /** Downloads lists older than their max age. Resolves to whether any list changed. */
