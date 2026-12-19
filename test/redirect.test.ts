@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { runInNewContext } from 'node:vm';
 
+import { enrichClick } from '../src/analytics/enrich.ts';
 import { emailPixelSnippet, noscriptSnippet } from '../src/dashboard/client/siteSnippet.ts';
 import { type CachedLink, LinkCache } from '../src/redirect/cache.ts';
 import {
@@ -144,6 +145,28 @@ describe('redirect handler', () => {
         expect(res.headers.get('location')).toBe('https://example.com/page?a=1&utm_source=nl');
         expect(recorded[0]?.qr).toBe(true);
         expect(recorded[0]?.query).toBe('utm_source=nl');
+    });
+
+    test('analytics follows query overrides on the redirect', () => {
+        const { get, recorded } = setup({
+            abc: {
+                ...LINK,
+                url: 'https://example.com/?utm_source=default&utm_medium=email&utm_term=default'
+            }
+        });
+        const res = get('/abc?qr&utm_source=first&utm_source=last&utm_term=&ref=a&ref=b');
+        const location = new URL(res.headers.get('location') ?? '');
+        const [click] = recorded;
+        if (!click) throw new Error('Click was not recorded');
+        const row = enrichClick(click, { shortHost: 's.example', salt: 'test-salt' });
+        expect(row).toMatchObject({
+            utm_source: location.searchParams.get('utm_source'),
+            utm_medium: location.searchParams.get('utm_medium'),
+            utm_term: null,
+            query: JSON.stringify({ ref: location.searchParams.get('ref') }),
+            source: 'QR',
+            via_qr: 1
+        });
     });
 
     test('uses the configured redirect status', () => {
