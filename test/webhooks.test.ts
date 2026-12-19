@@ -1593,6 +1593,9 @@ describe('discord delivery', () => {
     test('a 429 waits for retry_after and does not count as an attempt', async () => {
         const p = discordPipeline();
         p.click(raw(p.link.id));
+        const [queued] = p.events();
+        if (!queued) throw new Error('nothing queued');
+        p.clock.now = queued.due_at;
         const sent = Promise.withResolvers<void>();
         const reply = Promise.withResolvers<Response>();
         p.replies.push(() => {
@@ -1627,9 +1630,12 @@ describe('discord delivery', () => {
         expect(p.outbox.active).toBe(false);
     });
 
-    test('Discord cooldown stays with the rate-limited URL when an endpoint switches back', async () => {
+    test('Discord cooldown stays with the rate-limited URL when an endpoint switches back using equivalent spelling', async () => {
         const p = discordPipeline();
         p.click(raw(p.link.id));
+        const [queued] = p.events();
+        if (!queued) throw new Error('nothing queued');
+        p.clock.now = queued.due_at;
         const sent = Promise.withResolvers<void>();
         const reply = Promise.withResolvers<Response>();
         p.replies.push(() => {
@@ -1648,7 +1654,10 @@ describe('discord delivery', () => {
         expect(p.requests.map(request => request.url)).toEqual([DISCORD_URL, replacement]);
         expect(p.events()[0]).toMatchObject({ status: 'delivered', attempts: 1 });
 
-        p.db.run('UPDATE webhook_endpoints SET url = ? WHERE id = ?', [DISCORD_URL, p.endpointId]);
+        p.db.run('UPDATE webhook_endpoints SET url = ? WHERE id = ?', [
+            DISCORD_URL.replace('discord.com', 'DISCORD.COM:443'),
+            p.endpointId
+        ]);
         p.click(raw(p.link.id));
         p.clock.now += 29_000;
         await p.deliverer.tick();
@@ -1661,6 +1670,9 @@ describe('discord delivery', () => {
     test('re-enabling a Discord destination retains its in-flight rate limit', async () => {
         const p = discordPipeline();
         p.click(raw(p.link.id));
+        const [queued] = p.events();
+        if (!queued) throw new Error('nothing queued');
+        p.clock.now = queued.due_at;
         const sent = Promise.withResolvers<void>();
         const reply = Promise.withResolvers<Response>();
         p.replies.push(() => {

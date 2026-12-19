@@ -106,6 +106,10 @@ type Outcome =
     | { kind: 'deferred'; dueAt: number }
     | { kind: 'failed'; status: number | null; error: string };
 
+function discordDestinationKey(endpointId: number, rawUrl: string): string {
+    return `${endpointId}:${URL.parse(rawUrl)?.href ?? rawUrl}`;
+}
+
 export class WebhookDeliverer {
     readonly #db: Database;
     readonly #opts: Required<Omit<DelivererOptions, 'resolve' | 'onDisable' | 'lookupPending'>> &
@@ -238,7 +242,8 @@ export class WebhookDeliverer {
             if (dueAt <= now) this.#discordNext.delete(key);
         }
         const endpoints = this.#dueEndpoints('discord', now).filter(
-            ({ id, url }) => !this.#discordBusy.has(id) && !this.#discordNext.has(`${id}:${url}`)
+            ({ id, url }) =>
+                !this.#discordBusy.has(id) && !this.#discordNext.has(discordDestinationKey(id, url))
         );
         return endpoints.map(({ id }) => {
             const run = this.#discordBatch(id, now)
@@ -329,7 +334,7 @@ export class WebhookDeliverer {
                       this.#opts.dashOrigin
                   );
 
-        const destination = `${endpointId}:${first.url}`;
+        const destination = discordDestinationKey(endpointId, first.url);
         this.#discordNext.set(destination, now + DISCORD_INTERVAL_MS);
         let res: Response;
         try {
