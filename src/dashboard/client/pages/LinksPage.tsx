@@ -30,6 +30,7 @@ async function loadLinks(
     signal: AbortSignal
 ): Promise<LinkListResponse> {
     const params = new URLSearchParams(filters);
+    const sortByClicks = params.get('sort') === 'clicks';
     for (let attempt = 0; ; attempt++) {
         const links: LinkWithStats[] = [];
         let total: number;
@@ -41,6 +42,18 @@ async function loadLinks(
                 if (orderToken === undefined) params.delete('orderToken');
                 else params.set('orderToken', orderToken);
                 const page = await api.links(params, signal);
+                const previous = links.at(-1);
+                const next = page.links[0];
+                // Counts can change between batches without changing the server's link order.
+                if (
+                    sortByClicks &&
+                    previous &&
+                    next &&
+                    (previous.clicks < next.clicks ||
+                        (previous.clicks === next.clicks && previous.id < next.id))
+                ) {
+                    throw new ApiRequestError(409, { error: 'The link order changed. Try again.' });
+                }
                 links.push(...page.links);
                 total = page.total;
                 orderToken = page.orderToken;
