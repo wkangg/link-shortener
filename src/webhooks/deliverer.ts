@@ -212,14 +212,14 @@ export class WebhookDeliverer {
 
     /** Enabled endpoints of this kind with events due, the longest-waiting first. */
     #dueEndpoints(kind: WebhookKind, now: number): number[] {
-        // Start with due events so grouping by endpoint doesn't scan future retries.
+        // Seek each enabled endpoint's due range in the pending index.
         return this.#db
             .query<{ id: number }, [number, string]>(
-                `SELECT ev.endpoint_id AS id
-                 FROM webhook_events ev INDEXED BY webhook_events_due
-                 JOIN webhook_endpoints e ON e.id = ev.endpoint_id
+                `SELECT e.id
+                 FROM webhook_endpoints e
+                 CROSS JOIN webhook_events ev INDEXED BY webhook_pending_endpoint_due ON ev.endpoint_id = e.id
                  WHERE ev.status = 'pending' AND ev.due_at <= ? AND e.enabled = 1 AND e.kind = ?
-                 GROUP BY ev.endpoint_id ORDER BY MIN(ev.due_at), MIN(ev.id)`
+                 GROUP BY e.id ORDER BY MIN(ev.due_at), MIN(ev.id)`
             )
             .all(now, kind)
             .map(r => r.id);
