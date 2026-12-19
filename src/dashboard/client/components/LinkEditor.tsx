@@ -28,24 +28,25 @@ function toLocalInput(ms: number | null): string {
     return `${year}-${month}-${day}T${hour}:${minute}`;
 }
 
-function utmOf(url: string): Record<string, string> {
+function parseUrl(url: string): URL | null {
     try {
-        const params = new URL(url).searchParams;
-        return Object.fromEntries(UTM_FIELDS.map(k => [k, params.get(k) ?? '']));
+        return new URL(url);
     } catch {
-        return Object.fromEntries(UTM_FIELDS.map(k => [k, '']));
+        return null;
     }
 }
 
+function utmOf(url: string): Record<string, string> {
+    const params = parseUrl(url)?.searchParams;
+    return Object.fromEntries(UTM_FIELDS.map(k => [k, params?.get(k) ?? '']));
+}
+
 function withUtm(url: string, key: string, value: string): string {
-    try {
-        const u = new URL(url);
-        if (value) u.searchParams.set(key, value);
-        else u.searchParams.delete(key);
-        return u.href;
-    } catch {
-        return url;
-    }
+    const destination = parseUrl(url);
+    if (!destination) return url;
+    if (value) destination.searchParams.set(key, value);
+    else destination.searchParams.delete(key);
+    return destination.href;
 }
 
 export function LinkEditor({
@@ -223,7 +224,7 @@ export function LinkEditor({
                     {errors.tags && <small className="field-error">{errors.tags}</small>}
                 </label>
                 {!site && (
-                    <fieldset className="utm" disabled={!URL.canParse(url)}>
+                    <fieldset className="utm" disabled={!parseUrl(url)}>
                         <legend>UTM parameters added to the destination</legend>
                         {UTM_FIELDS.map(key => (
                             <label className="field" key={key}>
