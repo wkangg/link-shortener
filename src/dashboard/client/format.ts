@@ -25,8 +25,10 @@ export const formatPercent = (pct: number) => `${pct > 0 ? '+' : ''}${pct}%`;
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 
-export const formatDateTime = (ms: number) => dateTime.format(ms);
-export const formatDate = (ms: number) => date.format(ms);
+export const formatDateTime = (ms: number) =>
+    Number.isNaN(new Date(ms).getTime()) ? 'Invalid date' : dateTime.format(ms);
+export const formatDate = (ms: number) =>
+    Number.isNaN(new Date(ms).getTime()) ? 'Invalid date' : date.format(ms);
 
 const relative = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
 const RELATIVE_UNITS = [
