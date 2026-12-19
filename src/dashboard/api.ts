@@ -325,6 +325,17 @@ export function apiRoutes(deps: ApiDeps) {
             })
         },
 
+        '/api/links/by-slug': {
+            GET: guard(req => {
+                const params = new URL(req.url).searchParams;
+                const slug = params.get('slug');
+                const link = slug === null ? null : links.getBySlug(slug);
+                return link && link.kind === params.get('kind')
+                    ? json(link)
+                    : error('Link not found', 404);
+            })
+        },
+
         '/api/links/:id': {
             GET: guard<'/api/links/:id'>(req => {
                 const id = parseId(req.params.id);

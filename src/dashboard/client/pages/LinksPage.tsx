@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 
+import { linkPath } from '../../../shared/linkPath.ts';
 import {
     LINK_SEARCH_DIALECT,
     LINK_SEARCH_FIELDS,
@@ -288,7 +289,7 @@ function LinkRow({
             {/* Covers the whole row; the buttons inside sit above it. */}
             <a
                 className="row-link"
-                href={`/${site ? 'pixels' : 'links'}/${link.id}`}
+                href={linkPath(link)}
                 onClick={linkClick}
                 aria-label={site ? `Pixel ${link.slug} details` : `${host}/${link.slug} details`}
             />

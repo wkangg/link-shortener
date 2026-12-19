@@ -109,7 +109,8 @@ export const api = {
     linkSuggestions: (params: URLSearchParams) =>
         getJson<{ links: LinkSuggestion[] }>(`/api/link-suggestions?${params}`),
     links: (params: URLSearchParams) => getJson<LinkListResponse>(`/api/links?${params}`),
-    link: (id: number) => getJson<Link>(`/api/links/${id}`),
+    linkBySlug: (kind: LinkKind, slug: string, signal?: AbortSignal) =>
+        getJson<Link>(`/api/links/by-slug?${new URLSearchParams({ kind, slug })}`, signal),
     tags: () => getJson<{ tag: string; count: number }[]>('/api/tags'),
     createLink: (input: LinkInput) => request<Link>('POST', '/api/links', input),
     updateLink: (id: number, input: Partial<LinkInput>) =>

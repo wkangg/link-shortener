@@ -47,6 +47,7 @@ let currentKey = entryKey();
  * transition's update runs, when the scroll position still belongs to the page being left.
  */
 let renderedKey = currentKey;
+let renderedLocation = { url: location.pathname + location.search, entry: renderedKey };
 
 /**
  * Remembers how far the page on screen is scrolled, as its entry's most recent position.
@@ -154,11 +155,10 @@ function navBottom(): number {
 /**
  * Re-renders subscribers, then scrolls to `top` if given. A change of page runs inside a view
  * transition, so the old page fades out where it was as the new one rises in
- * (`::view-transition-*(page)` in styles.css). Query-only changes, like the links filter,
- * update in place. `animated`: the browser already animated it, like a back swipe in
- * Safari, so a second animation would replay the page just swiped away.
+ * (`::view-transition-*(page)` in styles.css). Query changes and URL replacements update in
+ * place, as do history navigations the browser already animated, like a back swipe in Safari.
  */
-function notify(top?: number, animated = false) {
+function notify(top?: number, skipAnimation = false) {
     // Callers have saved this page's position (rememberScroll) by now.
     settleScroll();
     // A click missed while an earlier transition was set up is overtaken by this navigation.
@@ -174,13 +174,14 @@ function notify(top?: number, animated = false) {
         if (navigation !== navigations) return;
         renderedPath = location.pathname;
         renderedKey = currentKey;
+        renderedLocation = { url: renderedPath + location.search, entry: renderedKey };
         // Rendered now rather than on React's schedule, so there's a page to scroll.
         flushSync(() => {
             for (const listener of listeners) listener();
         });
         if (top !== undefined) restoreScroll(top);
     };
-    if (!pageChanged || animated || !document.startViewTransition || prefersReducedMotion()) {
+    if (!pageChanged || skipAnimation || !document.startViewTransition || prefersReducedMotion()) {
         update();
         return;
     }
@@ -279,13 +280,18 @@ function subscribe(listener: () => void) {
     };
 }
 
-const snapshot = () => location.pathname + location.search;
+const snapshot = () => renderedLocation;
+
+/** Checks the browser's current entry even before a pending navigation renders. */
+export function isCurrentLocation(path: string, entry: number): boolean {
+    return location.pathname === path && (history.state as { key?: number } | null)?.key === entry;
+}
 
 /** Opens `to`, starting at the top; `replace` swaps the current entry and keeps the scroll. */
 export function navigate(to: string, replace = false) {
     if (replace) {
         history.replaceState({ key: currentKey }, '', to);
-        notify();
+        notify(undefined, true);
         return;
     }
     rememberScroll();
@@ -295,12 +301,13 @@ export function navigate(to: string, replace = false) {
 }
 
 /** Current path + query, re-rendering on navigation. */
-export function useLocation(): { path: string; search: URLSearchParams } {
-    const current = useSyncExternalStore(subscribe, snapshot);
-    const q = current.indexOf('?');
+export function useLocation(): { path: string; search: URLSearchParams; entry: number } {
+    const { url, entry } = useSyncExternalStore(subscribe, snapshot);
+    const q = url.indexOf('?');
     return {
-        path: q === -1 ? current : current.slice(0, q),
-        search: new URLSearchParams(q === -1 ? '' : current.slice(q))
+        path: q === -1 ? url : url.slice(0, q),
+        search: new URLSearchParams(q === -1 ? '' : url.slice(q)),
+        entry
     };
 }
 

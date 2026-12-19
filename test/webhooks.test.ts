@@ -1255,7 +1255,7 @@ describe('discord formatting', () => {
         const embed = clickEmbed(sampleEvent(), DASH);
         expect(embed).toMatchObject({
             title: 'Click on s.example/gh',
-            url: 'https://dash.example/links/12',
+            url: 'https://dash.example/links/gh',
             timestamp: '2026-10-17T12:00:00.000Z',
             footer: { text: '→ https://github.com/wkangg' }
         });
@@ -1265,6 +1265,11 @@ describe('discord formatting', () => {
             ['Device', 'Safari · iOS 18.6 · mobile']
         ]);
         expect(embed).not.toHaveProperty('description');
+
+        const root = sampleEvent();
+        root.data.link.slug = '';
+        root.data.link.shortUrl = 'https://s.example/';
+        expect(clickEmbed(root, DASH).url).toBe('https://dash.example/links/~');
     });
 
     test("a pixel's view names its label and the page, without a description or footer", () => {
@@ -1272,6 +1277,7 @@ describe('discord formatting', () => {
         event.data.link = {
             ...event.data.link,
             kind: 'pixel',
+            slug: 'blog',
             shortUrl: null,
             url: '',
             title: 'Blog'
@@ -1279,7 +1285,7 @@ describe('discord formatting', () => {
         const embed = clickEmbed(event, DASH);
         expect(embed).toMatchObject({
             title: 'View of Blog · /pricing',
-            url: 'https://dash.example/pixels/12'
+            url: 'https://dash.example/pixels/blog'
         });
         expect(embed).not.toHaveProperty('description');
         expect(embed).not.toHaveProperty('footer');
