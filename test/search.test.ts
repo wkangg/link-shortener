@@ -8,7 +8,7 @@ import {
     quoteValue,
     tokenize
 } from '../src/analytics/search.ts';
-import { BadQueryError, Stats } from '../src/analytics/stats.ts';
+import { BadQueryError, Stats, whereClause } from '../src/analytics/stats.ts';
 import {
     hasTerm,
     termAt,
@@ -87,6 +87,23 @@ describe('search', () => {
         expect(ips('2001:db8', { dc: true })).toEqual(['2001:db8::1']);
     });
 
+    test('exact IP searches ignore case and use the index in history order', () => {
+        const search = 'ip:=2001:Db8::1';
+        expect(ips(search, { dc: true })).toEqual(['2001:db8::1']);
+
+        const { sql, params } = whereClause(q(search));
+        const plan = db
+            .query<{ detail: string }, (string | number)[]>(
+                `EXPLAIN QUERY PLAN SELECT c.id FROM clicks c
+                 WHERE ${sql} ORDER BY c.ts DESC, c.id DESC LIMIT 50`
+            )
+            .all(...params)
+            .map(r => r.detail)
+            .join('\n');
+        expect(plan).toContain('clicks_ip_search');
+        expect(plan).not.toContain('TEMP B-TREE');
+    });
+
     test('field values, numbers and negation', () => {
         expect(ips('ip:198.51')).toEqual(['198.51.100.7']);
         expect(ips('isp:rogers')).toEqual(['198.51.100.7']);
@@ -103,7 +120,6 @@ describe('search', () => {
         expect(ips('ip:=203.0.113.5')).toEqual(['203.0.113.5']);
         expect(ips('isp:="comcast cable"')).toEqual(['203.0.113.5']);
         expect(ips('link:=LAUNCH')).toEqual(['198.51.100.7', '203.0.113.5']);
-        expect(ips('ip:=2001:db8::1', { dc: true })).toEqual(['2001:db8::1']);
         expect(ips('is:private')).toEqual(['198.51.100.7']);
         expect(ips('is:mobile')).toEqual(['198.51.100.7']);
         db.run("UPDATE links SET kind = 'pixel' WHERE id = 1");
