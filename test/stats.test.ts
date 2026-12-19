@@ -213,7 +213,30 @@ describe('top', () => {
 
     test('unknown dimensions are rejected', () => {
         expect(() => stats.top(q(), 'nope')).toThrow(BadQueryError);
-        expect(() => stats.top(q(), 'param:bad"key')).toThrow(BadQueryError);
+    });
+
+    test('drills into stored keys with punctuation', () => {
+        const keys = { 'items[]': 'first', 'bad"key': 'second' };
+        db.run('INSERT INTO clicks (link_id, ts, query) VALUES (1, ?, ?)', [
+            T0 + 10 * DAY,
+            JSON.stringify(keys)
+        ]);
+        const query = q({ from: T0 + 10 * DAY, to: T0 + 11 * DAY });
+        expect(stats.top(query, 'param').rows.map(r => r.value)).toEqual(['bad"key', 'items[]']);
+        for (const [key, value] of Object.entries(keys)) {
+            expect(stats.top(query, `param:${key}`).rows.map(r => r.value)).toEqual([value]);
+        }
+    });
+
+    test('drills into legacy keys truncated mid-emoji', () => {
+        const key = `${'a'.repeat(63)}😀`.slice(0, 64);
+        db.run('INSERT INTO clicks (link_id, ts, query) VALUES (1, ?, ?)', [
+            T0 + 10 * DAY,
+            JSON.stringify({ [key]: 'legacy' })
+        ]);
+        const query = q({ from: T0 + 10 * DAY, to: T0 + 11 * DAY });
+        const [row] = stats.top(query, 'param').rows;
+        expect(stats.top(query, row?.drillDim ?? '').rows.map(r => r.value)).toEqual(['legacy']);
     });
 });
 

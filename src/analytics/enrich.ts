@@ -616,7 +616,8 @@ function otherParams(params: URLSearchParams): string | null {
     let count = 0;
     for (const [key, value] of params) {
         if (UTM_SET.has(key) || key === '' || Object.hasOwn(out, key)) continue;
-        out[key.slice(0, 64)] = value.slice(0, MAX_VALUE);
+        const storedKey = key.slice(0, 64).replace(/[\uD800-\uDBFF]$/, '');
+        out[storedKey] = value.slice(0, MAX_VALUE);
         if (++count >= MAX_PARAMS) break;
     }
     return count > 0 ? JSON.stringify(out) : null;
