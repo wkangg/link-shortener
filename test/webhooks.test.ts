@@ -259,7 +259,7 @@ interface EventRow {
     created_at: number;
 }
 
-type Reply = number | Error | Response;
+type Reply = number | Error | Response | (() => Promise<Response>);
 
 /** A database with links, the outbox and a deliverer on a fake clock and a fake fetch. */
 function pipeline(
@@ -289,6 +289,7 @@ function pipeline(
             tls: (init as { tls?: { serverName?: string } }).tls
         });
         const reply = replies.shift() ?? 200;
+        if (typeof reply === 'function') return reply();
         if (reply instanceof Error) return Promise.reject(reply);
         return Promise.resolve(
             reply instanceof Response ? reply : new Response('ok', { status: reply })
@@ -1532,8 +1533,17 @@ describe('discord delivery', () => {
     test('a 429 waits for retry_after and does not count as an attempt', async () => {
         const p = discordPipeline();
         p.click(raw(p.link.id));
-        p.replies.push(Response.json({ retry_after: 30 }, { status: 429 }));
-        await p.deliverer.tick();
+        const sent = Promise.withResolvers<void>();
+        const reply = Promise.withResolvers<Response>();
+        p.replies.push(() => {
+            sent.resolve();
+            return reply.promise;
+        });
+        const sending = p.deliverer.tick();
+        await sent.promise;
+        p.clock.now += 5000;
+        reply.resolve(Response.json({ retry_after: 30 }, { status: 429 }));
+        await sending;
         expect(p.events()[0]).toMatchObject({ status: 'pending', attempts: 0 });
         p.clock.now += 29_000;
         await p.deliverer.tick();
