@@ -1,4 +1,7 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
 import {
     BadQueryError,
@@ -309,6 +312,47 @@ describe('csv', () => {
         expect(csvCell('@SUM(A1)')).toBe("'@SUM(A1)");
         expect(csvCell(-12.5)).toBe('-12.5');
         expect(csvCell('Mozilla/5.0')).toBe('Mozilla/5.0');
+    });
+
+    test('a live export survives classification changes and link and click id reuse', () => {
+        const dir = mkdtempSync(path.join(tmpdir(), 'csv-snapshot-'));
+        const writer = openDatabase(path.join(dir, 'links.sqlite'));
+        try {
+            writer.run(`
+                INSERT INTO links (id, slug, url, created_at, updated_at) VALUES
+                    (1, 'first', 'https://first.example', 0, 0),
+                    (2, 'original', 'https://original.example', 0, 0);
+                INSERT INTO clicks (id, link_id, ts, source) VALUES
+                    (1, 1, ${T0 + 3}, 'Direct'),
+                    (2, 1, ${T0 + 2}, 'Direct'),
+                    (3, 2, ${T0 + 1}, 'Direct');
+            `);
+            const reader = new Stats(writer);
+            const whole = reader.csv(q());
+            const pages = reader.csvPages(q(), 1);
+            try {
+                const parts = [pages.next().value, pages.next().value];
+                writer.run(`
+                    UPDATE clicks SET is_datacenter = 1 WHERE id = 2;
+                    DELETE FROM clicks WHERE link_id = 2;
+                    DELETE FROM links WHERE id = 2;
+                    INSERT INTO links (slug, url, created_at, updated_at)
+                        VALUES ('replacement', 'https://replacement.example', 0, 0);
+                    INSERT INTO clicks (link_id, ts, source) VALUES (2, ${T0 + 1}, 'Direct');
+                `);
+                expect(
+                    writer.query('SELECT id FROM clicks ORDER BY id DESC LIMIT 1').get()
+                ).toEqual({
+                    id: 3
+                });
+                expect([...parts, ...pages].join('')).toBe(whole);
+            } finally {
+                pages.return(null);
+            }
+        } finally {
+            writer.close();
+            rmSync(dir, { recursive: true });
+        }
     });
 });
 
