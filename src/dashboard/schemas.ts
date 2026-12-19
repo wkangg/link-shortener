@@ -14,7 +14,9 @@ export function linkSchemas(shortHost: string) {
         .max(2048)
         .refine(value => !URL.canParse(value) || new URL(value).hostname !== shortHost, {
             error: 'A short link cannot point at the short domain itself'
-        });
+        })
+        .transform(value => (/[^\p{ASCII}]/u.test(value) ? new URL(value).href : value))
+        .pipe(z.string().max(2048));
 
     const fields = {
         url,
