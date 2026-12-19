@@ -44,7 +44,7 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
     // The bookmarklet opens /links?new=<url>.
     const initialUrl = site ? '' : (search.get('new') ?? '');
 
-    const params = new URLSearchParams({ kind, sort, limit: String(limit), ...localTime() });
+    const params = new URLSearchParams({ kind, sort, prefix: String(limit), ...localTime() });
     if (q.trim()) params.set('q', q.trim());
     if (tag) params.set('tag', tag);
     if (archived) params.set('archived', '1');
@@ -149,6 +149,7 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
                 <button
                     type="button"
                     className="button load-more"
+                    disabled={loading}
                     onClick={() => setLimit(l => l + PAGE)}
                 >
                     Show more ({data.total - data.links.length} left)
