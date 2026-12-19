@@ -458,26 +458,27 @@ export class WebhookDeliverer {
             case 'deferred':
                 this.#db
                     .query(
-                        "UPDATE webhook_events SET due_at = ? WHERE id = ? AND status = 'pending'"
+                        "UPDATE webhook_events SET due_at = ? WHERE id = ? AND event_id = ? AND status = 'pending'"
                     )
-                    .run(outcome.dueAt, row.id);
+                    .run(outcome.dueAt, row.id, row.event_id);
                 return;
             case 'skipped':
                 this.#db
                     .query(
-                        "UPDATE webhook_events SET status = 'skipped', last_error = ?, finished_at = ? WHERE id = ?"
+                        "UPDATE webhook_events SET status = 'skipped', last_error = ?, finished_at = ? WHERE id = ? AND event_id = ?"
                     )
-                    .run(outcome.reason, now, row.id);
+                    .run(outcome.reason, now, row.id, row.event_id);
                 return;
             case 'delivered':
                 this.#sent++;
                 this.#db.transaction(() => {
-                    this.#db
+                    const { changes } = this.#db
                         .query(
                             `UPDATE webhook_events SET status = 'delivered', attempts = ?, last_status = ?,
-                                last_error = NULL, finished_at = ? WHERE id = ?`
+                                last_error = NULL, finished_at = ? WHERE id = ? AND event_id = ?`
                         )
-                        .run(attempts, outcome.status, now, row.id);
+                        .run(attempts, outcome.status, now, row.id, row.event_id);
+                    if (changes === 0) return;
                     this.#db
                         .query('UPDATE webhook_endpoints SET failing_since = NULL WHERE id = ?')
                         .run(row.endpoint_id);
@@ -488,21 +489,22 @@ export class WebhookDeliverer {
                 const error = outcome.error.slice(0, MAX_ERROR);
                 // Only while still pending: turning the endpoint off mid-request skipped it.
                 const failingSince = this.#db.transaction(() => {
-                    if (delay === undefined) {
-                        this.#db
-                            .query(
-                                `UPDATE webhook_events SET status = 'failed', attempts = ?, last_status = ?,
-                                    last_error = ?, finished_at = ? WHERE id = ? AND status = 'pending'`
-                            )
-                            .run(attempts, outcome.status, error, now, row.id);
-                    } else {
-                        this.#db
-                            .query(
-                                `UPDATE webhook_events SET attempts = ?, last_status = ?, last_error = ?,
-                                    due_at = ? WHERE id = ? AND status = 'pending'`
-                            )
-                            .run(attempts, outcome.status, error, now + delay, row.id);
-                    }
+                    const schedule =
+                        delay === undefined ? "status = 'failed', finished_at = ?" : 'due_at = ?';
+                    const { changes } = this.#db
+                        .query(
+                            `UPDATE webhook_events SET attempts = ?, last_status = ?, last_error = ?, ${schedule}
+                             WHERE id = ? AND event_id = ? AND status = 'pending'`
+                        )
+                        .run(
+                            attempts,
+                            outcome.status,
+                            error,
+                            now + (delay ?? 0),
+                            row.id,
+                            row.event_id
+                        );
+                    if (changes === 0) return null;
                     // Read back: a delivery that finished meanwhile may have ended the streak.
                     return (
                         this.#db
@@ -510,10 +512,10 @@ export class WebhookDeliverer {
                                 `UPDATE webhook_endpoints SET failing_since = COALESCE(failing_since, ?)
                                  WHERE id = ? RETURNING failing_since`
                             )
-                            .get(now, row.endpoint_id)?.failing_since ?? now
+                            .get(now, row.endpoint_id)?.failing_since ?? null
                     );
                 })();
-                if (now - failingSince >= AUTO_DISABLE_AFTER_MS) {
+                if (failingSince !== null && now - failingSince >= AUTO_DISABLE_AFTER_MS) {
                     this.disable(row.endpoint_id, 'Failing for 3 days', now);
                 }
             }
