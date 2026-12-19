@@ -316,9 +316,16 @@ export interface EnrichOptions {
 }
 
 export function enrichClick(click: RawClick, opts: EnrichOptions): ClickRow {
-    const params = new URLSearchParams(click.query);
-    const clickUtm = utmFrom(params);
-    const utm = clickUtm ?? utmFromUrl(click.url);
+    const rawParams = new URLSearchParams(click.query);
+    // Redirects apply each incoming entry with searchParams.set(), so the last
+    // value wins. Pixel views record the page's query as supplied.
+    const params = click.page === undefined ? new Map(rawParams) : rawParams;
+    const destinationParams = URL.parse(click.url)?.searchParams;
+    const utm = {} as Record<UtmKey, string | null>;
+    for (const key of UTM_KEYS) {
+        const value = params.get(key) ?? destinationParams?.get(key) ?? '';
+        utm[key] = clean(value.slice(0, MAX_VALUE));
+    }
 
     let host = referrerHost(click.referrer);
     // A click referred by the short domain itself is Direct. A site's page view isn't: it
@@ -339,7 +346,11 @@ export function enrichClick(click: RawClick, opts: EnrichOptions): ClickRow {
         city: clean(decodeHeader(click.city)),
         referrer_host: host,
         referrer: host ? click.referrer.slice(0, MAX_REFERRER) : null,
-        source: deriveSource({ qr: click.qr, utmSource: clickUtm?.utm_source ?? null, host }),
+        source: deriveSource({
+            qr: click.qr,
+            utmSource: clean(params.get('utm_source')?.slice(0, MAX_VALUE) ?? ''),
+            host
+        }),
         via_qr: click.qr ? 1 : 0,
         device: ua.device,
         browser: ua.browser,
@@ -584,34 +595,7 @@ function timezone(value: string): string | null {
     return TIMEZONE_RE.test(trimmed) && trimmed.length <= 64 ? trimmed : null;
 }
 
-function utmFrom(params: URLSearchParams): Record<UtmKey, string | null> | null {
-    let found = false;
-    const out = {} as Record<UtmKey, string | null>;
-    for (const key of UTM_KEYS) {
-        const value = clean(params.get(key)?.slice(0, MAX_VALUE) ?? '');
-        if (value) found = true;
-        out[key] = value;
-    }
-    return found ? out : null;
-}
-
-function utmFromUrl(url: string): Record<UtmKey, string | null> {
-    try {
-        const fromUrl = utmFrom(new URL(url).searchParams);
-        if (fromUrl) return fromUrl;
-    } catch {
-        // Unparseable destination: no UTM.
-    }
-    return {
-        utm_source: null,
-        utm_medium: null,
-        utm_campaign: null,
-        utm_term: null,
-        utm_content: null
-    };
-}
-
-function otherParams(params: URLSearchParams): string | null {
+function otherParams(params: Iterable<[string, string]>): string | null {
     const out: Record<string, string> = Object.create(null);
     let count = 0;
     for (const [key, value] of params) {
