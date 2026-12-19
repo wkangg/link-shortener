@@ -21,7 +21,8 @@ export function LinkPicker({ value, onChange }: LinkPickerProps) {
         api.linkSuggestions(new URLSearchParams({ q, limit: '8' }))
     );
     const chosen = new Set(value.map(l => l.id));
-    const matches = (results.data?.links ?? []).filter(l => !chosen.has(l.id));
+    const current = q && !results.loading ? results.data : undefined;
+    const matches = (current?.links ?? []).filter(l => !chosen.has(l.id));
 
     return (
         <div className="link-picker">
@@ -75,7 +76,7 @@ export function LinkPicker({ value, onChange }: LinkPickerProps) {
                             </button>
                         </li>
                     ))}
-                    {results.data && matches.length === 0 && (
+                    {current && matches.length === 0 && (
                         <li className="muted">No other links match.</li>
                     )}
                 </ul>
