@@ -591,6 +591,16 @@ describe('enrichClick', () => {
         expect(row.query).toBe('{"toString":"1","constructor":"2","__proto__":"3"}');
     });
 
+    test('keeps a short key distinct from a key truncated mid-emoji', () => {
+        const key = 'a'.repeat(63);
+        const longKey = `${key}😀`;
+        const query = new URLSearchParams({ [key]: 'first', [longKey]: 'second' }).toString();
+        const row = enrichClick({ ...base, query }, opts);
+        expect(row.query).toBe(
+            JSON.stringify({ [key]: 'first', [longKey.slice(0, 64)]: 'second' })
+        );
+    });
+
     test("destination UTM fills the columns but doesn't override the referrer source", () => {
         const row = enrichClick(
             { ...base, url: 'https://ex.com/?utm_source=bio', referrer: 'https://t.co/a' },

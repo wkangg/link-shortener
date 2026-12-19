@@ -19,7 +19,7 @@ export function testApp(opts: { checkIp?: CheckIp; webhookFetch?: WebhookFetch }
         SHORT_PORT: '0',
         DASH_PORT: '0',
         SHORT_ORIGIN: 'https://s.example',
-        DASH_ORIGIN: DASH,
+        DASH_ORIGIN: 'https://DASH.example:443/',
         VISITOR_SALT: 'test-salt-test-salt'
     });
     const auth: { identity: Identity | null } = { identity: { subject: 'me@example.com' } };

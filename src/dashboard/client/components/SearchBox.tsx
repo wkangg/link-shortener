@@ -48,7 +48,7 @@ export function clickSyntax(params: URLSearchParams): SearchSyntax {
         placeholder: 'Search clicks: ip:, isp:, os:, ram:>=8, is:bot, …',
         fields: SEARCH_FIELDS,
         flags: SEARCH_FLAGS,
-        has: SEARCH_FIELDS.filter(f => !NO_VALUES.has(f.name)),
+        has: SEARCH_FIELDS.filter(f => f.name !== 'link' && !NO_VALUES.has(f.name)),
         dialect: CLICK_DIALECT,
         // `query.<key>:` has no column to suggest from.
         hasValues: field => !NO_VALUES.has(field) && !field.includes('.'),

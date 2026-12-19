@@ -249,6 +249,7 @@ export class Stats {
         let rows: {
             value: string | number | null;
             label?: string | null;
+            keyHex?: string;
             clicks: number;
             visitors: number;
         }[];
@@ -270,22 +271,27 @@ export class Stats {
                 .all(...where.params);
         } else if (dim === 'param') {
             rows = this.#db
-                .query<{ value: string; clicks: number; visitors: number }, Param[]>(
-                    `SELECT j.key AS value, ${agg}
+                .query<
+                    { value: string; keyHex: string; clicks: number; visitors: number },
+                    Param[]
+                >(
+                    `SELECT j.key AS value, hex(j.key) AS keyHex, ${agg}
                      FROM clicks c, json_each(c.query) j
                      WHERE c.query IS NOT NULL AND ${where.sql}
                      GROUP BY j.key ORDER BY clicks DESC, value IS NULL, value LIMIT ?`
                 )
                 .all(...where.params, lim);
-        } else if (dim.startsWith('param:')) {
-            const path = paramPath(dim.slice('param:'.length));
+        } else if (dim.startsWith('param:') || dim.startsWith('param-bytes:')) {
+            const key = dim.slice(dim.indexOf(':') + 1);
+            const keyColumn = dim.startsWith('param-bytes:') ? 'hex(j.key)' : 'j.key';
             rows = this.#db
                 .query<{ value: string; clicks: number; visitors: number }, Param[]>(
-                    `SELECT json_extract(c.query, ?) AS value, ${agg}
-                     FROM clicks c WHERE json_extract(c.query, ?) IS NOT NULL AND ${where.sql}
-                     GROUP BY value ORDER BY clicks DESC, value IS NULL, value LIMIT ?`
+                    `SELECT j.value AS value, ${agg}
+                     FROM clicks c, json_each(c.query) j
+                     WHERE ${keyColumn} = ? AND j.value IS NOT NULL AND ${where.sql}
+                     GROUP BY j.value ORDER BY clicks DESC, value IS NULL, value LIMIT ?`
                 )
-                .all(path, path, ...where.params, lim);
+                .all(key, ...where.params, lim);
         } else if (isColumnDimension(dim)) {
             const column = COLUMNS[dim];
             rows = this.#db
@@ -303,6 +309,11 @@ export class Stats {
             dim,
             rows: rows.map((r): TopRow => ({
                 value: r.value === null ? null : String(r.value),
+                // Legacy keys may contain a split surrogate that SQLite returns as replacement characters.
+                ...(r.keyHex !== undefined &&
+                    r.keyHex !== Buffer.from(String(r.value)).toString('hex').toUpperCase() && {
+                        drillDim: `param-bytes:${r.keyHex}`
+                    }),
                 // A bare `?key` stores an empty value, which would show as a blank row.
                 label:
                     r.label ??

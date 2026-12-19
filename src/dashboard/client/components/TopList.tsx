@@ -49,9 +49,13 @@ export function TopList({
     drill = false
 }: TopListProps) {
     const [tabIndex, setTabIndex] = useState(0);
-    const [drillKey, setDrillKey] = useState<string | null>(null);
+    const [drilledRow, setDrilledRow] = useState<TopRow | null>(null);
+    const drillKey = drilledRow?.value ?? null;
     const tab = tabs[tabIndex] ?? tabs[0];
-    const dim = drillKey === null ? (tab?.dim ?? '') : `param:${drillKey}`;
+    const dim =
+        drilledRow?.drillDim ?? (drillKey === null ? (tab?.dim ?? '') : `param:${drillKey}`);
+    // The click search grammar only supports these characters in query field names.
+    const canFilter = drillKey === null || (!drilledRow?.drillDim && /^[\w.~-]+$/.test(drillKey));
 
     const query = new URLSearchParams(params);
     query.set('dim', dim);
@@ -87,7 +91,11 @@ export function TopList({
                         </div>
                     )
                 ) : (
-                    <button type="button" className="text-button" onClick={() => setDrillKey(null)}>
+                    <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => setDrilledRow(null)}
+                    >
                         All params
                     </button>
                 )}
@@ -102,14 +110,15 @@ export function TopList({
                     return (
                         // Keyed by the data's own dim so a row only carries over (and animates)
                         // within a dim; JSON keeps a missing value apart from a literal "∅".
-                        <li key={JSON.stringify([data?.dim, row.value])}>
+                        <li key={JSON.stringify([data?.dim, row.drillDim ?? row.value])}>
                             <button
                                 type="button"
                                 className="top-row"
-                                aria-pressed={drills ? undefined : isActive(dim, row)}
+                                disabled={!canFilter}
+                                aria-pressed={drills || !canFilter ? undefined : isActive(dim, row)}
                                 title={`${row.clicks} clicks, ${row.visitors} unique visitors`}
                                 onClick={e => {
-                                    if (drills && row.value) setDrillKey(row.value);
+                                    if (drills) setDrilledRow(row);
                                     else onSelect(dim, row, e.shiftKey);
                                 }}
                             >

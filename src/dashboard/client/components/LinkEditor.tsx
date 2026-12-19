@@ -113,7 +113,14 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
     };
 
     const remove = async () => {
-        await api.deleteLink(link.id);
+        setErrors({});
+        try {
+            await api.deleteLink(link.id);
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            setErrors({ form: message.trim() ? message : 'Couldn’t delete the link. Try again.' });
+            return;
+        }
         onDeleted(link);
     };
 

@@ -189,6 +189,8 @@ export interface TimeseriesResponse {
 }
 
 export interface TopRow {
+    /** Drill-down dimension for a stored key that cannot round-trip as text. */
+    drillDim?: string;
     /** Raw value used for filtering; null when the click had no value. */
     value: string | null;
     /** Display label (e.g. the slug for `link`). */
