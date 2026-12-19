@@ -77,10 +77,16 @@ describe('loadConfig', () => {
     test('explicit origins win and lose their trailing slash', () => {
         const c = dev({
             SHORT_ORIGIN: 'https://s.example/',
-            DASH_ORIGIN: 'https://d.example'
+            DASH_ORIGIN: 'https://D.example:443/'
         });
         expect(c.shortOrigin).toBe('https://s.example');
         expect(c.dashOrigin).toBe('https://d.example');
+    });
+
+    test('preserves the path prefix of a public URL base', () => {
+        expect(dev({ SHORT_ORIGIN: 'https://s.example/short/' }).shortOrigin).toBe(
+            'https://s.example/short'
+        );
     });
 
     test('empty strings count as unset', () => {
