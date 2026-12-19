@@ -166,32 +166,50 @@ export class LinkRepo {
     #readList(opts: ListOptions, orderToken?: string): LinkListResponse {
         const { whereSql, params, order, limit, offset } = this.#listQuery(opts);
         const shown = this.#shown;
+        const sortByClicks = opts.sort === 'clicks';
+        const rank = sortByClicks ? `, ${this.#clickCount} AS clicks` : '';
+        const rankParams = sortByClicks ? shown.params : [];
+        const identity = `json_array(l.id, l.created_at, l.updated_at, l.slug${sortByClicks ? ', l.clicks' : ''})`;
 
         let preceding = '';
         if (orderToken !== undefined && offset > 0) {
-            // Compare the ordered IDs before this page without enriching those links again.
-            const rank = opts.sort === 'clicks' ? `${this.#clickCount} AS clicks,` : '';
+            // Check the links already shown without recalculating their visitor stats.
             preceding =
                 this.#db
-                    .query<{ ids: string | null }, (string | number)[]>(
-                        `SELECT group_concat(id) AS ids FROM (
-                            SELECT ${rank} l.id FROM links l
+                    .query<{ identities: string | null }, (string | number)[]>(
+                        `SELECT group_concat(${identity}) AS identities FROM (
+                            SELECT l.id, l.created_at, l.updated_at, l.slug${rank} FROM links l
                             WHERE ${whereSql} ORDER BY ${order} LIMIT ?
-                        )`
+                        ) l`
                     )
-                    .get(...(rank ? shown.params : []), ...params, offset)?.ids ?? '';
+                    .get(...rankParams, ...params, offset)?.identities ?? '';
             if (Bun.hash(preceding).toString() !== orderToken) throw new LinkOrderChangedError();
         }
 
         const rows = this.#db
-            .query<LinkRow & { clicks: number; visitors: number }, (string | number)[]>(
-                `SELECT l.*,
-                    ${this.#clickCount} AS clicks,
+            .query<
+                LinkRow & { clicks: number; visitors: number; identity: string },
+                (string | number)[]
+            >(
+                `WITH page AS MATERIALIZED (
+                    SELECT l.*${rank} FROM links l
+                    WHERE ${whereSql} ORDER BY ${order} LIMIT ? OFFSET ?
+                 )
+                 SELECT l.*,
+                    ${sortByClicks ? '' : `${this.#clickCount} AS clicks,`}
                     (SELECT COUNT(DISTINCT c.visitor_hash) FROM clicks c
-                     WHERE c.link_id = l.id AND ${shown.sql}) AS visitors
-                 FROM links l WHERE ${whereSql} ORDER BY ${order} LIMIT ? OFFSET ?`
+                     WHERE c.link_id = l.id AND ${shown.sql}) AS visitors,
+                    ${identity} AS identity
+                 FROM page l ORDER BY ${order}`
             )
-            .all(...shown.params, ...shown.params, ...params, limit, offset);
+            .all(
+                ...rankParams,
+                ...params,
+                limit,
+                offset,
+                ...(sortByClicks ? [] : shown.params),
+                ...shown.params
+            );
         const total =
             this.#db
                 .query<{ n: number }, (string | number)[]>(
@@ -211,8 +229,9 @@ export class LinkRepo {
             webhooks: webhooks.get(row.id) ?? []
         }));
         if (orderToken === undefined) return { links, total };
-        const orderedIds = preceding ? `${preceding},${ids.join(',')}` : ids.join(',');
-        return { links, total, orderToken: Bun.hash(orderedIds).toString() };
+        const pageIdentities = rows.map(row => row.identity).join(',');
+        const identities = [preceding, pageIdentities].filter(Boolean).join(',');
+        return { links, total, orderToken: Bun.hash(identities).toString() };
     }
 
     allTags(): { tag: string; count: number }[] {
