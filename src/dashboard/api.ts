@@ -317,7 +317,10 @@ export function apiRoutes(deps: ApiDeps) {
         },
 
         '/api/links': {
-            GET: guard(req => json(links.list(parseListQuery(req)))),
+            GET: guard(req => {
+                const prefix = numberParam(new URL(req.url).searchParams, 'prefix', 0);
+                return json(links.list(parseListQuery(req), prefix > 0 ? prefix : undefined));
+            }),
             POST: guard(async req => {
                 const parsed = schemas.create.safeParse(await readJson(req));
                 if (!parsed.success) return error('Invalid link', 400, zodIssues(parsed.error));
