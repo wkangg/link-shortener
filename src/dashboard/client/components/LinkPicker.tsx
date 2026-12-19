@@ -18,7 +18,7 @@ export function LinkPicker({ value, onChange }: LinkPickerProps) {
     const [query, setQuery] = useState('');
     const q = query.trim();
     const results = useApi(q ? `link-picker:${q}` : null, () =>
-        api.links(new URLSearchParams({ q, limit: '8' }))
+        api.linkSuggestions(new URLSearchParams({ q, limit: '8' }))
     );
     const chosen = new Set(value.map(l => l.id));
     const matches = (results.data?.links ?? []).filter(l => !chosen.has(l.id));

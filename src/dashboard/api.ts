@@ -312,6 +312,10 @@ export function apiRoutes(deps: ApiDeps) {
             GET: guard(() => exportDatabase(deps))
         },
 
+        '/api/link-suggestions': {
+            GET: guard(req => json(links.suggestions(parseListQuery(req))))
+        },
+
         '/api/links': {
             GET: guard(req => json(links.list(parseListQuery(req)))),
             POST: guard(async req => {

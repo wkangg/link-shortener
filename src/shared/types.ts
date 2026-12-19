@@ -85,6 +85,8 @@ export interface Link {
     updatedAt: number;
 }
 
+export type LinkSuggestion = Pick<Link, 'id' | 'slug' | 'title' | 'url'>;
+
 export interface LinkWithStats extends Link {
     clicks: number;
     /** Unique visitors (distinct visitor hashes). */

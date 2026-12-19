@@ -16,6 +16,7 @@ import type {
     Link,
     LinkKind,
     LinkListResponse,
+    LinkSuggestion,
     LinkWebhookRef,
     LinkWithStats,
     RedirectType,
@@ -116,7 +117,11 @@ export class LinkRepo {
         return row ? toLink(row, this.#tagsFor([row.id]).get(row.id) ?? []) : null;
     }
 
-    list(opts: ListOptions = {}): LinkListResponse {
+    get #clickCount() {
+        return `(SELECT COUNT(*) FROM clicks c WHERE c.link_id = l.id AND ${this.#shown.sql})`;
+    }
+
+    #listQuery(opts: ListOptions, clicks = 'clicks') {
         const where: string[] = ['l.archived = ?'];
         const params: (string | number)[] = [opts.archived ? 1 : 0];
         if (opts.q) {
@@ -133,16 +138,33 @@ export class LinkRepo {
             params.push(opts.tag);
         }
         const whereSql = where.join(' AND ');
-        const order = opts.sort === 'clicks' ? 'clicks DESC, l.id DESC' : 'l.id DESC';
+        const order = opts.sort === 'clicks' ? `${clicks} DESC, l.id DESC` : 'l.id DESC';
         const limit = Math.min(Math.max(opts.limit ?? 50, 1), 500);
         const offset = Math.max(opts.offset ?? 0, 0);
+        return { whereSql, params, order, limit, offset };
+    }
+
+    suggestions(opts: ListOptions): { links: LinkSuggestion[] } {
+        const { whereSql, params, order, limit, offset } = this.#listQuery(opts, this.#clickCount);
+        // Only an explicit click sort needs analytics. Autocomplete uses newest first.
+        if (opts.sort === 'clicks') params.push(...this.#shown.params);
+        const links = this.#db
+            .query<LinkSuggestion, (string | number)[]>(
+                `SELECT l.id, l.slug, l.title, l.url FROM links l
+                 WHERE ${whereSql} ORDER BY ${order} LIMIT ? OFFSET ?`
+            )
+            .all(...params, limit, offset);
+        return { links };
+    }
+
+    list(opts: ListOptions = {}): LinkListResponse {
+        const { whereSql, params, order, limit, offset } = this.#listQuery(opts);
         const shown = this.#shown;
 
         const rows = this.#db
             .query<LinkRow & { clicks: number; visitors: number }, (string | number)[]>(
                 `SELECT l.*,
-                    (SELECT COUNT(*) FROM clicks c
-                     WHERE c.link_id = l.id AND ${shown.sql}) AS clicks,
+                    ${this.#clickCount} AS clicks,
                     (SELECT COUNT(DISTINCT c.visitor_hash) FROM clicks c
                      WHERE c.link_id = l.id AND ${shown.sql}) AS visitors
                  FROM links l WHERE ${whereSql} ORDER BY ${order} LIMIT ? OFFSET ?`
