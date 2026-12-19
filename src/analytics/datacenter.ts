@@ -78,7 +78,7 @@ export function isDatacenterHostname(hostname?: string | null): boolean {
 /**
  * Flags clicks whose stored hostname is a datacenter's but that aren't flagged yet:
  * clicks recorded before this check existed, or before a provider was added to the
- * list. Runs at startup. Returns the number of clicks flagged.
+ * list. Runs at startup. Counts all clicks sharing a matched hostname.
  */
 export function backfillDatacenterHostnames(db: Database): number {
     const hostnames = db
@@ -88,10 +88,11 @@ export function backfillDatacenterHostnames(db: Database): number {
         .all()
         .map(row => row.hostname)
         .filter(hostname => isDatacenterHostname(hostname));
-    const flag = db.query('UPDATE clicks SET is_datacenter = 1 WHERE hostname = ?');
-    let flagged = 0;
-    db.transaction(() => {
-        for (const hostname of hostnames) flagged += flag.run(hostname).changes;
-    })();
-    return flagged;
+    if (hostnames.length === 0) return 0;
+
+    return db
+        .query(
+            'UPDATE clicks SET is_datacenter = 1 WHERE hostname IN (SELECT value FROM json_each(?))'
+        )
+        .run(JSON.stringify(hostnames)).changes;
 }
