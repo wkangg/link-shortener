@@ -21,27 +21,25 @@ function toLocalInput(ms: number | null): string {
     return d.toISOString().slice(0, 16);
 }
 
-function utmOf(url: string): Record<string, string> {
+function parseUrl(url: string): URL | null {
     try {
-        const params = new URL(url).searchParams;
-        return Object.fromEntries(UTM_FIELDS.map(k => [k, params.get(k) ?? '']));
+        return new URL(url);
     } catch {
-        return Object.fromEntries(UTM_FIELDS.map(k => [k, '']));
+        return null;
     }
 }
 
-function withUtm(url: string, utm: Record<string, string>): string {
-    try {
-        const u = new URL(url);
-        for (const key of UTM_FIELDS) {
-            const value = utm[key]?.trim() ?? '';
-            if (value) u.searchParams.set(key, value);
-            else u.searchParams.delete(key);
-        }
-        return u.href;
-    } catch {
-        return url;
-    }
+function utmOf(url: string): Record<string, string> {
+    const params = parseUrl(url)?.searchParams;
+    return Object.fromEntries(UTM_FIELDS.map(k => [k, params?.get(k) ?? '']));
+}
+
+function withUtm(url: string, key: string, value: string): string {
+    const destination = parseUrl(url);
+    if (!destination) return url;
+    if (value) destination.searchParams.set(key, value);
+    else destination.searchParams.delete(key);
+    return destination.href;
 }
 
 export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: LinkEditorProps) {
@@ -88,7 +86,7 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
                     ? common
                     : {
                           ...common,
-                          url: withUtm(url.trim(), utm),
+                          url: url.trim(),
                           redirectType,
                           trackDevice,
                           trackMode,
@@ -143,7 +141,11 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
                             type="url"
                             required
                             value={url}
-                            onChange={e => setUrl(e.target.value)}
+                            onChange={e => {
+                                const value = e.target.value;
+                                setUrl(value);
+                                setUtm(utmOf(value));
+                            }}
                         />
                         {errors.url && <small className="field-error">{errors.url}</small>}
                     </label>
@@ -184,7 +186,7 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
                     {errors.tags && <small className="field-error">{errors.tags}</small>}
                 </label>
                 {!site && (
-                    <fieldset className="utm">
+                    <fieldset className="utm" disabled={!parseUrl(url)}>
                         <legend>UTM parameters added to the destination</legend>
                         {UTM_FIELDS.map(key => (
                             <label className="field" key={key}>
@@ -208,6 +210,7 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
                             value={expires}
                             onChange={e => setExpires(e.target.value)}
                         />
+                                        setUrl(current => withUtm(current, key, value.trim()));
                     </label>
                     {!site && (
                         <label className="field field-redirect">
