@@ -367,13 +367,15 @@ export class WebhookDeliverer {
     }
 
     #isCurrentDiscordDestination(row: DueRow): boolean {
+        const endpoint = this.#db
+            .query<{ url: string }, [number]>(
+                "SELECT url FROM webhook_endpoints WHERE id = ? AND kind = 'discord' AND enabled = 1"
+            )
+            .get(row.endpoint_id);
         return (
-            this.#db
-                .query(
-                    `SELECT 1 FROM webhook_endpoints
-             WHERE id = ? AND url = ? AND kind = 'discord' AND enabled = 1`
-                )
-                .get(row.endpoint_id, row.url) !== null
+            endpoint !== null &&
+            discordDestinationKey(row.endpoint_id, endpoint.url) ===
+                discordDestinationKey(row.endpoint_id, row.url)
         );
     }
 

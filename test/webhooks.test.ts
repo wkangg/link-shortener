@@ -1630,6 +1630,39 @@ describe('discord delivery', () => {
         expect(p.outbox.active).toBe(false);
     });
 
+    test.each([204, 503])('records Discord HTTP %i after an equivalent URL edit', async status => {
+        const p = discordPipeline();
+        p.click(raw(p.link.id));
+        const [queued] = p.events();
+        if (!queued) throw new Error('nothing queued');
+        p.clock.now = queued.due_at;
+        const sent = Promise.withResolvers<void>();
+        const reply = Promise.withResolvers<Response>();
+        p.replies.push(() => {
+            sent.resolve();
+            return reply.promise;
+        });
+
+        const sending = p.deliverer.tick();
+        await sent.promise;
+        p.db.run('UPDATE webhook_endpoints SET url = ? WHERE id = ?', [
+            DISCORD_URL.replace('discord.com', 'DISCORD.COM:443'),
+            p.endpointId
+        ]);
+        reply.resolve(new Response(null, { status }));
+        await sending;
+
+        expect(p.events()[0]).toMatchObject({
+            status: status === 204 ? 'delivered' : 'pending',
+            attempts: 1,
+            last_status: status,
+            due_at: p.clock.now + (status === 503 ? (RETRY_DELAYS_MS[0] ?? 0) : 0)
+        });
+        p.clock.now += DISCORD_INTERVAL_MS;
+        await p.deliverer.tick();
+        expect(p.requests).toHaveLength(1);
+    });
+
     test('Discord cooldown stays with the rate-limited URL when an endpoint switches back using equivalent spelling', async () => {
         const p = discordPipeline();
         p.click(raw(p.link.id));
