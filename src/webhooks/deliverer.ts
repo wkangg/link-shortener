@@ -107,7 +107,9 @@ type Outcome =
     | { kind: 'failed'; status: number | null; error: string };
 
 function discordDestinationKey(endpointId: number, rawUrl: string): string {
-    return `${endpointId}:${URL.parse(rawUrl)?.href ?? rawUrl}`;
+    const url = URL.parse(rawUrl);
+    if (url) url.hash = ''; // Fragments never reach Discord.
+    return `${endpointId}:${url?.href ?? rawUrl}`;
 }
 
 export class WebhookDeliverer {
@@ -355,15 +357,22 @@ export class WebhookDeliverer {
         if (wait !== null) {
             this.#discordNext.set(destination, receivedAt + Math.max(wait, DISCORD_INTERVAL_MS));
         }
-        if (res.status === 429 || !this.#isCurrentDiscordDestination(first)) return;
+        if (res.status === 429) return;
+        const current = this.#isCurrentDiscordDestination(first);
+        // A successful send consumed these events even if the endpoint changed mid-flight.
+        // Only the original destination may have its failure streak reset.
+        if (res.ok) {
+            for (const row of batch)
+                this.#record(row, { kind: 'delivered', status: res.status }, current);
+            return;
+        }
+        if (!current) return;
         if (res.status === 401 || res.status === 404) {
             this.disable(endpointId, 'Discord says this webhook no longer exists', now);
             return;
         }
-        const outcome: Outcome = res.ok
-            ? { kind: 'delivered', status: res.status }
-            : { kind: 'failed', status: res.status, error: `HTTP ${res.status}` };
-        for (const row of batch) this.#record(row, outcome);
+        for (const row of batch)
+            this.#record(row, { kind: 'failed', status: res.status, error: `HTTP ${res.status}` });
     }
 
     #isCurrentDiscordDestination(row: DueRow): boolean {
@@ -483,7 +492,7 @@ export class WebhookDeliverer {
         });
     }
 
-    #record(row: DueRow, outcome: Outcome): void {
+    #record(row: DueRow, outcome: Outcome, resetFailureStreak = true): void {
         const now = this.#opts.now();
         const attempts = row.attempts + 1;
         switch (outcome.kind) {
@@ -510,7 +519,7 @@ export class WebhookDeliverer {
                                 last_error = NULL, finished_at = ? WHERE id = ? AND event_id = ?`
                         )
                         .run(attempts, outcome.status, now, row.id, row.event_id);
-                    if (changes === 0) return;
+                    if (changes === 0 || !resetFailureStreak) return;
                     this.#db
                         .query('UPDATE webhook_endpoints SET failing_since = NULL WHERE id = ?')
                         .run(row.endpoint_id);

@@ -1630,6 +1630,42 @@ describe('discord delivery', () => {
         expect(p.outbox.active).toBe(false);
     });
 
+    test.each(['replace', 'disable'])(
+        'records Discord success after %s during delivery',
+        async action => {
+            const p = discordPipeline();
+            p.click(raw(p.link.id));
+            const [queued] = p.events();
+            if (!queued) throw new Error('nothing queued');
+            p.clock.now = queued.due_at;
+            const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
+            p.replies.push(async () => {
+                if (action === 'disable') await repo.update(p.endpointId, { enabled: false });
+                else
+                    p.db.run(
+                        'UPDATE webhook_endpoints SET url = ?, failing_since = 123 WHERE id = ?',
+                        [`${DISCORD_URL}new`, p.endpointId]
+                    );
+                return new Response(null, { status: 204 });
+            });
+            await p.deliverer.tick();
+            expect(p.events()[0]).toMatchObject({
+                status: 'delivered',
+                attempts: 1,
+                last_status: 204
+            });
+            if (action === 'disable') await repo.update(p.endpointId, { enabled: true });
+            expect(
+                p.db
+                    .query('SELECT failing_since FROM webhook_endpoints WHERE id = ?')
+                    .get(p.endpointId)
+            ).toEqual({ failing_since: action === 'disable' ? null : 123 });
+            p.clock.now += DISCORD_INTERVAL_MS;
+            await p.deliverer.tick();
+            expect(p.requests).toHaveLength(1);
+        }
+    );
+
     test.each([204, 503])('records Discord HTTP %i after an equivalent URL edit', async status => {
         const p = discordPipeline();
         p.click(raw(p.link.id));
@@ -1646,7 +1682,7 @@ describe('discord delivery', () => {
         const sending = p.deliverer.tick();
         await sent.promise;
         p.db.run('UPDATE webhook_endpoints SET url = ? WHERE id = ?', [
-            DISCORD_URL.replace('discord.com', 'DISCORD.COM:443'),
+            `${DISCORD_URL.replace('discord.com', 'DISCORD.COM:443')}#local`,
             p.endpointId
         ]);
         reply.resolve(new Response(null, { status }));
@@ -1688,7 +1724,7 @@ describe('discord delivery', () => {
         expect(p.events()[0]).toMatchObject({ status: 'delivered', attempts: 1 });
 
         p.db.run('UPDATE webhook_endpoints SET url = ? WHERE id = ?', [
-            DISCORD_URL.replace('discord.com', 'DISCORD.COM:443'),
+            `${DISCORD_URL.replace('discord.com', 'DISCORD.COM:443')}#local`,
             p.endpointId
         ]);
         p.click(raw(p.link.id));
@@ -1697,7 +1733,7 @@ describe('discord delivery', () => {
         expect(p.requests).toHaveLength(2);
         p.clock.now += 1000;
         await p.deliverer.tick();
-        expect(p.requests[2]?.url).toBe(DISCORD_URL);
+        expect(p.requests[2]?.url.split('#')[0]).toBe(DISCORD_URL);
     });
 
     test('re-enabling a Discord destination retains its in-flight rate limit', async () => {
