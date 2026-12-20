@@ -28,7 +28,7 @@ A redirect is an in-memory lookup and a `302`, with no other I/O on the request 
 
 - Clicks and unique visitors over time.
 - Top links, sources, referrers, countries, regions, cities, browsers, operating systems, devices, UTM tags, query parameters and QR scans.
-- Click any row to filter the whole dashboard. Export everything to CSV.
+- Click any row to filter the whole dashboard. Export up to 256 MiB per CSV. For larger exports, split the date range.
 - Per-click history showing device, browser, location, IP, ISP and abuse score, with relative timestamps.
 
 ### 🔎 Searchable click history

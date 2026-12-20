@@ -1,11 +1,12 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { isOwnAddress } from '../src/dashboard/api.ts';
+import { isOwnAddress, writeCsvSnapshot } from '../src/dashboard/api.ts';
 import { inconsistencies } from '../src/dashboard/client/components/ClickDetails.tsx';
 import { MIGRATIONS_DIR } from '../src/db/client.ts';
 import { linkPath, matchLinkPath } from '../src/shared/linkPath.ts';
@@ -480,6 +481,31 @@ describe('about', () => {
 });
 
 describe('export', () => {
+    test('CSV storage counts UTF-8 bytes and closes the snapshot before writing an oversized page', async () => {
+        const dir = mkdtempSync(path.join(tmpdir(), 'csv-limit-'));
+        const file = await open(path.join(dir, 'test.csv'), 'wx');
+        let closed = false;
+        function* pages() {
+            try {
+                yield 'abc';
+                yield '\u00E9';
+            } finally {
+                closed = true;
+            }
+        }
+        try {
+            expect(
+                await writeCsvSnapshot(file, pages(), new AbortController().signal, Infinity, 4)
+            ).toBe('too-large');
+            expect(closed).toBe(true);
+            const stat = await file.stat();
+            expect(stat.size).toBe(3);
+        } finally {
+            await file.close();
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     test('a slow CSV download has released its WAL snapshot and occupies one export slot', async () => {
         const dir = mkdtempSync(path.join(tmpdir(), 'csv-download-test-'));
         const r = testApp({ file: path.join(dir, 'links.db') });

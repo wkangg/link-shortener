@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { open } from 'node:fs/promises';
+import { type FileHandle, open, unlink } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -101,26 +101,61 @@ function error(message: string, status: number, issues?: ApiError['issues']): Re
     return json(body, status);
 }
 
-function temporaryDownload(file: string, cleanup: () => void, headers: HeadersInit): Response {
-    const reader = Bun.file(file).stream().getReader();
+export async function writeCsvSnapshot(
+    output: FileHandle,
+    pages: Generator<string>,
+    signal: AbortSignal,
+    deadline: number,
+    remaining = 256 * 1024 * 1024
+) {
+    try {
+        while (true) {
+            signal.throwIfAborted();
+            if (performance.now() >= deadline) return 'timeout';
+            const piece = pages.next();
+            if (piece.done) return 'ready';
+            remaining -= Buffer.byteLength(piece.value);
+            if (remaining < 0) return 'too-large';
+            await output.writeFile(piece.value);
+        }
+    } finally {
+        pages.return(null);
+    }
+}
+
+function temporaryDownload(
+    file: string | FileHandle,
+    cleanup: () => void | Promise<void>,
+    headers: HeadersInit
+): Response {
+    const reader = typeof file === 'string' ? Bun.file(file).stream().getReader() : null;
+    let position = 0;
+    async function read() {
+        if (typeof file === 'string') return reader?.read();
+        // The descriptor is still positioned at EOF after preparation.
+        const buffer = Buffer.allocUnsafe(64 * 1024);
+        const { bytesRead } = await file.read(buffer, 0, buffer.length, position);
+        position += bytesRead;
+        return { done: bytesRead === 0, value: buffer.subarray(0, bytesRead) };
+    }
     const body = new ReadableStream<Uint8Array>({
         async pull(controller) {
             try {
-                const { done, value } = await reader.read();
-                if (done) {
+                const chunk = await read();
+                if (!chunk || chunk.done) {
                     controller.close();
-                    cleanup();
-                } else controller.enqueue(value);
+                    await cleanup();
+                } else controller.enqueue(chunk.value);
             } catch (error) {
                 controller.error(error);
-                cleanup();
+                await cleanup();
             }
         },
         async cancel(reason) {
             try {
-                await reader.cancel(reason);
+                await reader?.cancel(reason);
             } finally {
-                cleanup();
+                await cleanup();
             }
         }
     });
@@ -441,54 +476,49 @@ export function apiRoutes(deps: ApiDeps) {
                 if (csvExportActive)
                     return error('A CSV export is already running. Try again shortly.', 503);
                 csvExportActive = true;
-                let dir: string | undefined;
-                const cleanup = () => {
-                    if (dir === undefined) return;
-                    removeExport(dir);
-                    dir = undefined;
-                    csvExportActive = false;
+                let output: FileHandle | undefined;
+                let released = false;
+                const cleanup = async () => {
+                    if (released) return;
+                    released = true;
+                    try {
+                        await output?.close();
+                    } finally {
+                        csvExportActive = false;
+                    }
                 };
                 const deadline = performance.now() + CSV_PREPARE_TIMEOUT_MS;
                 try {
                     server.timeout(req, CSV_PREPARE_TIMEOUT_MS / 1000 + 10);
-                    dir = mkdtempSync(path.join(tmpdir(), 'clicks-export-'));
-                    const file = path.join(dir, 'clicks.csv');
-                    // Prepare one snapshot at a time. Socket backpressure only applies to the file download.
-                    const output = await open(file, 'wx');
-                    try {
-                        const pages = stats.csvPages(query);
-                        try {
-                            while (true) {
-                                req.signal.throwIfAborted();
-                                if (performance.now() >= deadline) break;
-                                const piece = pages.next();
-                                if (piece.done) break;
-                                await output.writeFile(piece.value);
-                            }
-                        } finally {
-                            pages.return(null);
-                        }
-                    } finally {
-                        await output.close();
-                    }
+                    // Unlink before writing visitor data. Even a crash releases the anonymous file.
+                    const file = path.join(tmpdir(), `clicks-${crypto.randomUUID()}.csv`);
+                    output = await open(file, 'wx+', 0o600);
+                    await unlink(file);
+                    const result = await writeCsvSnapshot(
+                        output,
+                        stats.csvPages(query),
+                        req.signal,
+                        deadline
+                    );
                     req.signal.throwIfAborted();
-                    if (performance.now() >= deadline) {
-                        cleanup();
-                        return error(
-                            'Preparing the CSV took too long. Try a shorter date range.',
-                            503
-                        );
+                    if (result !== 'ready') {
+                        await cleanup();
+                        return result === 'too-large'
+                            ? error('CSV exceeds 256 MiB. Try a shorter date range.', 413)
+                            : error(
+                                  'Preparing the CSV took too long. Try a shorter date range.',
+                                  503
+                              );
                     }
                     server.timeout(req, DASHBOARD_IDLE_TIMEOUT_SECONDS);
                     const date = new Date().toISOString().slice(0, 10);
-                    return temporaryDownload(file, cleanup, {
+                    return temporaryDownload(output, cleanup, {
                         'Content-Type': 'text/csv; charset=utf-8',
                         'Content-Disposition': `attachment; filename="clicks-${date}.csv"`,
                         'Cache-Control': 'no-store'
                     });
                 } catch (error) {
-                    cleanup();
-                    csvExportActive = false;
+                    await cleanup();
                     throw error;
                 }
             })
