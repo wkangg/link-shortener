@@ -3,6 +3,7 @@
 import type { Database } from 'bun:sqlite';
 
 import { compileSearch, type Condition } from '../analytics/search.ts';
+import { discordWebhookKey } from '../shared/discord.ts';
 import type { WebhookKind } from '../shared/types.ts';
 import { clicksMessage, DISCORD_INTERVAL_MS, discordWaitMs, testMessage } from './discord.ts';
 import { SETTLE_DELAY_MS } from './outbox.ts';
@@ -106,6 +107,10 @@ type Outcome =
     | { kind: 'deferred'; dueAt: number }
     | { kind: 'failed'; status: number | null; error: string };
 
+function discordCooldownKey(endpointId: number, rawUrl: string): string {
+    return `${endpointId}:${discordWebhookKey(rawUrl)}`;
+}
+
 function discordDestinationKey(endpointId: number, rawUrl: string): string {
     const url = URL.parse(rawUrl);
     if (url) url.hash = ''; // Fragments never reach Discord.
@@ -122,7 +127,7 @@ export class WebhookDeliverer {
     readonly #inFlight = new Map<number, Promise<void>>();
     /** Discord endpoints with a message being sent, by endpoint id. */
     readonly #discordBusy = new Map<number, Promise<void>>();
-    /** Earliest time for each Discord destination, keyed by endpoint ID and URL. */
+    /** Earliest time for each Discord destination, keyed by endpoint ID and webhook credentials. */
     readonly #discordNext = new Map<string, number>();
     /** Compiled endpoint filters, by query. */
     readonly #filters = new Map<string, CompiledFilter>();
@@ -245,7 +250,7 @@ export class WebhookDeliverer {
         }
         const endpoints = this.#dueEndpoints('discord', now).filter(
             ({ id, url }) =>
-                !this.#discordBusy.has(id) && !this.#discordNext.has(discordDestinationKey(id, url))
+                !this.#discordBusy.has(id) && !this.#discordNext.has(discordCooldownKey(id, url))
         );
         return endpoints.map(({ id }) => {
             const run = this.#discordBatch(id, now)
@@ -336,7 +341,7 @@ export class WebhookDeliverer {
                       this.#opts.dashOrigin
                   );
 
-        const destination = discordDestinationKey(endpointId, first.url);
+        const destination = discordCooldownKey(endpointId, first.url);
         this.#discordNext.set(destination, now + DISCORD_INTERVAL_MS);
         let res: Response;
         try {

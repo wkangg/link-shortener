@@ -1724,7 +1724,7 @@ describe('discord delivery', () => {
         expect(p.events()[0]).toMatchObject({ status: 'delivered', attempts: 1 });
 
         p.db.run('UPDATE webhook_endpoints SET url = ? WHERE id = ?', [
-            `${DISCORD_URL.replace('discord.com', 'DISCORD.COM:443')}#local`,
+            `${DISCORD_URL.replace('discord.com', 'DISCORD.COM:443')}?wait=false#local`,
             p.endpointId
         ]);
         p.click(raw(p.link.id));
@@ -1733,7 +1733,7 @@ describe('discord delivery', () => {
         expect(p.requests).toHaveLength(2);
         p.clock.now += 1000;
         await p.deliverer.tick();
-        expect(p.requests[2]?.url.split('#')[0]).toBe(DISCORD_URL);
+        expect(p.requests[2]?.url.split('#')[0]).toBe(`${DISCORD_URL}?wait=false`);
     });
 
     test('re-enabling a Discord destination retains its in-flight rate limit', async () => {

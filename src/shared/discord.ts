@@ -11,6 +11,13 @@ export function isDiscordWebhookUrl(raw: string): boolean {
     return url.protocol === 'https:' && HOSTS.has(url.hostname) && PATH_RE.test(url.pathname);
 }
 
+/** Rate limits follow the webhook credentials across API versions and query options. */
+export function discordWebhookKey(raw: string): string {
+    const url = URL.parse(raw);
+    const match = url && PATH_RE.exec(url.pathname);
+    return match ? `${match[1]}/${match[2]}` : raw;
+}
+
 /** The URL with its token hidden, safe to show and return from the API. */
 export function maskDiscordUrl(raw: string): string {
     const url = new URL(raw);
