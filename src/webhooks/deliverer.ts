@@ -6,7 +6,7 @@ import { compileSearch, type Condition } from '../analytics/search.ts';
 import { discordWebhookKey } from '../shared/discord.ts';
 import type { WebhookKind } from '../shared/types.ts';
 import { clicksMessage, DISCORD_INTERVAL_MS, discordWaitMs, testMessage } from './discord.ts';
-import { SETTLE_DELAY_MS } from './outbox.ts';
+import { endpointGetsLink, SETTLE_DELAY_MS } from './outbox.ts';
 import {
     type ClickReader,
     createClickReader,
@@ -400,6 +400,17 @@ export class WebhookDeliverer {
         const click = this.#readClick(row.click_id);
         if (!click) return { reason: 'Click was deleted' };
         if (click.slug === null || click.url === null) return { reason: 'Link was deleted' };
+        // A queued batch may now target a different channel with narrower subscriptions.
+        if (
+            row.kind === 'discord' &&
+            !this.#db
+                .query(
+                    `SELECT 1 FROM webhook_endpoints e WHERE e.id = ? AND ${endpointGetsLink('?2')}`
+                )
+                .get(row.endpoint_id, click.link_id)
+        ) {
+            return { reason: 'Link no longer matches the Discord subscription' };
+        }
         if (row.filter !== null) {
             const filter = this.#filter(row.filter);
             if (filter.invalid) return { reason: 'Skipped: the filter is no longer valid' };

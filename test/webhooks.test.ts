@@ -1699,6 +1699,27 @@ describe('discord delivery', () => {
         expect(p.requests).toHaveLength(1);
     });
 
+    test('Discord rechecks scope after a late 404 from a replaced webhook', async () => {
+        const p = discordPipeline();
+        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
+        p.click(raw(p.link.id));
+        p.clock.now += 1000;
+        p.replies.push(async () => {
+            await repo.update(p.endpointId, {
+                url: `${DISCORD_URL}-new`,
+                allLinks: false,
+                links: [],
+                tags: ['private']
+            });
+            return new Response(null, { status: 404 });
+        });
+        await p.deliverer.tick();
+        await p.deliverer.tick();
+        expect(p.requests).toHaveLength(1);
+        expect(p.events()[0]?.status).toBe('skipped');
+        expect(repo.get(p.endpointId)?.enabled).toBe(true);
+    });
+
     test('Discord cooldown stays with the rate-limited URL when an endpoint switches back using equivalent spelling', async () => {
         const p = discordPipeline();
         p.click(raw(p.link.id));
