@@ -48,12 +48,14 @@ describe('StatsReader', () => {
             const next = () => reader.linkPage(links, { ...opts, offset: 500 }, token, signal);
             expect(first.links).toHaveLength(500);
             const page = await next();
-            expect(page.links.map(link => link.id)).toEqual(
-                Array.from({ length: 20 }, (_, index) => 21 - index)
+            expect(page.links.map(link => link.slug)).toEqual(
+                Array.from({ length: 20 }, (_, index) => `worker-${20 - index}`)
             );
             expect(reader.workers).toBe(1);
 
-            db.run("INSERT INTO clicks (link_id, ts, visitor_hash) VALUES (2, 1000, 'v')");
+            db.run(
+                "INSERT INTO clicks (link_id, ts, visitor_hash) SELECT id, 1000, 'v' FROM links WHERE slug = 'worker-1'"
+            );
             await rejects(next(), LinkOrderChangedError);
         } finally {
             await reader.stop();
