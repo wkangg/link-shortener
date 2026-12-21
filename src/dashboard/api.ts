@@ -56,7 +56,8 @@ type Handler<Path extends string> = (
 
 export const DASHBOARD_IDLE_TIMEOUT_SECONDS = 120;
 const MAX_RANGE = 5 * 366 * 86_400_000;
-const CSV_PREPARE_TIMEOUT_MS = 5 * 60_000;
+// Leave room for the 10-second response margin within Bun's 255-second idle limit.
+const CSV_PREPARE_TIMEOUT_MS = 4 * 60_000;
 
 /** An optional `1`/`true` query flag. */
 const flag = z
