@@ -4,7 +4,7 @@ import type { Database } from 'bun:sqlite';
 import { BadQueryError } from '../analytics/errors.ts';
 import { savedFilter } from '../analytics/search.ts';
 import type { CreateWebhookInput, UpdateWebhookInput } from '../dashboard/schemas.ts';
-import { isDiscordWebhookUrl, maskDiscordUrl } from '../shared/discord.ts';
+import { discordWebhookKey, isDiscordWebhookUrl, maskDiscordUrl } from '../shared/discord.ts';
 import {
     DEFAULT_WEBHOOK_FILTER,
     type WebhookEndpoint,
@@ -136,6 +136,13 @@ export class EndpointRepo {
         const existing = this.#row(id);
         if (!existing) return null;
         if (patch.url !== undefined) await this.#checkUrl(patch.url, existing.kind);
+        // URL validation can yield while another update replaces the destination.
+        const current = patch.url === undefined ? existing : this.#row(id);
+        if (!current) return null;
+        const replacedDiscord =
+            current.kind === 'discord' &&
+            patch.url !== undefined &&
+            discordWebhookKey(current.url) !== discordWebhookKey(patch.url);
         if (patch.links !== undefined) this.#checkLinks(patch.links);
         const filter = patch.filter === undefined ? undefined : checkFilter(patch.filter);
 
@@ -154,12 +161,11 @@ export class EndpointRepo {
         if (filter !== undefined) column('filter', filter);
         if (patch.enabled !== undefined) {
             column('enabled', patch.enabled ? 1 : 0);
-            // Turning it back on starts over.
-            if (patch.enabled) {
-                column('disabled_reason', null);
-                column('failing_since', null);
-                sets.push('failure_streak_revision = failure_streak_revision + 1');
-            }
+            if (patch.enabled) column('disabled_reason', null);
+        }
+        if (patch.enabled || replacedDiscord) {
+            column('failing_since', null);
+            sets.push('failure_streak_revision = failure_streak_revision + 1');
         }
 
         const updated = this.#db.transaction(() => {
@@ -168,7 +174,7 @@ export class EndpointRepo {
                 .run(...params, id);
             if (changes === 0) return false;
             if (patch.links !== undefined) this.#setLinks(id, patch.links);
-            if (patch.enabled === false && existing.enabled === 1) {
+            if (patch.enabled === false && current.enabled === 1) {
                 skipPending(this.#db, id, 'Endpoint turned off', now);
             }
             return true;

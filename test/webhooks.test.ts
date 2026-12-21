@@ -1720,6 +1720,16 @@ describe('discord delivery', () => {
         expect(repo.get(p.endpointId)?.enabled).toBe(true);
     });
 
+    test('only a different Discord webhook starts a fresh failure streak', async () => {
+        const p = discordPipeline();
+        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
+        p.db.run('UPDATE webhook_endpoints SET failing_since = 123 WHERE id = ?', [p.endpointId]);
+        await repo.update(p.endpointId, { url: `${DISCORD_URL}?wait=false` });
+        expect(p.endpoint(p.endpointId)?.failing_since).toBe(123);
+        await repo.update(p.endpointId, { url: `${DISCORD_URL}-new` });
+        expect(p.endpoint(p.endpointId)?.failing_since).toBeNull();
+    });
+
     test('Discord cooldown stays with the rate-limited URL when an endpoint switches back using equivalent spelling', async () => {
         const p = discordPipeline();
         p.click(raw(p.link.id));
