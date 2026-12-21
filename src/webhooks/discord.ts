@@ -1,5 +1,6 @@
 // Discord webhooks: clicks as embeds, batched to stay inside Discord's rate limits
 // (about 5 requests per 2 s and 30 a minute per webhook).
+import { linkPath } from '../shared/linkPath.ts';
 import { PIXEL_VIA_LABELS } from '../shared/types.ts';
 import type { LinkClickedEvent } from './payload.ts';
 
@@ -110,7 +111,7 @@ export function clickEmbed(event: LinkClickedEvent, dashOrigin: string): Discord
                 : `Click on ${labelOf(link)}`,
             TITLE_MAX
         ),
-        url: `${dashOrigin}/${site ? 'pixels' : 'links'}/${link.id}`,
+        url: `${dashOrigin}${linkPath(link)}`,
         // A pixel's title is its label, already in the embed's title.
         ...(!site && link.title && { description: clip(plain(link.title), FIELD_MAX) }),
         color: flags ? COLOR_FLAGGED : COLOR,

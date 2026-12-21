@@ -10,16 +10,18 @@ import { useCopy, useToast } from './Toast.tsx';
 
 interface LinkActionsProps {
     link: Link;
+    editDisabled?: boolean;
     onChanged: (link: Link) => void;
     onDeleted: (link: Link) => void;
 }
 
 /** Copy, QR and Edit for one link; a site has Install (its snippets) in place of Copy and QR. */
-export function LinkActions({ link, onChanged, onDeleted }: LinkActionsProps) {
+export function LinkActions({ link, editDisabled, onChanged, onDeleted }: LinkActionsProps) {
     const { shortOrigin } = useConfig();
     const toast = useToast();
     const copy = useCopy();
     const [open, setOpen] = useState<'qr' | 'edit' | 'install' | null>(null);
+    const [saving, setSaving] = useState(false);
     const shortUrl = `${shortOrigin}/${link.slug}`;
     // The email image setting the install dialog last saved, shown (there and on reopening)
     // until the refetch brings it back in `link`.
@@ -60,7 +62,12 @@ export function LinkActions({ link, onChanged, onDeleted }: LinkActionsProps) {
                     </button>
                 </>
             )}
-            <button type="button" className="button small" onClick={() => setOpen('edit')}>
+            <button
+                type="button"
+                className="button small"
+                disabled={saving || editDisabled}
+                onClick={() => setOpen('edit')}
+            >
                 Edit
             </button>
             {open === 'qr' && (
@@ -88,6 +95,7 @@ export function LinkActions({ link, onChanged, onDeleted }: LinkActionsProps) {
                 <LinkEditor
                     link={link}
                     shortOrigin={shortOrigin}
+                    onSavingChange={setSaving}
                     onClose={() => setOpen(null)}
                     // The editor closes itself after a save, animating out.
                     onSaved={saved => {

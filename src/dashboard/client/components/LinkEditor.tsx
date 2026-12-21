@@ -11,6 +11,7 @@ interface LinkEditorProps {
     link: Link;
     shortOrigin: string;
     onClose: () => void;
+    onSavingChange: (saving: boolean) => void;
     onSaved: (link: Link) => void;
     onDeleted: (link: Link) => void;
 }
@@ -44,7 +45,14 @@ function withUtm(url: string, utm: Record<string, string>): string {
     }
 }
 
-export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: LinkEditorProps) {
+export function LinkEditor({
+    link,
+    shortOrigin,
+    onClose,
+    onSavingChange,
+    onSaved,
+    onDeleted
+}: LinkEditorProps) {
     const [url, setUrl] = useState(link.url);
     // The root link has an empty slug; it's typed as `/`.
     const [slug, setSlug] = useState(link.slug || '/');
@@ -70,11 +78,15 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
 
     const save = async (event: FormEvent) => {
         event.preventDefault();
+        if (saving) return;
         setSaving(true);
+        onSavingChange(true);
         setErrors({});
         try {
+            const enteredSlug = slug.trim();
             const common = {
-                slug: slug.trim(),
+                // A title-only edit can come from a page opened before another rename finished.
+                slug: enteredSlug === (openedSlug || '/') ? undefined : enteredSlug,
                 title: title.trim() || null,
                 tags: tags
                     .split(',')
@@ -109,6 +121,8 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
             } else {
                 setErrors({ form: String(error) });
             }
+        } finally {
+            onSavingChange(false);
         }
     };
 
@@ -301,6 +315,7 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
                             <button
                                 type="button"
                                 className="button danger"
+                                disabled={saving}
                                 onClick={() => void remove()}
                             >
                                 Delete
@@ -317,6 +332,7 @@ export function LinkEditor({ link, shortOrigin, onClose, onSaved, onDeleted }: L
                         <button
                             type="button"
                             className="text-button danger"
+                            disabled={saving}
                             onClick={() => setConfirmDelete(true)}
                         >
                             {site ? 'Delete pixel' : 'Delete link'}

@@ -31,10 +31,29 @@ export function migrate(db: Database, dir: string): string[] {
 
     for (const file of pending) {
         const sql = readFileSync(path.join(dir, file), 'utf8');
-        db.transaction(() => {
-            db.run(sql);
-            record.run(file, Date.now());
-        })();
+        // Table rebuilds may temporarily remove a referenced parent. SQLite
+        // only lets us change foreign_keys outside a transaction.
+        const rebuild =
+            sql.startsWith('-- migrate: foreign_keys off\n') ||
+            sql.startsWith('-- migrate: foreign_keys off\r\n');
+        if (rebuild && db.inTransaction) {
+            throw new Error(`Migration ${file} must run outside a transaction`);
+        }
+        const restoreForeignKeys =
+            rebuild &&
+            db.query<{ foreign_keys: number }, []>('PRAGMA foreign_keys').get()?.foreign_keys === 1;
+        if (restoreForeignKeys) db.run('PRAGMA foreign_keys = OFF');
+        try {
+            db.transaction(() => {
+                db.run(sql);
+                if (rebuild && db.query('PRAGMA foreign_key_check').get()) {
+                    throw new Error(`Foreign key violation after migration ${file}`);
+                }
+                record.run(file, Date.now());
+            })();
+        } finally {
+            if (restoreForeignKeys) db.run('PRAGMA foreign_keys = ON');
+        }
     }
 
     return pending;

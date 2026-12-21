@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect } from 'react';
 
+import { matchLinkPath } from '../../shared/linkPath.ts';
 import { api } from './api.ts';
 import { ToastProvider } from './components/Toast.tsx';
 import { ConfigContext } from './config.tsx';
@@ -18,17 +19,15 @@ const NAV = [
     { href: '/settings', label: 'Settings' }
 ];
 
-/** A link's or pixel's own page, "/links/123" or "/pixels/4"; shared by the router and the tab title. */
-const LINK_PAGE = /^\/(?:links|pixels)\/(\d+)$/;
-
-function route(path: string): ReactNode {
+function route(path: string, entry: number): ReactNode {
     if (path === '/') return <OverviewPage />;
     if (path === '/links') return <LinksPage />;
     // Keyed so the two lists don't share state.
     if (path === '/pixels') return <LinksPage key="pixels" kind="pixel" />;
     if (path === '/settings') return <SettingsPage />;
-    const match = LINK_PAGE.exec(path);
-    if (match) return <LinkPage key={match[1]} id={Number(match[1])} />;
+    const match = matchLinkPath(path);
+    // Renaming replaces the URL within the same history entry.
+    if (match) return <LinkPage key={entry} entry={entry} path={path} {...match} />;
     return (
         <main className="page">
             <p className="empty">There’s nothing at this address.</p>
@@ -37,15 +36,16 @@ function route(path: string): ReactNode {
 }
 
 export function App() {
-    const { path } = useLocation();
+    const { path, entry } = useLocation();
     const config = useApi('config', () => api.config());
     const shortOrigin = config.data?.shortOrigin;
 
     // "Links · s.example". A link's own page swaps in its slug once it loads (LinkPage).
     useEffect(() => {
         if (!shortOrigin) return;
-        const page = LINK_PAGE.test(path)
-            ? path.startsWith('/pixels')
+        const detail = matchLinkPath(path);
+        const page = detail
+            ? detail.kind === 'pixel'
                 ? 'Pixel'
                 : 'Link'
             : (NAV.find(item => item.href === path)?.label ?? 'Not found');
@@ -97,7 +97,7 @@ export function App() {
                         ))}
                     </nav>
                 </header>
-                <div className="page-view">{route(path)}</div>
+                <div className="page-view">{route(path, entry)}</div>
             </ToastProvider>
         </ConfigContext>
     );

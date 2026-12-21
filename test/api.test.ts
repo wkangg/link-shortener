@@ -6,6 +6,7 @@ import net from 'node:net';
 import { isOwnAddress } from '../src/dashboard/api.ts';
 import { inconsistencies } from '../src/dashboard/client/components/ClickDetails.tsx';
 import { MIGRATIONS_DIR } from '../src/db/client.ts';
+import { linkPath, matchLinkPath } from '../src/shared/linkPath.ts';
 import type {
     AboutResponse,
     ApiError,
@@ -50,6 +51,8 @@ describe('root link', () => {
         expect(created.status).toBe(201);
         const link = (await created.json()) as Link;
         expect(link.slug).toBe('');
+        expect(matchLinkPath(linkPath(link))).toEqual({ kind: 'link', slug: '' });
+        expect(await t.get<Link>('/api/links/by-slug?kind=link&slug=')).toEqual(link);
 
         expect(await location('/')).toBe('https://example.org/');
 
@@ -63,6 +66,9 @@ describe('root link', () => {
         // Moving the root link to a normal slug frees `/`.
         const moved = await send('PATCH', `/api/links/${link.id}`, { slug: 'home' });
         expect(moved.status).toBe(200);
+        expect(await t.status('/api/links/by-slug?kind=link&slug=')).toBe(404);
+        const lookedUp = await t.get<Link>('/api/links/by-slug?kind=link&slug=HOME');
+        expect(lookedUp.id).toBe(link.id);
         expect(await clickStatus('/')).toBe(404);
         expect(await location('/home')).toBe('https://example.org/');
 
@@ -75,6 +81,34 @@ describe('root link', () => {
 });
 
 describe('links API + redirects + analytics, end to end', () => {
+    test('dashboard slugs resolve by kind without reusing the identity behind a stale edit', async () => {
+        const other = await createLink();
+        const slug = String(other.id);
+        const create = async () => {
+            const res = await send('POST', '/api/links', { url: 'https://example.net/', slug });
+            expect(res.status).toBe(201);
+            return (await res.json()) as Link;
+        };
+        const original = await create();
+        const detail = `/api/links/by-slug?kind=link&slug=${slug}`;
+        expect(linkPath(original)).toBe(`/links/${slug}`);
+        expect(matchLinkPath(linkPath(original))).toEqual({ kind: 'link', slug });
+        expect(await t.get<Link>(detail)).toEqual(original);
+        expect(await t.status(`/api/links/by-slug?kind=pixel&slug=${slug}`)).toBe(404);
+
+        expect(await t.status(`/api/links/${original.id}`, { method: 'DELETE' })).toBe(204);
+        const replacement = await create();
+        expect(await t.get<Link>(detail)).toEqual(replacement);
+        const staleEdit = await send('PATCH', `/api/links/${original.id}`, { title: 'Stale' });
+        expect(staleEdit.status).toBe(404);
+        expect(await t.status(`/api/links/${original.id}`, { method: 'DELETE' })).toBe(404);
+        expect(await t.get<Link>(detail)).toEqual(replacement);
+
+        for (const { id } of [replacement, other]) {
+            expect(await t.status(`/api/links/${id}`, { method: 'DELETE' })).toBe(204);
+        }
+    });
+
     test('create, redirect with pass-through, count, edit, delete', async () => {
         const created = await send('POST', '/api/links', {
             url: 'https://example.com/landing',
@@ -237,10 +271,10 @@ describe('links API + redirects + analytics, end to end', () => {
         await t.click(`/${gone.slug}`, { 'user-agent': SAFARI });
         expect(await t.status(`/api/links/${gone.id}`, { method: 'DELETE' })).toBe(204);
 
-        // The next link gets the same id, and must not start with that click.
         const next = await createLink();
-        expect(next.id).toBe(gone.id);
-        t.app.clicks.flush();
+        expect(next.id).toBeGreaterThan(gone.id);
+        expect(t.app.clicks.flush()).toBe(0);
+        expect(t.db.query('SELECT id FROM clicks WHERE link_id = ?').get(gone.id)).toBeNull();
         const list = await t.get<LinkListResponse>('/api/links');
         expect(list.links.find(l => l.id === next.id)).toMatchObject({ clicks: 0 });
     });

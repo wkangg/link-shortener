@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { linkPath } from '../../../shared/linkPath.ts';
+import type { LinkKind } from '../../../shared/types.ts';
 import { api, ApiRequestError } from '../api.ts';
 import { Analytics } from '../components/Analytics.tsx';
 import { LinkActions } from '../components/LinkActions.tsx';
@@ -7,10 +9,20 @@ import { LinkWebhooks } from '../components/LinkWebhooks.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { useConfig } from '../config.tsx';
 import { formatDateTime, hostOf, pageTitle } from '../format.ts';
-import { linkClick, navigate } from '../router.ts';
+import { isCurrentLocation, linkClick, navigate } from '../router.ts';
 import { useApi } from '../useApi.ts';
 
-export function LinkPage({ id }: { id: number }) {
+export function LinkPage({
+    entry,
+    path,
+    kind,
+    slug
+}: {
+    entry: number;
+    path: string;
+    kind: LinkKind;
+    slug: string;
+}) {
     const { shortOrigin } = useConfig();
     const toast = useToast();
     const [version, setVersion] = useState(0);
@@ -18,17 +30,29 @@ export function LinkPage({ id }: { id: number }) {
     // The archived state the last toggle started from, so only the label that replaces it
     // animates in: not the old one while the refresh is in flight, and not on load.
     const [toggledFrom, setToggledFrom] = useState<boolean | null>(null);
-    const { data: link, error } = useApi(`${id}|${version}`, () => api.link(id), `link|${id}`);
-    const slug = link?.slug;
+    const {
+        data: link,
+        error,
+        loading
+    } = useApi(`${path}|${version}`, signal => api.linkBySlug(kind, slug, signal));
+    const linkId = link?.id ?? null;
+    const activeLinkId = useRef<number | null>(null);
+    useLayoutEffect(() => {
+        activeLinkId.current = linkId;
+        return () => {
+            activeLinkId.current = null;
+        };
+    }, [linkId]);
+    const loadedSlug = link?.slug;
     // Only a 404 means the link is gone; a network or server error says nothing about it.
     const missing = error instanceof ApiRequestError && error.status === 404;
 
     // Replaces App's "Link · …" placeholder once the slug is known ("nl-oct · s.example"),
     // or says why there's no link, like unknown paths do.
     useEffect(() => {
-        if (slug !== undefined) document.title = pageTitle(slug, shortOrigin);
+        if (loadedSlug !== undefined) document.title = pageTitle(loadedSlug || '/', shortOrigin);
         else if (error) document.title = pageTitle(missing ? 'Not found' : 'Error', shortOrigin);
-    }, [slug, error, missing, shortOrigin]);
+    }, [loadedSlug, error, missing, shortOrigin]);
 
     if (error) {
         return (
@@ -101,9 +125,31 @@ export function LinkPage({ id }: { id: number }) {
                 </div>
                 <div className="link-header-actions">
                     <LinkActions
+                        key={link.id}
                         link={link}
-                        onChanged={() => setVersion(v => v + 1)}
-                        onDeleted={() => navigate(site ? '/pixels' : '/links')}
+                        editDisabled={loading}
+                        onChanged={saved => {
+                            if (
+                                activeLinkId.current !== saved.id ||
+                                !isCurrentLocation(path, entry)
+                            ) {
+                                return;
+                            }
+                            const nextPath = linkPath(saved);
+                            if (saved.slug !== link.slug && nextPath !== path) {
+                                navigate(nextPath, true);
+                            } else {
+                                setVersion(v => v + 1);
+                            }
+                        }}
+                        onDeleted={deleted => {
+                            if (
+                                activeLinkId.current === deleted.id &&
+                                isCurrentLocation(path, entry)
+                            ) {
+                                navigate(site ? '/pixels' : '/links');
+                            }
+                        }}
                     />
                     <button
                         type="button"
@@ -130,8 +176,10 @@ export function LinkPage({ id }: { id: number }) {
                     </button>
                 </div>
             </header>
-            <Analytics linkId={link.id} pages={site} />
-            {webhooksOpen && <LinkWebhooks link={link} onClose={() => setWebhooksOpen(false)} />}
+            <Analytics key={link.id} linkId={link.id} pages={site} />
+            {webhooksOpen && (
+                <LinkWebhooks key={link.id} link={link} onClose={() => setWebhooksOpen(false)} />
+            )}
         </main>
     );
 }
