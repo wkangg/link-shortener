@@ -9,7 +9,7 @@ import type { BunRequest, Server } from 'bun';
 import { z } from 'zod/v4';
 
 import type { StatsReader } from '../analytics/stats-reader.ts';
-import { BadQueryError } from '../analytics/stats.ts';
+import { BadQueryError, filterCondition } from '../analytics/stats.ts';
 import { copyDatabase, databaseInfo, pingDatabase } from '../db/client.ts';
 import type {
     AboutResponse,
@@ -480,7 +480,10 @@ export function apiRoutes(deps: ApiDeps) {
                     'Content-Disposition': `attachment; filename="clicks-${date}.csv"`,
                     'Cache-Control': 'no-store'
                 };
-                if (req.method === 'HEAD') return new Response(null, { headers });
+                if (req.method === 'HEAD') {
+                    for (const filter of query.filters) filterCondition(filter);
+                    return new Response(null, { headers });
+                }
                 if (csvExportActive)
                     return error('A CSV export is already running. Try again shortly.', 503);
                 csvExportActive = true;
