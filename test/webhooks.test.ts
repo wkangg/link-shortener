@@ -1548,8 +1548,8 @@ describe('discord formatting', () => {
     });
 });
 
-function discordPipeline() {
-    const p = pipeline();
+function discordPipeline(resolve?: ResolveHost) {
+    const p = pipeline({ allowPrivate: !resolve, resolve });
     const link = p.links.create({ url: 'https://example.com', slug: 'gh' });
     const endpoint = p.addEndpoint({
         kind: 'discord',
@@ -1697,6 +1697,25 @@ describe('discord delivery', () => {
         p.clock.now += DISCORD_INTERVAL_MS;
         await p.deliverer.tick();
         expect(p.requests).toHaveLength(1);
+    });
+
+    test('disabling Discord during DNS lookup prevents the POST', async () => {
+        const started = Promise.withResolvers<void>();
+        const addresses = Promise.withResolvers<string[]>();
+        const p = discordPipeline(() => {
+            started.resolve();
+            return addresses.promise;
+        });
+        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
+        p.click(raw(p.link.id));
+        p.clock.now += 1000;
+        const sending = p.deliverer.tick();
+        await started.promise;
+        await repo.update(p.endpointId, { enabled: false });
+        addresses.resolve(['93.184.215.14']);
+        await sending;
+        expect(p.requests).toHaveLength(0);
+        expect(p.events()[0]?.status).toBe('skipped');
     });
 
     test('Discord rechecks scope after a late 404 from a replaced webhook', async () => {

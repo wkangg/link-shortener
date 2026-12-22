@@ -37,7 +37,7 @@ function parseWebhookUrl(raw: string): URL {
  * Where to send a checked URL. A hostname is pinned to the address that was
  * checked, so a second DNS lookup can't point the request somewhere else.
  */
-interface WebhookTarget {
+export interface WebhookTarget {
     url: string;
     /** The Host header and TLS server name for a pinned hostname. */
     host?: string;

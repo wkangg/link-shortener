@@ -19,7 +19,7 @@ import {
     type WebhookEvent
 } from './payload.ts';
 import { signedHeaders } from './sign.ts';
-import { checkWebhookUrl, type ResolveHost } from './url.ts';
+import { checkWebhookUrl, type ResolveHost, type WebhookTarget } from './url.ts';
 
 /** Wait before attempt 2, 3, ...; after the last one the event fails (~21 h in all). */
 export const RETRY_DELAYS_MS = [60_000, 300_000, 1_800_000, 7_200_000, 21_600_000, 43_200_000];
@@ -252,8 +252,8 @@ export class WebhookDeliverer {
             ({ id, url }) =>
                 !this.#discordBusy.has(id) && !this.#discordNext.has(discordCooldownKey(id, url))
         );
-        return endpoints.map(({ id }) => {
-            const run = this.#discordBatch(id, now)
+        return endpoints.map(({ id, url }) => {
+            const run = this.#discordBatch(id, url)
                 .catch(error => this.#failed(error))
                 .finally(() => this.#discordBusy.delete(id));
             this.#discordBusy.set(id, run);
@@ -316,10 +316,16 @@ export class WebhookDeliverer {
      * own, clicks batched (summarized past 10). Paced by DISCORD_INTERVAL_MS and
      * Discord's rate-limit headers; a 429 waits without counting as an attempt.
      */
-    async #discordBatch(endpointId: number, now: number): Promise<void> {
+    async #discordBatch(endpointId: number, url: string): Promise<void> {
+        // DNS can outlast an endpoint edit. Read pending events and subscriptions after it
+        // resolves, with no further await before starting the POST.
+        const target = await checkWebhookUrl(url, this.#opts).catch((error: unknown) => ({
+            error
+        }));
+        const now = this.#opts.now();
         const rows = this.#dueQuery('ev.endpoint_id = ?').all(now, endpointId, DISCORD_BATCH);
         const first = rows[0];
-        if (!first) return;
+        if (!first || first.kind !== 'discord' || first.url !== url) return;
         const tests = rows.filter(row => row.type === 'webhook.test');
         const clicks: { row: DueRow; event: LinkClickedEvent }[] = [];
         if (tests.length === 0) {
@@ -345,8 +351,9 @@ export class WebhookDeliverer {
         this.#discordNext.set(destination, now + DISCORD_INTERVAL_MS);
         let res: Response;
         try {
+            if ('error' in target) throw target.error;
             res = await this.#post(
-                first.url,
+                target,
                 { 'Content-Type': 'application/json' },
                 JSON.stringify(message)
             );
@@ -482,7 +489,7 @@ export class WebhookDeliverer {
         if (!row.secret) return { kind: 'failed', status: null, error: 'Endpoint has no secret' };
         const body = JSON.stringify(event);
         const res = await this.#post(
-            row.url,
+            await checkWebhookUrl(row.url, this.#opts),
             signedHeaders(row.secret, row.event_id, Math.floor(now / 1000), body),
             body
         );
@@ -493,11 +500,7 @@ export class WebhookDeliverer {
     }
 
     /** POSTs to a webhook URL, connecting to the address its check resolved. */
-    async #post(url: string, headers: Record<string, string>, body: string): Promise<Response> {
-        const target = await checkWebhookUrl(url, {
-            allowPrivate: this.#opts.allowPrivate,
-            resolve: this.#opts.resolve
-        });
+    #post(target: WebhookTarget, headers: Record<string, string>, body: string): Promise<Response> {
         return this.#opts.fetch(target.url, {
             method: 'POST',
             headers: target.host ? { ...headers, Host: target.host } : headers,
