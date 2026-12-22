@@ -1699,6 +1699,30 @@ describe('discord delivery', () => {
         expect(p.requests).toHaveLength(1);
     });
 
+    test.each([503, 0, 401, 404])('handles Discord failure %i after a query edit', async status => {
+        const p = discordPipeline();
+        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
+        p.click(raw(p.link.id));
+        p.clock.now += 1000;
+        p.replies.push(async () => {
+            await repo.update(p.endpointId, { url: `${DISCORD_URL}?wait=false` });
+            if (!status) throw new Error('connection lost');
+            return new Response(null, { status });
+        });
+        await p.deliverer.tick();
+        expect(p.endpoint(p.endpointId)?.enabled).toBe(1);
+        if (status === 401 || status === 404) {
+            expect(p.events()[0]?.attempts).toBe(0);
+            return;
+        }
+        expect(p.events()[0]).toMatchObject({
+            attempts: 1,
+            last_status: status || null,
+            due_at: p.clock.now + (RETRY_DELAYS_MS[0] ?? 0)
+        });
+        expect(p.endpoint(p.endpointId)?.failing_since).toBe(p.clock.now);
+    });
+
     test('disabling Discord during DNS lookup prevents the POST', async () => {
         const started = Promise.withResolvers<void>();
         const addresses = Promise.withResolvers<string[]>();

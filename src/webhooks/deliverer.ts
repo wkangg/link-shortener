@@ -358,7 +358,7 @@ export class WebhookDeliverer {
                 JSON.stringify(message)
             );
         } catch (error) {
-            if (!this.#isCurrentDiscordDestination(first)) return;
+            if (!this.#isCurrentDiscordDestination(first, discordCooldownKey)) return;
             const outcome: Outcome = { kind: 'failed', status: null, error: errorMessage(error) };
             for (const row of batch) this.#record(row, outcome);
             return;
@@ -370,24 +370,25 @@ export class WebhookDeliverer {
             this.#discordNext.set(destination, receivedAt + Math.max(wait, DISCORD_INTERVAL_MS));
         }
         if (res.status === 429) return;
-        const current = this.#isCurrentDiscordDestination(first);
         // A successful send consumed these events even if the endpoint changed mid-flight.
         // Only the original destination may have its failure streak reset.
         if (res.ok) {
+            const current = this.#isCurrentDiscordDestination(first);
             for (const row of batch)
                 this.#record(row, { kind: 'delivered', status: res.status }, current);
             return;
         }
-        if (!current) return;
         if (res.status === 401 || res.status === 404) {
+            if (!this.#isCurrentDiscordDestination(first)) return;
             this.disable(endpointId, 'Discord says this webhook no longer exists', now);
             return;
         }
+        if (!this.#isCurrentDiscordDestination(first, discordCooldownKey)) return;
         for (const row of batch)
             this.#record(row, { kind: 'failed', status: res.status, error: `HTTP ${res.status}` });
     }
 
-    #isCurrentDiscordDestination(row: DueRow): boolean {
+    #isCurrentDiscordDestination(row: DueRow, key = discordDestinationKey): boolean {
         const endpoint = this.#db
             .query<{ url: string }, [number]>(
                 "SELECT url FROM webhook_endpoints WHERE id = ? AND kind = 'discord' AND enabled = 1"
@@ -395,8 +396,7 @@ export class WebhookDeliverer {
             .get(row.endpoint_id);
         return (
             endpoint !== null &&
-            discordDestinationKey(row.endpoint_id, endpoint.url) ===
-                discordDestinationKey(row.endpoint_id, row.url)
+            key(row.endpoint_id, endpoint.url) === key(row.endpoint_id, row.url)
         );
     }
 
