@@ -1688,6 +1688,39 @@ describe('discord delivery', () => {
         }
     );
 
+    test.each([503, 0])('counts Discord failure %i across credential rotation', async status => {
+        const p = discordPipeline();
+        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
+        p.click(raw(p.link.id));
+        p.db.run('UPDATE webhook_events SET attempts = ?', [RETRY_DELAYS_MS.length]);
+        p.click(raw(p.link.id));
+        p.clock.now += 1000;
+        p.replies.push(async () => {
+            await repo.update(p.endpointId, { url: `${DISCORD_URL}-new` });
+            if (!status) throw new Error('connection lost');
+            return new Response(null, { status });
+        });
+        await p.deliverer.tick();
+        const failure = {
+            last_status: status || null,
+            last_error: status ? 'HTTP 503' : 'connection lost'
+        };
+        expect(p.events()[0]).toMatchObject({
+            ...failure,
+            status: 'failed',
+            attempts: RETRY_DELAYS_MS.length + 1
+        });
+        expect(p.events()[1]).toMatchObject({
+            ...failure,
+            status: 'pending',
+            attempts: 1,
+            due_at: p.clock.now + (RETRY_DELAYS_MS[0] ?? 0)
+        });
+        expect(p.endpoint(p.endpointId)).toMatchObject({ enabled: 1, failing_since: null });
+        await p.deliverer.tick();
+        expect(p.requests).toHaveLength(1);
+    });
+
     test.each([503, 0, 401, 404])('handles Discord failure %i after a query edit', async status => {
         const p = discordPipeline();
         const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });

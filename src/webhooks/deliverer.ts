@@ -349,6 +349,11 @@ export class WebhookDeliverer {
 
         const destination = discordCooldownKey(endpointId, first.url);
         this.#discordNext.set(destination, now + DISCORD_INTERVAL_MS);
+        // The attempt belongs to each event, but only the same credentials own the streak.
+        const recordBatch = (outcome: Outcome) => {
+            const current = this.#isCurrentDiscordDestination(first, discordCooldownKey);
+            for (const row of batch) this.#record(row, outcome, current);
+        };
         let res: Response;
         try {
             if ('error' in target) throw target.error;
@@ -358,9 +363,7 @@ export class WebhookDeliverer {
                 JSON.stringify(message)
             );
         } catch (error) {
-            if (!this.#isCurrentDiscordDestination(first, discordCooldownKey)) return;
-            const outcome: Outcome = { kind: 'failed', status: null, error: errorMessage(error) };
-            for (const row of batch) this.#record(row, outcome);
+            recordBatch({ kind: 'failed', status: null, error: errorMessage(error) });
             return;
         }
         const receivedAt = this.#opts.now();
@@ -370,12 +373,8 @@ export class WebhookDeliverer {
             this.#discordNext.set(destination, receivedAt + Math.max(wait, DISCORD_INTERVAL_MS));
         }
         if (res.status === 429) return;
-        // A successful send consumed these events even if the endpoint changed mid-flight.
-        // Query edits retain the webhook credentials and share the same failure streak.
         if (res.ok) {
-            const current = this.#isCurrentDiscordDestination(first, discordCooldownKey);
-            for (const row of batch)
-                this.#record(row, { kind: 'delivered', status: res.status }, current);
+            recordBatch({ kind: 'delivered', status: res.status });
             return;
         }
         if (res.status === 401 || res.status === 404) {
@@ -388,9 +387,7 @@ export class WebhookDeliverer {
             );
             return;
         }
-        if (!this.#isCurrentDiscordDestination(first, discordCooldownKey)) return;
-        for (const row of batch)
-            this.#record(row, { kind: 'failed', status: res.status, error: `HTTP ${res.status}` });
+        recordBatch({ kind: 'failed', status: res.status, error: `HTTP ${res.status}` });
     }
 
     #isCurrentDiscordDestination(row: DueRow, key = discordDestinationKey): boolean {
@@ -516,7 +513,7 @@ export class WebhookDeliverer {
         });
     }
 
-    #record(row: DueRow, outcome: Outcome, resetFailureStreak = true): void {
+    #record(row: DueRow, outcome: Outcome, updateFailureStreak = true): void {
         const now = this.#opts.now();
         const attempts = row.attempts + 1;
         switch (outcome.kind) {
@@ -543,7 +540,7 @@ export class WebhookDeliverer {
                                 last_error = NULL, finished_at = ? WHERE id = ? AND event_id = ?`
                         )
                         .run(attempts, outcome.status, now, row.id, row.event_id);
-                    if (changes === 0 || !resetFailureStreak) return;
+                    if (changes === 0 || !updateFailureStreak) return;
                     this.#db
                         .query(
                             'UPDATE webhook_endpoints SET failing_since = NULL WHERE id = ? AND failure_streak_revision = ?'
@@ -570,6 +567,7 @@ export class WebhookDeliverer {
                             row.id,
                             row.event_id
                         );
+                    if (!updateFailureStreak) return null;
                     // A queue cap drop ends retries, but the response still counts against the endpoint.
                     if (changes === 0) {
                         const dropped = this.#db
