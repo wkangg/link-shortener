@@ -1711,17 +1711,44 @@ describe('discord delivery', () => {
         });
         await p.deliverer.tick();
         expect(p.endpoint(p.endpointId)?.enabled).toBe(1);
-        if (status === 401 || status === 404) {
-            expect(p.events()[0]?.attempts).toBe(0);
-            return;
-        }
-        expect(p.events()[0]).toMatchObject({
-            attempts: 1,
-            last_status: status || null,
-            due_at: p.clock.now + (RETRY_DELAYS_MS[0] ?? 0)
-        });
-        expect(p.endpoint(p.endpointId)?.failing_since).toBe(p.clock.now);
+        const stale = status === 401 || status === 404;
+        expect(p.events()[0]).toMatchObject(
+            stale
+                ? { attempts: 0 }
+                : {
+                      attempts: 1,
+                      last_status: status || null,
+                      due_at: p.clock.now + (RETRY_DELAYS_MS[0] ?? 0)
+                  }
+        );
+        expect(p.endpoint(p.endpointId)?.failing_since).toBe(stale ? null : p.clock.now);
     });
+
+    test.each([false, true])(
+        'Discord success after a query edit respects streak reset %s',
+        async reset => {
+            const p = discordPipeline();
+            const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
+            p.db.run('UPDATE webhook_endpoints SET failing_since = 123 WHERE id = ?', [
+                p.endpointId
+            ]);
+            p.click(raw(p.link.id));
+            p.clock.now += 1000;
+            p.replies.push(async () => {
+                await repo.update(p.endpointId, { url: `${DISCORD_URL}?wait=false` });
+                if (reset) {
+                    await repo.update(p.endpointId, { enabled: true });
+                    p.db.run('UPDATE webhook_endpoints SET failing_since = 456 WHERE id = ?', [
+                        p.endpointId
+                    ]);
+                }
+                return new Response(null, { status: 204 });
+            });
+            await p.deliverer.tick();
+            expect(p.events()[0]?.status).toBe('delivered');
+            expect(p.endpoint(p.endpointId)?.failing_since).toBe(reset ? 456 : null);
+        }
+    );
 
     test('disabling Discord during DNS lookup prevents the POST', async () => {
         const started = Promise.withResolvers<void>();

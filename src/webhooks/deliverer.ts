@@ -371,9 +371,9 @@ export class WebhookDeliverer {
         }
         if (res.status === 429) return;
         // A successful send consumed these events even if the endpoint changed mid-flight.
-        // Only the original destination may have its failure streak reset.
+        // Query edits retain the webhook credentials and share the same failure streak.
         if (res.ok) {
-            const current = this.#isCurrentDiscordDestination(first);
+            const current = this.#isCurrentDiscordDestination(first, discordCooldownKey);
             for (const row of batch)
                 this.#record(row, { kind: 'delivered', status: res.status }, current);
             return;
@@ -540,8 +540,10 @@ export class WebhookDeliverer {
                         .run(attempts, outcome.status, now, row.id, row.event_id);
                     if (changes === 0 || !resetFailureStreak) return;
                     this.#db
-                        .query('UPDATE webhook_endpoints SET failing_since = NULL WHERE id = ?')
-                        .run(row.endpoint_id);
+                        .query(
+                            'UPDATE webhook_endpoints SET failing_since = NULL WHERE id = ? AND failure_streak_revision = ?'
+                        )
+                        .run(row.endpoint_id, row.failure_streak_revision);
                 })();
                 return;
             case 'failed': {
