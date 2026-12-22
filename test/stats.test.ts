@@ -314,7 +314,7 @@ describe('csv', () => {
         expect(csvCell('Mozilla/5.0')).toBe('Mozilla/5.0');
     });
 
-    test('a live export survives classification changes and link and click id reuse', () => {
+    test('a live export survives classification changes, link replacement and click id reuse', () => {
         const dir = mkdtempSync(path.join(tmpdir(), 'csv-snapshot-'));
         const writer = openDatabase(path.join(dir, 'links.sqlite'));
         try {
@@ -338,7 +338,7 @@ describe('csv', () => {
                     DELETE FROM links WHERE id = 2;
                     INSERT INTO links (slug, url, created_at, updated_at)
                         VALUES ('replacement', 'https://replacement.example', 0, 0);
-                    INSERT INTO clicks (link_id, ts, source) VALUES (2, ${T0 + 1}, 'Direct');
+                    INSERT INTO clicks (link_id, ts, source) VALUES (last_insert_rowid(), ${T0 + 1}, 'Direct');
                 `);
                 expect(
                     writer.query('SELECT id FROM clicks ORDER BY id DESC LIMIT 1').get()
