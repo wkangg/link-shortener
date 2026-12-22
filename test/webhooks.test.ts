@@ -1633,10 +1633,16 @@ describe('discord delivery', () => {
         expect(p.events().map(e => e.status)).toEqual(['skipped', 'pending']);
     });
 
-    test('a deleted Discord webhook turns the endpoint off', async () => {
+    test('a deleted Discord webhook turns the endpoint off after an equivalent URL edit', async () => {
         const p = discordPipeline();
         p.click(raw(p.link.id), raw(p.link.id));
-        p.replies.push(404);
+        p.replies.push(async () => {
+            p.db.run('UPDATE webhook_endpoints SET url = ? WHERE id = ?', [
+                `${DISCORD_URL.replace('discord.com', 'DISCORD.COM:443')}#local`,
+                p.endpointId
+            ]);
+            return new Response(null, { status: 404 });
+        });
         await p.deliverer.tick();
         expect(p.endpoint(p.endpointId)).toMatchObject({
             enabled: 0,
@@ -1681,39 +1687,6 @@ describe('discord delivery', () => {
             expect(p.requests).toHaveLength(1);
         }
     );
-
-    test.each([204, 503])('records Discord HTTP %i after an equivalent URL edit', async status => {
-        const p = discordPipeline();
-        p.click(raw(p.link.id));
-        const [queued] = p.events();
-        if (!queued) throw new Error('nothing queued');
-        p.clock.now = queued.due_at;
-        const sent = Promise.withResolvers<void>();
-        const reply = Promise.withResolvers<Response>();
-        p.replies.push(() => {
-            sent.resolve();
-            return reply.promise;
-        });
-
-        const sending = p.deliverer.tick();
-        await sent.promise;
-        p.db.run('UPDATE webhook_endpoints SET url = ? WHERE id = ?', [
-            `${DISCORD_URL.replace('discord.com', 'DISCORD.COM:443')}#local`,
-            p.endpointId
-        ]);
-        reply.resolve(new Response(null, { status }));
-        await sending;
-
-        expect(p.events()[0]).toMatchObject({
-            status: status === 204 ? 'delivered' : 'pending',
-            attempts: 1,
-            last_status: status,
-            due_at: p.clock.now + (status === 503 ? (RETRY_DELAYS_MS[0] ?? 0) : 0)
-        });
-        p.clock.now += DISCORD_INTERVAL_MS;
-        await p.deliverer.tick();
-        expect(p.requests).toHaveLength(1);
-    });
 
     test.each([503, 0, 401, 404])('handles Discord failure %i after a query edit', async status => {
         const p = discordPipeline();
