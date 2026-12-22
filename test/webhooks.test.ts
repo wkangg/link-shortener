@@ -1617,6 +1617,22 @@ describe('discord delivery', () => {
         expect(p.events()[0]).toMatchObject({ status: 'delivered', attempts: 1 });
     });
 
+    test.each([401, 404])('ignores a late Discord %i after re-enabling', async status => {
+        const p = discordPipeline();
+        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
+        p.click(raw(p.link.id));
+        p.clock.now += 1000;
+        p.replies.push(async () => {
+            await repo.update(p.endpointId, { enabled: false });
+            await repo.update(p.endpointId, { enabled: true });
+            p.click(raw(p.link.id));
+            return new Response(null, { status });
+        });
+        await p.deliverer.tick();
+        expect(p.endpoint(p.endpointId)?.enabled).toBe(1);
+        expect(p.events().map(e => e.status)).toEqual(['skipped', 'pending']);
+    });
+
     test('a deleted Discord webhook turns the endpoint off', async () => {
         const p = discordPipeline();
         p.click(raw(p.link.id), raw(p.link.id));

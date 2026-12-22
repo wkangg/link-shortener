@@ -380,7 +380,12 @@ export class WebhookDeliverer {
         }
         if (res.status === 401 || res.status === 404) {
             if (!this.#isCurrentDiscordDestination(first)) return;
-            this.disable(endpointId, 'Discord says this webhook no longer exists', now);
+            this.disable(
+                endpointId,
+                'Discord says this webhook no longer exists',
+                now,
+                first.failure_streak_revision
+            );
             return;
         }
         if (!this.#isCurrentDiscordDestination(first, discordCooldownKey)) return;
@@ -595,14 +600,21 @@ export class WebhookDeliverer {
         }
     }
 
-    /** Turns an endpoint off and skips what it had pending. False if it was already off. */
-    disable(endpointId: number, reason: string, now = this.#opts.now()): boolean {
+    /** Skip pending events only if the endpoint is still enabled and the revision matches. */
+    disable(
+        endpointId: number,
+        reason: string,
+        now = this.#opts.now(),
+        expectedRevision: number | null = null
+    ): boolean {
         const changed = this.#db.transaction(() => {
             const { changes } = this.#db
                 .query(
-                    'UPDATE webhook_endpoints SET enabled = 0, disabled_reason = ?, updated_at = ? WHERE id = ? AND enabled = 1'
+                    `UPDATE webhook_endpoints SET enabled = 0, disabled_reason = ?, updated_at = ?
+                     WHERE id = ? AND enabled = 1
+                       AND (?4 IS NULL OR failure_streak_revision = ?4)`
                 )
-                .run(reason, now, endpointId);
+                .run(reason, now, endpointId, expectedRevision);
             if (changes > 0)
                 skipPending(this.#db, endpointId, `Endpoint turned off: ${reason}`, now);
             return changes > 0;
