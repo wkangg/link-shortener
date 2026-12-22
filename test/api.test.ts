@@ -1,9 +1,12 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, describe, expect, test } from 'bun:test';
-import { readdirSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import net from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
-import { isOwnAddress } from '../src/dashboard/api.ts';
+import { isOwnAddress, writeCsvSnapshot } from '../src/dashboard/api.ts';
 import { inconsistencies } from '../src/dashboard/client/components/ClickDetails.tsx';
 import { MIGRATIONS_DIR } from '../src/db/client.ts';
 import { linkPath, matchLinkPath } from '../src/shared/linkPath.ts';
@@ -225,7 +228,11 @@ describe('links API + redirects + analytics, end to end', () => {
         expect(await t.status('/api/stats/summary?from=10&to=5')).toBe(400);
         expect(await t.status(`/api/stats/top?dim=nope&${range()}`)).toBe(400);
         expect(await t.status(`/api/stats/summary?${range()}&f=bogus:x`)).toBe(400);
-        expect(await t.status(`/api/export.csv?${range()}&f=bogus:x`)).toBe(400);
+        for (const invalid of ['f=bogus:x', 'q=is:bogus']) {
+            const url = `/api/export.csv?${range()}&${invalid}`;
+            expect(await t.status(url)).toBe(400);
+            expect(await t.status(url, { method: 'HEAD' })).toBe(400);
+        }
         expect(await t.status(`/api/stats/timeseries?${range()}&zone=America/Toronto`)).toBe(200);
         // A zone this server doesn't know falls back to the offset rather than failing the page.
         expect(await t.status(`/api/stats/timeseries?${range()}&zone=Etc/Unknown`)).toBe(200);
@@ -478,6 +485,76 @@ describe('about', () => {
 });
 
 describe('export', () => {
+    test('CSV storage counts UTF-8 bytes and closes the snapshot before writing an oversized page', async () => {
+        const dir = mkdtempSync(path.join(tmpdir(), 'csv-limit-'));
+        const file = await open(path.join(dir, 'test.csv'), 'wx');
+        let closed = false;
+        function* pages() {
+            try {
+                yield 'abc';
+                yield '\u00E9';
+            } finally {
+                closed = true;
+            }
+        }
+        try {
+            expect(
+                await writeCsvSnapshot(file, pages(), new AbortController().signal, Infinity, 4)
+            ).toBe('too-large');
+            expect(closed).toBe(true);
+            const stat = await file.stat();
+            expect(stat.size).toBe(3);
+        } finally {
+            await file.close();
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('a slow CSV download has released its WAL snapshot and occupies one export slot', async () => {
+        const dir = mkdtempSync(path.join(tmpdir(), 'csv-download-test-'));
+        const r = testApp({ file: path.join(dir, 'links.db') });
+        try {
+            r.db.run(`INSERT INTO links (id, slug, url, created_at, updated_at)
+                      VALUES (1, 'csv-test', 'https://example.com', 0, 0)`);
+            r.db.run(
+                `WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i + 1 FROM n WHERE i < 8000)
+                      INSERT INTO clicks (link_id, ts, visitor_hash, user_agent)
+                      SELECT 1, ?, 'visitor', hex(zeroblob(1024)) FROM n`,
+                [Date.now()]
+            );
+            const url = `/api/export.csv?${range()}`;
+            const head = await r.api(url, { method: 'HEAD' });
+            expect(head.status).toBe(200);
+            expect(head.headers.get('content-type')).toContain('text/csv');
+            const res = await r.api(url);
+            try {
+                expect(res.status).toBe(200);
+                r.db.run('UPDATE clicks SET is_bot = 1 WHERE id = 1');
+                const checkpoint = r.db
+                    .query<{ busy: number; log: number; checkpointed: number }, []>(
+                        'PRAGMA wal_checkpoint(PASSIVE)'
+                    )
+                    .get();
+                expect(checkpoint?.busy).toBe(0);
+                expect(checkpoint?.log).toBeGreaterThan(0);
+                expect(checkpoint?.checkpointed).toBe(checkpoint?.log);
+                expect(await r.status(url)).toBe(503);
+
+                const csv = await res.text();
+                expect(csv.split('\n')).toHaveLength(8002);
+            } finally {
+                if (!res.bodyUsed) await res.body?.cancel();
+            }
+            const next = await r.api(url);
+            expect(next.status).toBe(200);
+            const nextCsv = await next.text();
+            expect(nextCsv.split('\n')).toHaveLength(8001);
+        } finally {
+            await r.close();
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     test('downloads a standalone copy of the database', async () => {
         await send('POST', '/api/links', { url: 'https://example.com/', slug: 'exported' });
         await t.click('/exported'); // still buffered, not yet flushed

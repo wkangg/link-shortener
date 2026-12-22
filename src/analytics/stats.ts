@@ -1,4 +1,4 @@
-import type { Database } from 'bun:sqlite';
+import { Database } from 'bun:sqlite';
 
 import { codecNames, fontNames, settingNames } from '../shared/probes.ts';
 import {
@@ -512,12 +512,29 @@ export class Stats {
      */
     *csvPages(query: StatsQuery, pageSize = 5000): Generator<string> {
         const where = this.#where(query);
-        // Clicks written while the export runs are left out, so the file is the
-        // clicks as they were when it started, not a mix of before and after.
-        // Read before the header goes out: the caller may wait before asking for rows.
-        const newest =
-            this.#db.query<{ id: number | null }, []>('SELECT MAX(id) AS id FROM clicks').get()
-                ?.id ?? 0;
+        const file = this.#db.filename;
+        // Keep the WAL read transaction off the shared writer connection. In-memory
+        // databases have no file to reopen, so export from a private copy.
+        const snapshot =
+            file === ':memory:' || file === ''
+                ? Database.deserialize(this.#db.serialize())
+                : new Database(file, { readonly: true, strict: true });
+        try {
+            snapshot.run('BEGIN');
+            // BEGIN is deferred. Pin the snapshot before handing off the header.
+            snapshot.query('SELECT 1 FROM sqlite_schema LIMIT 1').get();
+            yield* this.#csvSnapshot(snapshot, query, where.sql, pageSize);
+        } finally {
+            snapshot.close();
+        }
+    }
+
+    *#csvSnapshot(
+        snapshot: Database,
+        query: StatsQuery,
+        whereSql: string,
+        pageSize: number
+    ): Generator<string> {
         const header = [
             'time',
             'slug',
@@ -570,7 +587,7 @@ export class Stats {
         ];
         yield `${header.join(',')}
 `;
-        const page = this.#db.query<Record<string, string | number | null>, Param[]>(
+        const page = snapshot.query<Record<string, string | number | null>, Param[]>(
             `SELECT c.id, c.ts, CASE l.slug WHEN '' THEN '/' ELSE l.slug END AS slug, c.country, c.region, c.city, c.referrer, c.source, c.via_qr,
                         c.device, c.browser, c.os, c.os_version, c.is_bot, c.is_datacenter, c.vpn, c.scraper, c.fingerprint, c.abuse_score, c.isp, c.utm_source, c.utm_medium,
                         c.utm_campaign, c.utm_term, c.utm_content, c.query, c.ip, c.user_agent,
@@ -579,7 +596,7 @@ export class Stats {
                         c.ad_blocker, c.latitude, c.longitude, c.memory, c.cpu_cores, c.platform,
                         c.touch_points, c.page, c.via
                  FROM clicks c LEFT JOIN links l ON l.id = c.link_id
-                 WHERE ${where.sql} AND c.id <= ? AND (c.ts < ? OR c.id < ?)
+                 WHERE ${whereSql} AND (c.ts < ? OR c.id < ?)
                  ORDER BY c.ts DESC, c.id DESC LIMIT ?`
         );
         let ts = Infinity;
@@ -588,7 +605,7 @@ export class Stats {
             // The range ends at the last click sent, so each page starts reading there
             // rather than from the top of the range again.
             const { params } = this.#where(query, query.from, Math.min(query.to, ts + 1));
-            const rows = page.values(...params, newest, ts, id, pageSize);
+            const rows = page.values(...params, ts, id, pageSize);
             const last = rows.at(-1);
             if (!last) return;
             let text = '';

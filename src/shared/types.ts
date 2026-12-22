@@ -107,6 +107,7 @@ export interface LinkWebhookRef {
 }
 
 export interface LinkListResponse {
+    orderToken?: string;
     links: LinkWithStats[];
     total: number;
 }

@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { type FileHandle, open, unlink } from 'node:fs/promises';
 import { isIP } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -8,7 +9,7 @@ import type { BunRequest, Server } from 'bun';
 import { z } from 'zod/v4';
 
 import type { StatsReader } from '../analytics/stats-reader.ts';
-import { BadQueryError } from '../analytics/stats.ts';
+import { BadQueryError, whereClause } from '../analytics/stats.ts';
 import { copyDatabase, databaseInfo, pingDatabase } from '../db/client.ts';
 import type {
     AboutResponse,
@@ -25,7 +26,7 @@ import {
 } from '../webhooks/endpoints.ts';
 import { WebhookUrlError } from '../webhooks/url.ts';
 import type { Authenticate } from './auth.ts';
-import { type LinkRepo, type ListOptions, SlugTakenError } from './links.ts';
+import { LinkOrderChangedError, type LinkRepo, type ListOptions, SlugTakenError } from './links.ts';
 import { type LinkSchemas, webhookSchemas } from './schemas.ts';
 
 export interface ApiDeps {
@@ -53,7 +54,10 @@ type Handler<Path extends string> = (
     server: Server<undefined>
 ) => Response | Promise<Response>;
 
+export const DASHBOARD_IDLE_TIMEOUT_SECONDS = 120;
 const MAX_RANGE = 5 * 366 * 86_400_000;
+// Leave room for the 10-second response margin within Bun's 255-second idle limit.
+const CSV_PREPARE_TIMEOUT_MS = 4 * 60_000;
 
 /** An optional `1`/`true` query flag. */
 const flag = z
@@ -98,6 +102,75 @@ function error(message: string, status: number, issues?: ApiError['issues']): Re
     return json(body, status);
 }
 
+export async function writeCsvSnapshot(
+    output: FileHandle,
+    pages: Generator<string>,
+    signal: AbortSignal,
+    deadline: number,
+    remaining = 256 * 1024 * 1024
+) {
+    try {
+        while (true) {
+            signal.throwIfAborted();
+            if (performance.now() >= deadline) return 'timeout';
+            const piece = pages.next();
+            if (piece.done) return 'ready';
+            remaining -= Buffer.byteLength(piece.value);
+            if (remaining < 0) return 'too-large';
+            await output.writeFile(piece.value);
+        }
+    } finally {
+        pages.return(null);
+    }
+}
+
+function temporaryDownload(
+    file: string | FileHandle,
+    cleanup: () => void | Promise<void>,
+    headers: HeadersInit
+): Response {
+    const reader = typeof file === 'string' ? Bun.file(file).stream().getReader() : null;
+    let position = 0;
+    async function read() {
+        if (typeof file === 'string') return reader?.read();
+        // The descriptor is still positioned at EOF after preparation.
+        const buffer = Buffer.allocUnsafe(64 * 1024);
+        const { bytesRead } = await file.read(buffer, 0, buffer.length, position);
+        position += bytesRead;
+        return { done: bytesRead === 0, value: buffer.subarray(0, bytesRead) };
+    }
+    const body = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+            try {
+                const chunk = await read();
+                if (!chunk || chunk.done) {
+                    controller.close();
+                    await cleanup();
+                } else controller.enqueue(chunk.value);
+            } catch (error) {
+                controller.error(error);
+                await cleanup();
+            }
+        },
+        async cancel(reason) {
+            try {
+                await reader?.cancel(reason);
+            } finally {
+                await cleanup();
+            }
+        }
+    });
+    return new Response(body, { headers });
+}
+
+function removeExport(dir: string): void {
+    try {
+        rmSync(dir, { recursive: true, force: true });
+    } catch (error) {
+        console.error('[export] could not remove', dir, error);
+    }
+}
+
 /**
  * A compact, consistent copy of the database as a `.db` download. The copy is
  * made in a private (0700) temporary directory and streamed, so a large
@@ -109,42 +182,15 @@ async function exportDatabase(deps: ApiDeps): Promise<Response> {
         return error('Couldn’t save recent clicks before exporting; try again', 503);
     }
     const dir = mkdtempSync(path.join(tmpdir(), 'links-export-'));
-    const cleanup = () => {
-        try {
-            rmSync(dir, { recursive: true, force: true });
-        } catch (error) {
-            console.error('[export] could not remove', dir, error);
-        }
-    };
+    const cleanup = () => removeExport(dir);
     try {
         const file = path.join(dir, 'links.db');
         await copyDatabase(deps.db, file);
-        const reader = Bun.file(file).stream().getReader();
-        const body = new ReadableStream<Uint8Array>({
-            async pull(controller) {
-                try {
-                    const { done, value } = await reader.read();
-                    if (done) {
-                        controller.close();
-                        cleanup();
-                    } else controller.enqueue(value);
-                } catch (error) {
-                    controller.error(error);
-                    cleanup();
-                }
-            },
-            async cancel(reason) {
-                await reader.cancel(reason);
-                cleanup();
-            }
-        });
         const stamp = new Date().toISOString().replaceAll(/[:.]/g, '-');
-        return new Response(body, {
-            headers: {
-                'Content-Type': 'application/vnd.sqlite3',
-                'Content-Disposition': `attachment; filename="links-${stamp}.db"`,
-                'Cache-Control': 'no-store'
-            }
+        return temporaryDownload(file, cleanup, {
+            'Content-Type': 'application/vnd.sqlite3',
+            'Content-Disposition': `attachment; filename="links-${stamp}.db"`,
+            'Cache-Control': 'no-store'
         });
     } catch (error) {
         cleanup();
@@ -237,6 +283,7 @@ function parseListQuery(req: Request): ListOptions {
 export function apiRoutes(deps: ApiDeps) {
     const { links, webhooks, stats, schemas } = deps;
     const dashOrigin = new URL(deps.dashOrigin).origin;
+    let csvExportActive = false;
 
     function guard<Path extends string>(handler: Handler<Path>): Handler<Path> {
         return async (req, server) => {
@@ -318,7 +365,20 @@ export function apiRoutes(deps: ApiDeps) {
         },
 
         '/api/links': {
-            GET: guard(req => json(links.list(parseListQuery(req)))),
+            GET: guard(async req => {
+                const orderToken = new URL(req.url).searchParams.get('orderToken') ?? undefined;
+                const opts = parseListQuery(req);
+                try {
+                    const result =
+                        orderToken !== undefined && (opts.offset ?? 0) > 0
+                            ? await stats.linkPage(links, opts, orderToken, req.signal)
+                            : links.list(opts, orderToken);
+                    return json(result);
+                } catch (error) {
+                    if (!(error instanceof LinkOrderChangedError)) throw error;
+                    return json({ error: 'The link order changed. Try again.' }, 409);
+                }
+            }),
             POST: guard(async req => {
                 const parsed = schemas.create.safeParse(await readJson(req));
                 if (!parsed.success) return error('Invalid link', 400, zodIssues(parsed.error));
@@ -412,34 +472,61 @@ export function apiRoutes(deps: ApiDeps) {
         },
 
         '/api/export.csv': {
-            GET: guard(req => {
-                const pages = stats.csvPages(statsQueryOf(req));
-                // The first piece is read here, so a bad filter is a 400 and not a broken download.
-                let next = pages.next();
-                const encoder = new TextEncoder();
-                const body = new ReadableStream<Uint8Array>({
-                    async pull(controller) {
-                        if (next.done) return controller.close();
-                        controller.enqueue(encoder.encode(next.value));
-                        // A fast reader asks for the next page at once. Waiting a turn lets
-                        // redirects and other requests run between pages.
-                        await new Promise<void>(resolve => {
-                            setImmediate(resolve);
-                        });
-                        next = pages.next();
-                    },
-                    cancel() {
-                        pages.return(null);
-                    }
-                });
+            GET: guard(async (req, server) => {
+                const query = statsQueryOf(req);
                 const date = new Date().toISOString().slice(0, 10);
-                return new Response(body, {
-                    headers: {
-                        'Content-Type': 'text/csv; charset=utf-8',
-                        'Content-Disposition': `attachment; filename="clicks-${date}.csv"`,
-                        'Cache-Control': 'no-store'
+                const headers = {
+                    'Content-Type': 'text/csv; charset=utf-8',
+                    'Content-Disposition': `attachment; filename="clicks-${date}.csv"`,
+                    'Cache-Control': 'no-store'
+                };
+                if (req.method === 'HEAD') {
+                    whereClause(query, query.from, query.to, deps.abuseMinScore);
+                    return new Response(null, { headers });
+                }
+                if (csvExportActive)
+                    return error('A CSV export is already running. Try again shortly.', 503);
+                csvExportActive = true;
+                let output: FileHandle | undefined;
+                let released = false;
+                const cleanup = async () => {
+                    if (released) return;
+                    released = true;
+                    try {
+                        await output?.close();
+                    } finally {
+                        csvExportActive = false;
                     }
-                });
+                };
+                const deadline = performance.now() + CSV_PREPARE_TIMEOUT_MS;
+                try {
+                    server.timeout(req, CSV_PREPARE_TIMEOUT_MS / 1000 + 10);
+                    // Unlink before writing visitor data. Even a crash releases the anonymous file.
+                    const file = path.join(tmpdir(), `clicks-${crypto.randomUUID()}.csv`);
+                    output = await open(file, 'wx+', 0o600);
+                    await unlink(file);
+                    const result = await writeCsvSnapshot(
+                        output,
+                        stats.csvPages(query),
+                        req.signal,
+                        deadline
+                    );
+                    req.signal.throwIfAborted();
+                    if (result !== 'ready') {
+                        await cleanup();
+                        return result === 'too-large'
+                            ? error('CSV exceeds 256 MiB. Try a shorter date range.', 413)
+                            : error(
+                                  'Preparing the CSV took too long. Try a shorter date range.',
+                                  503
+                              );
+                    }
+                    server.timeout(req, DASHBOARD_IDLE_TIMEOUT_SECONDS);
+                    return temporaryDownload(output, cleanup, headers);
+                } catch (error) {
+                    await cleanup();
+                    throw error;
+                }
             })
         },
 

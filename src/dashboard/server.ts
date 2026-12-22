@@ -1,5 +1,5 @@
 import { pingDatabase } from '../db/client.ts';
-import { type ApiDeps, apiRoutes } from './api.ts';
+import { type ApiDeps, apiRoutes, DASHBOARD_IDLE_TIMEOUT_SECONDS } from './api.ts';
 import app from './client/index.html';
 
 interface DashboardServerOptions extends ApiDeps {
@@ -14,7 +14,7 @@ export function startDashboardServer(opts: DashboardServerOptions) {
         development: opts.dev ? { hmr: true, console: true } : false,
         // Stats queries wait their turn for a few workers, so over a large database a
         // refresh's last panels can wait well past Bun's 10 s default with nothing sent.
-        idleTimeout: 120,
+        idleTimeout: DASHBOARD_IDLE_TIMEOUT_SECONDS,
         routes: {
             // Container health check (Docker HEALTHCHECK, load balancers). Not behind auth.
             '/healthz': () =>

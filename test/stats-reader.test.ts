@@ -6,6 +6,7 @@ import path from 'node:path';
 
 import { StatsReader } from '../src/analytics/stats-reader.ts';
 import { BadQueryError, Stats } from '../src/analytics/stats.ts';
+import { LinkOrderChangedError, LinkRepo } from '../src/dashboard/links.ts';
 import { openDatabase } from '../src/db/client.ts';
 import type { StatsQuery } from '../src/shared/types.ts';
 
@@ -32,6 +33,36 @@ function database(name: string) {
 }
 
 describe('StatsReader', () => {
+    test('checks a filtered click-sorted prefix beyond 500 in a worker', async () => {
+        const { db } = database('link-page.db');
+        const links = new LinkRepo(db, { invalidate() {} });
+        const reader = new StatsReader(db, { abuseMinScore: 25 });
+        try {
+            db.run(`WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i + 1 FROM n WHERE i < 520)
+                INSERT INTO links (slug, url, created_at, updated_at)
+                SELECT 'worker-' || i, 'https://example.com', i, i FROM n`);
+            const opts = { q: 'worker-', sort: 'clicks', limit: 500 } as const;
+            const first = links.list(opts, '');
+            const signal = new AbortController().signal;
+            const token = first.orderToken ?? '';
+            const next = () => reader.linkPage(links, { ...opts, offset: 500 }, token, signal);
+            expect(first.links).toHaveLength(500);
+            const page = await next();
+            expect(page.links.map(link => link.slug)).toEqual(
+                Array.from({ length: 20 }, (_, index) => `worker-${20 - index}`)
+            );
+            expect(reader.workers).toBe(1);
+
+            db.run(
+                "INSERT INTO clicks (link_id, ts, visitor_hash) SELECT id, 1000, 'v' FROM links WHERE slug = 'worker-1'"
+            );
+            await rejects(next(), LinkOrderChangedError);
+        } finally {
+            await reader.stop();
+            db.close();
+        }
+    });
+
     test('answers from a worker what Stats answers here, and sees later writes', async () => {
         const { db, click } = database('worker.db');
         click.run(1000, 'CA', 'Firefox', 'v1');

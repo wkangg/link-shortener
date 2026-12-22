@@ -53,6 +53,8 @@ export class SlugTakenError extends Error {
     }
 }
 
+export class LinkOrderChangedError extends Error {}
+
 export interface ListOptions {
     q?: string;
     tag?: string;
@@ -157,19 +159,57 @@ export class LinkRepo {
         return { links };
     }
 
-    list(opts: ListOptions = {}): LinkListResponse {
+    list(opts: ListOptions = {}, orderToken?: string): LinkListResponse {
+        return this.#db.transaction(() => this.#readList(opts, orderToken))();
+    }
+
+    #readList(opts: ListOptions, orderToken?: string): LinkListResponse {
         const { whereSql, params, order, limit, offset } = this.#listQuery(opts);
         const shown = this.#shown;
+        const sortByClicks = opts.sort === 'clicks';
+        const rank = sortByClicks ? `, ${this.#clickCount} AS clicks` : '';
+        const rankParams = sortByClicks ? shown.params : [];
+        const identity = 'json_array(l.id, l.created_at, l.updated_at, l.slug)';
+
+        let fingerprint = 0n;
+        if (orderToken !== undefined && offset > 0) {
+            if (!/^\d{1,20}$/.test(orderToken)) throw new LinkOrderChangedError();
+            // Fold identities in order, holding only one row and the running hash.
+            const prefix = this.#db.query<{ identity: string }, (string | number)[]>(
+                `SELECT ${identity} AS identity FROM links l
+                 WHERE ${whereSql} ORDER BY ${sortByClicks ? `${this.#clickCount} DESC, l.id DESC` : order}
+                 LIMIT ?`
+            );
+            for (const row of prefix.iterate(...params, ...rankParams, offset)) {
+                fingerprint = Bun.hash(row.identity, fingerprint);
+            }
+            if (fingerprint.toString() !== orderToken) throw new LinkOrderChangedError();
+        }
 
         const rows = this.#db
-            .query<LinkRow & { clicks: number; visitors: number }, (string | number)[]>(
-                `SELECT l.*,
-                    ${this.#clickCount} AS clicks,
+            .query<
+                LinkRow & { clicks: number; visitors: number; identity: string },
+                (string | number)[]
+            >(
+                `WITH page AS MATERIALIZED (
+                    SELECT l.*${rank} FROM links l
+                    WHERE ${whereSql} ORDER BY ${order} LIMIT ? OFFSET ?
+                 )
+                 SELECT l.*,
+                    ${sortByClicks ? '' : `${this.#clickCount} AS clicks,`}
                     (SELECT COUNT(DISTINCT c.visitor_hash) FROM clicks c
-                     WHERE c.link_id = l.id AND ${shown.sql}) AS visitors
-                 FROM links l WHERE ${whereSql} ORDER BY ${order} LIMIT ? OFFSET ?`
+                     WHERE c.link_id = l.id AND ${shown.sql}) AS visitors,
+                    ${identity} AS identity
+                 FROM page l ORDER BY ${order}`
             )
-            .all(...shown.params, ...shown.params, ...params, limit, offset);
+            .all(
+                ...rankParams,
+                ...params,
+                limit,
+                offset,
+                ...(sortByClicks ? [] : shown.params),
+                ...shown.params
+            );
         const total =
             this.#db
                 .query<{ n: number }, (string | number)[]>(
@@ -188,7 +228,9 @@ export class LinkRepo {
             spark: sparks.get(row.id) ?? Array.from({ length: SPARK_DAYS }, () => 0),
             webhooks: webhooks.get(row.id) ?? []
         }));
-        return { links, total };
+        if (orderToken === undefined) return { links, total };
+        for (const row of rows) fingerprint = Bun.hash(row.identity, fingerprint);
+        return { links, total, orderToken: fingerprint.toString() };
     }
 
     allTags(): { tag: string; count: number }[] {

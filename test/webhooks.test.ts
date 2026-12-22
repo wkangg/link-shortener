@@ -260,7 +260,7 @@ interface EventRow {
     created_at: number;
 }
 
-type Reply = number | Error | Response;
+type Reply = number | Error | Response | (() => Promise<Response>);
 
 /** A database with links, the outbox and a deliverer on a fake clock and a fake fetch. */
 function pipeline(
@@ -290,6 +290,7 @@ function pipeline(
             tls: (init as { tls?: { serverName?: string } }).tls
         });
         const reply = replies.shift() ?? 200;
+        if (typeof reply === 'function') return reply();
         if (reply instanceof Error) return Promise.reject(reply);
         return Promise.resolve(
             reply instanceof Response ? reply : new Response('ok', { status: reply })
@@ -1547,8 +1548,8 @@ describe('discord formatting', () => {
     });
 });
 
-function discordPipeline() {
-    const p = pipeline();
+function discordPipeline(resolve?: ResolveHost) {
+    const p = pipeline({ allowPrivate: !resolve, resolve });
     const link = p.links.create({ url: 'https://example.com', slug: 'gh' });
     const endpoint = p.addEndpoint({
         kind: 'discord',
@@ -1592,8 +1593,20 @@ describe('discord delivery', () => {
     test('a 429 waits for retry_after and does not count as an attempt', async () => {
         const p = discordPipeline();
         p.click(raw(p.link.id));
-        p.replies.push(Response.json({ retry_after: 30 }, { status: 429 }));
-        await p.deliverer.tick();
+        const [queued] = p.events();
+        if (!queued) throw new Error('nothing queued');
+        p.clock.now = queued.due_at;
+        const sent = Promise.withResolvers<void>();
+        const reply = Promise.withResolvers<Response>();
+        p.replies.push(() => {
+            sent.resolve();
+            return reply.promise;
+        });
+        const sending = p.deliverer.tick();
+        await sent.promise;
+        p.clock.now += 5000;
+        reply.resolve(Response.json({ retry_after: 30 }, { status: 429 }));
+        await sending;
         expect(p.events()[0]).toMatchObject({ status: 'pending', attempts: 0 });
         p.clock.now += 29_000;
         await p.deliverer.tick();
@@ -1604,10 +1617,32 @@ describe('discord delivery', () => {
         expect(p.events()[0]).toMatchObject({ status: 'delivered', attempts: 1 });
     });
 
-    test('a deleted Discord webhook turns the endpoint off', async () => {
+    test.each([401, 404])('ignores a late Discord %i after re-enabling', async status => {
+        const p = discordPipeline();
+        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
+        p.click(raw(p.link.id));
+        p.clock.now += 1000;
+        p.replies.push(async () => {
+            await repo.update(p.endpointId, { enabled: false });
+            await repo.update(p.endpointId, { enabled: true });
+            p.click(raw(p.link.id));
+            return new Response(null, { status });
+        });
+        await p.deliverer.tick();
+        expect(p.endpoint(p.endpointId)?.enabled).toBe(1);
+        expect(p.events().map(e => e.status)).toEqual(['skipped', 'pending']);
+    });
+
+    test('a deleted Discord webhook turns the endpoint off after an equivalent URL edit', async () => {
         const p = discordPipeline();
         p.click(raw(p.link.id), raw(p.link.id));
-        p.replies.push(404);
+        p.replies.push(async () => {
+            p.db.run('UPDATE webhook_endpoints SET url = ? WHERE id = ?', [
+                `${DISCORD_URL.replace('discord.com', 'DISCORD.COM:443')}#local`,
+                p.endpointId
+            ]);
+            return new Response(null, { status: 404 });
+        });
         await p.deliverer.tick();
         expect(p.endpoint(p.endpointId)).toMatchObject({
             enabled: 0,
@@ -1615,6 +1650,242 @@ describe('discord delivery', () => {
         });
         expect(p.events().map(e => e.status)).toEqual(['skipped', 'skipped']);
         expect(p.outbox.active).toBe(false);
+    });
+
+    test.each(['replace', 'disable'])(
+        'records Discord success after %s during delivery',
+        async action => {
+            const p = discordPipeline();
+            p.click(raw(p.link.id));
+            const [queued] = p.events();
+            if (!queued) throw new Error('nothing queued');
+            p.clock.now = queued.due_at;
+            const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
+            p.replies.push(async () => {
+                if (action === 'disable') await repo.update(p.endpointId, { enabled: false });
+                else
+                    p.db.run(
+                        'UPDATE webhook_endpoints SET url = ?, failing_since = 123 WHERE id = ?',
+                        [`${DISCORD_URL}new`, p.endpointId]
+                    );
+                return new Response(null, { status: 204 });
+            });
+            await p.deliverer.tick();
+            expect(p.events()[0]).toMatchObject({
+                status: 'delivered',
+                attempts: 1,
+                last_status: 204
+            });
+            if (action === 'disable') await repo.update(p.endpointId, { enabled: true });
+            expect(
+                p.db
+                    .query('SELECT failing_since FROM webhook_endpoints WHERE id = ?')
+                    .get(p.endpointId)
+            ).toEqual({ failing_since: action === 'disable' ? null : 123 });
+            p.clock.now += DISCORD_INTERVAL_MS;
+            await p.deliverer.tick();
+            expect(p.requests).toHaveLength(1);
+        }
+    );
+
+    test.each([503, 0])('counts Discord failure %i across credential rotation', async status => {
+        const p = discordPipeline();
+        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
+        p.click(raw(p.link.id));
+        p.db.run('UPDATE webhook_events SET attempts = ?', [RETRY_DELAYS_MS.length]);
+        p.click(raw(p.link.id));
+        p.clock.now += 1000;
+        p.replies.push(async () => {
+            await repo.update(p.endpointId, { url: `${DISCORD_URL}-new` });
+            if (!status) throw new Error('connection lost');
+            return new Response(null, { status });
+        });
+        await p.deliverer.tick();
+        const failure = {
+            last_status: status || null,
+            last_error: status ? 'HTTP 503' : 'connection lost'
+        };
+        expect(p.events()[0]).toMatchObject({
+            ...failure,
+            status: 'failed',
+            attempts: RETRY_DELAYS_MS.length + 1
+        });
+        expect(p.events()[1]).toMatchObject({
+            ...failure,
+            status: 'pending',
+            attempts: 1,
+            due_at: p.clock.now + (RETRY_DELAYS_MS[0] ?? 0)
+        });
+        expect(p.endpoint(p.endpointId)).toMatchObject({ enabled: 1, failing_since: null });
+        await p.deliverer.tick();
+        expect(p.requests).toHaveLength(1);
+    });
+
+    test.each([503, 0, 401, 404])('handles Discord failure %i after a query edit', async status => {
+        const p = discordPipeline();
+        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
+        p.click(raw(p.link.id));
+        p.clock.now += 1000;
+        p.replies.push(async () => {
+            await repo.update(p.endpointId, { url: `${DISCORD_URL}?wait=false` });
+            if (!status) throw new Error('connection lost');
+            return new Response(null, { status });
+        });
+        await p.deliverer.tick();
+        expect(p.endpoint(p.endpointId)?.enabled).toBe(1);
+        const stale = status === 401 || status === 404;
+        expect(p.events()[0]).toMatchObject(
+            stale
+                ? { attempts: 0 }
+                : {
+                      attempts: 1,
+                      last_status: status || null,
+                      due_at: p.clock.now + (RETRY_DELAYS_MS[0] ?? 0)
+                  }
+        );
+        expect(p.endpoint(p.endpointId)?.failing_since).toBe(stale ? null : p.clock.now);
+    });
+
+    test.each([false, true])(
+        'Discord success after a query edit respects streak reset %s',
+        async reset => {
+            const p = discordPipeline();
+            const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
+            p.db.run('UPDATE webhook_endpoints SET failing_since = 123 WHERE id = ?', [
+                p.endpointId
+            ]);
+            p.click(raw(p.link.id));
+            p.clock.now += 1000;
+            p.replies.push(async () => {
+                await repo.update(p.endpointId, { url: `${DISCORD_URL}?wait=false` });
+                if (reset) {
+                    await repo.update(p.endpointId, { enabled: true });
+                    p.db.run('UPDATE webhook_endpoints SET failing_since = 456 WHERE id = ?', [
+                        p.endpointId
+                    ]);
+                }
+                return new Response(null, { status: 204 });
+            });
+            await p.deliverer.tick();
+            expect(p.events()[0]?.status).toBe('delivered');
+            expect(p.endpoint(p.endpointId)?.failing_since).toBe(reset ? 456 : null);
+        }
+    );
+
+    test('disabling Discord during DNS lookup prevents the POST', async () => {
+        const started = Promise.withResolvers<void>();
+        const addresses = Promise.withResolvers<string[]>();
+        const p = discordPipeline(() => {
+            started.resolve();
+            return addresses.promise;
+        });
+        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
+        p.click(raw(p.link.id));
+        p.clock.now += 1000;
+        const sending = p.deliverer.tick();
+        await started.promise;
+        await repo.update(p.endpointId, { enabled: false });
+        addresses.resolve(['93.184.215.14']);
+        await sending;
+        expect(p.requests).toHaveLength(0);
+        expect(p.events()[0]?.status).toBe('skipped');
+    });
+
+    test('Discord rechecks scope after a late 404 from a replaced webhook', async () => {
+        const p = discordPipeline();
+        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
+        p.click(raw(p.link.id));
+        p.clock.now += 1000;
+        p.replies.push(async () => {
+            await repo.update(p.endpointId, {
+                url: `${DISCORD_URL}-new`,
+                allLinks: false,
+                links: [],
+                tags: ['private']
+            });
+            return new Response(null, { status: 404 });
+        });
+        await p.deliverer.tick();
+        await p.deliverer.tick();
+        expect(p.requests).toHaveLength(1);
+        expect(p.events()[0]?.status).toBe('skipped');
+        expect(repo.get(p.endpointId)?.enabled).toBe(true);
+    });
+
+    test('only a different Discord webhook starts a fresh failure streak', async () => {
+        const p = discordPipeline();
+        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
+        p.db.run('UPDATE webhook_endpoints SET failing_since = 123 WHERE id = ?', [p.endpointId]);
+        await repo.update(p.endpointId, { url: `${DISCORD_URL}?wait=false` });
+        expect(p.endpoint(p.endpointId)?.failing_since).toBe(123);
+        await repo.update(p.endpointId, { url: `${DISCORD_URL}-new` });
+        expect(p.endpoint(p.endpointId)?.failing_since).toBeNull();
+    });
+
+    test('Discord cooldown stays with the rate-limited URL when an endpoint switches back using equivalent spelling', async () => {
+        const p = discordPipeline();
+        p.click(raw(p.link.id));
+        const [queued] = p.events();
+        if (!queued) throw new Error('nothing queued');
+        p.clock.now = queued.due_at;
+        const sent = Promise.withResolvers<void>();
+        const reply = Promise.withResolvers<Response>();
+        p.replies.push(() => {
+            sent.resolve();
+            return reply.promise;
+        });
+        const sending = p.deliverer.tick();
+        await sent.promise;
+        const replacement = 'https://discord.com/api/webhooks/123456789/new-token';
+        p.db.run('UPDATE webhook_endpoints SET url = ? WHERE id = ?', [replacement, p.endpointId]);
+        p.clock.now += 5000;
+        reply.resolve(Response.json({ retry_after: 30 }, { status: 429 }));
+        await sending;
+
+        await p.deliverer.tick();
+        expect(p.requests.map(request => request.url)).toEqual([DISCORD_URL, replacement]);
+        expect(p.events()[0]).toMatchObject({ status: 'delivered', attempts: 1 });
+
+        p.db.run('UPDATE webhook_endpoints SET url = ? WHERE id = ?', [
+            `${DISCORD_URL.replace('discord.com', 'DISCORD.COM:443')}?wait=false#local`,
+            p.endpointId
+        ]);
+        p.click(raw(p.link.id));
+        p.clock.now += 29_000;
+        await p.deliverer.tick();
+        expect(p.requests).toHaveLength(2);
+        p.clock.now += 1000;
+        await p.deliverer.tick();
+        expect(p.requests[2]?.url.split('#')[0]).toBe(`${DISCORD_URL}?wait=false`);
+    });
+
+    test('re-enabling a Discord destination retains its in-flight rate limit', async () => {
+        const p = discordPipeline();
+        p.click(raw(p.link.id));
+        const [queued] = p.events();
+        if (!queued) throw new Error('nothing queued');
+        p.clock.now = queued.due_at;
+        const sent = Promise.withResolvers<void>();
+        const reply = Promise.withResolvers<Response>();
+        p.replies.push(() => {
+            sent.resolve();
+            return reply.promise;
+        });
+        const sending = p.deliverer.tick();
+        await sent.promise;
+        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
+        await repo.update(p.endpointId, { enabled: false });
+        p.clock.now += 5000;
+        reply.resolve(Response.json({ retry_after: 30 }, { status: 429 }));
+        await sending;
+        await repo.update(p.endpointId, { enabled: true });
+        p.click(raw(p.link.id));
+        p.clock.now += 1000;
+        await p.deliverer.tick();
+        expect(p.requests).toHaveLength(1);
+        p.clock.now += 29_000;
+        await p.deliverer.tick();
+        expect(p.requests[1]?.url).toBe(DISCORD_URL);
     });
 
     test('other failures retry like any endpoint', async () => {

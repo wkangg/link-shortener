@@ -18,31 +18,35 @@ interface LinkEditorProps {
 
 function toLocalInput(ms: number | null): string {
     if (ms === null) return '';
-    const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60_000);
-    return d.toISOString().slice(0, 16);
+    const d = new Date(ms);
+    if (Number.isNaN(d.getTime())) return '';
+    const year = String(d.getFullYear()).padStart(4, '0');
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    const hour = String(d.getHours()).padStart(2, '0');
+    const minute = String(d.getMinutes()).padStart(2, '0');
+    return `${year}-${month}-${day}T${hour}:${minute}`;
+}
+
+function parseUrl(url: string): URL | null {
+    try {
+        return new URL(url);
+    } catch {
+        return null;
+    }
 }
 
 function utmOf(url: string): Record<string, string> {
-    try {
-        const params = new URL(url).searchParams;
-        return Object.fromEntries(UTM_FIELDS.map(k => [k, params.get(k) ?? '']));
-    } catch {
-        return Object.fromEntries(UTM_FIELDS.map(k => [k, '']));
-    }
+    const params = parseUrl(url)?.searchParams;
+    return Object.fromEntries(UTM_FIELDS.map(k => [k, params?.get(k) ?? '']));
 }
 
-function withUtm(url: string, utm: Record<string, string>): string {
-    try {
-        const u = new URL(url);
-        for (const key of UTM_FIELDS) {
-            const value = utm[key]?.trim() ?? '';
-            if (value) u.searchParams.set(key, value);
-            else u.searchParams.delete(key);
-        }
-        return u.href;
-    } catch {
-        return url;
-    }
+function withUtm(url: string, key: string, value: string): string {
+    const destination = parseUrl(url);
+    if (!destination) return url;
+    if (value) destination.searchParams.set(key, value);
+    else destination.searchParams.delete(key);
+    return destination.href;
 }
 
 export function LinkEditor({
@@ -60,6 +64,7 @@ export function LinkEditor({
     const [tags, setTags] = useState(link.tags.join(', '));
     const [redirectType, setRedirectType] = useState<RedirectType>(link.redirectType);
     const [expires, setExpires] = useState(toLocalInput(link.expiresAt));
+    const [expiresEdited, setExpiresEdited] = useState(false);
     const [trackDevice, setTrackDevice] = useState(link.trackDevice);
     const [trackMode, setTrackMode] = useState<TrackMode>(link.trackMode);
     const [blankPage, setBlankPage] = useState(link.blankPage);
@@ -79,6 +84,16 @@ export function LinkEditor({
     const save = async (event: FormEvent) => {
         event.preventDefault();
         if (saving) return;
+        const yearEnd = expires.indexOf('-');
+        const dateTime =
+            yearEnd > 4
+                ? `+${expires.slice(0, yearEnd).padStart(6, '0')}${expires.slice(yearEnd)}`
+                : expires;
+        const expiresAt = dateTime ? new Date(dateTime).getTime() : null;
+        if (expiresEdited && Number.isNaN(expiresAt)) {
+            setErrors({ expiresAt: 'Enter a valid expiration date' });
+            return;
+        }
         setSaving(true);
         onSavingChange(true);
         setErrors({});
@@ -92,7 +107,7 @@ export function LinkEditor({
                     .split(',')
                     .map(t => t.trim())
                     .filter(t => t !== ''),
-                expiresAt: expires ? new Date(expires).getTime() : null
+                ...(expiresEdited && { expiresAt })
             };
             const saved = await api.updateLink(
                 link.id,
@@ -100,7 +115,7 @@ export function LinkEditor({
                     ? common
                     : {
                           ...common,
-                          url: withUtm(url.trim(), utm),
+                          url: url.trim(),
                           redirectType,
                           trackDevice,
                           trackMode,
@@ -164,7 +179,11 @@ export function LinkEditor({
                             type="url"
                             required
                             value={url}
-                            onChange={e => setUrl(e.target.value)}
+                            onChange={e => {
+                                const value = e.target.value;
+                                setUrl(value);
+                                setUtm(utmOf(value));
+                            }}
                         />
                         {errors.url && <small className="field-error">{errors.url}</small>}
                     </label>
@@ -205,7 +224,7 @@ export function LinkEditor({
                     {errors.tags && <small className="field-error">{errors.tags}</small>}
                 </label>
                 {!site && (
-                    <fieldset className="utm">
+                    <fieldset className="utm" disabled={!parseUrl(url)}>
                         <legend>UTM parameters added to the destination</legend>
                         {UTM_FIELDS.map(key => (
                             <label className="field" key={key}>
@@ -215,6 +234,7 @@ export function LinkEditor({
                                     onChange={e => {
                                         const value = e.target.value;
                                         setUtm(current => ({ ...current, [key]: value }));
+                                        setUrl(current => withUtm(current, key, value.trim()));
                                     }}
                                 />
                             </label>
@@ -227,8 +247,14 @@ export function LinkEditor({
                         <input
                             type="datetime-local"
                             value={expires}
-                            onChange={e => setExpires(e.target.value)}
+                            onChange={e => {
+                                setExpires(e.target.value);
+                                setExpiresEdited(true);
+                            }}
                         />
+                        {errors.expiresAt && (
+                            <small className="field-error">{errors.expiresAt}</small>
+                        )}
                     </label>
                     {!site && (
                         <label className="field field-redirect">
