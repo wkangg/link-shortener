@@ -474,6 +474,13 @@ export function apiRoutes(deps: ApiDeps) {
         '/api/export.csv': {
             GET: guard(async (req, server) => {
                 const query = statsQueryOf(req);
+                const date = new Date().toISOString().slice(0, 10);
+                const headers = {
+                    'Content-Type': 'text/csv; charset=utf-8',
+                    'Content-Disposition': `attachment; filename="clicks-${date}.csv"`,
+                    'Cache-Control': 'no-store'
+                };
+                if (req.method === 'HEAD') return new Response(null, { headers });
                 if (csvExportActive)
                     return error('A CSV export is already running. Try again shortly.', 503);
                 csvExportActive = true;
@@ -512,12 +519,7 @@ export function apiRoutes(deps: ApiDeps) {
                               );
                     }
                     server.timeout(req, DASHBOARD_IDLE_TIMEOUT_SECONDS);
-                    const date = new Date().toISOString().slice(0, 10);
-                    return temporaryDownload(output, cleanup, {
-                        'Content-Type': 'text/csv; charset=utf-8',
-                        'Content-Disposition': `attachment; filename="clicks-${date}.csv"`,
-                        'Cache-Control': 'no-store'
-                    });
+                    return temporaryDownload(output, cleanup, headers);
                 } catch (error) {
                     await cleanup();
                     throw error;

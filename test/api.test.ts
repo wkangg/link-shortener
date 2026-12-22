@@ -519,6 +519,9 @@ describe('export', () => {
                 [Date.now()]
             );
             const url = `/api/export.csv?${range()}`;
+            const head = await r.api(url, { method: 'HEAD' });
+            expect(head.status).toBe(200);
+            expect(head.headers.get('content-type')).toContain('text/csv');
             const res = await r.api(url);
             try {
                 expect(res.status).toBe(200);
