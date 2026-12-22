@@ -228,9 +228,11 @@ describe('links API + redirects + analytics, end to end', () => {
         expect(await t.status('/api/stats/summary?from=10&to=5')).toBe(400);
         expect(await t.status(`/api/stats/top?dim=nope&${range()}`)).toBe(400);
         expect(await t.status(`/api/stats/summary?${range()}&f=bogus:x`)).toBe(400);
-        const invalidCsv = `/api/export.csv?${range()}&f=bogus:x`;
-        expect(await t.status(invalidCsv)).toBe(400);
-        expect(await t.status(invalidCsv, { method: 'HEAD' })).toBe(400);
+        for (const invalid of ['f=bogus:x', 'q=is:bogus']) {
+            const url = `/api/export.csv?${range()}&${invalid}`;
+            expect(await t.status(url)).toBe(400);
+            expect(await t.status(url, { method: 'HEAD' })).toBe(400);
+        }
         expect(await t.status(`/api/stats/timeseries?${range()}&zone=America/Toronto`)).toBe(200);
         // A zone this server doesn't know falls back to the offset rather than failing the page.
         expect(await t.status(`/api/stats/timeseries?${range()}&zone=Etc/Unknown`)).toBe(200);

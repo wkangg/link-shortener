@@ -9,7 +9,7 @@ import type { BunRequest, Server } from 'bun';
 import { z } from 'zod/v4';
 
 import type { StatsReader } from '../analytics/stats-reader.ts';
-import { BadQueryError, filterCondition } from '../analytics/stats.ts';
+import { BadQueryError, whereClause } from '../analytics/stats.ts';
 import { copyDatabase, databaseInfo, pingDatabase } from '../db/client.ts';
 import type {
     AboutResponse,
@@ -481,7 +481,7 @@ export function apiRoutes(deps: ApiDeps) {
                     'Cache-Control': 'no-store'
                 };
                 if (req.method === 'HEAD') {
-                    for (const filter of query.filters) filterCondition(filter);
+                    whereClause(query, query.from, query.to, deps.abuseMinScore);
                     return new Response(null, { headers });
                 }
                 if (csvExportActive)
