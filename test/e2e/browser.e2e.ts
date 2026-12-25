@@ -186,6 +186,25 @@ describe('dashboard', () => {
             await count.getByText('2 clicks', { exact: true }).waitFor();
             expect(await rows.count()).toBe(2);
         }));
+
+    test('says why when archiving fails', () =>
+        withPage('archive-fails', async page => {
+            const link = await createLink({ url: siteOrigin, slug: 'archive' });
+            await page.goto(`${dashOrigin}/links/archive`);
+            // As from a proxy in front of the API. Only the save; the page still loads.
+            let status = 502;
+            await page.route(`**/api/links/${link.id}`, route =>
+                route.fulfill({ status, contentType: 'text/html', body: '<h1>Not the API</h1>' })
+            );
+            const archive = page.getByRole('button', { name: 'Archive', exact: true });
+            await archive.click();
+            await page.getByText('Unexpected answer from the server (502)').waitFor();
+            // A sign-in page: not a success either, whatever its status.
+            status = 200;
+            await archive.click();
+            await page.getByText('Unexpected answer from the server (200)').waitFor();
+            expect(await t.get<Link>(`/api/links/${link.id}`)).toMatchObject({ archived: false });
+        }));
 });
 
 describe('tracking page', () => {
