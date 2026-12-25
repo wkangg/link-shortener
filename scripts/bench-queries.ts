@@ -1,11 +1,11 @@
-// Database query benchmark: this working tree against master.
-//   1. extracts src/ from the commit where this branch left master into a temp folder
+// Database query benchmark: this working tree against origin/master.
+//   1. extracts src/ from the commit where this branch left origin/master into a temp folder
 //   2. fills a database with that code's migrations (fixed seed and clock), copies it,
 //      and applies this tree's own migrations to the copy
 //   3. runs both versions' real query code in turns, and compares each pair of runs
 // Everything lives in a temp folder that is deleted afterwards. No configuration is
 // read, so DB_PATH is never opened, and no network is used.
-// Usage: bun run bench:queries [--base master] [--clicks 300000] [--rounds 30]
+// Usage: bun run bench:queries [--base origin/master] [--clicks 300000] [--rounds 30]
 import type { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync, symlinkSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,7 +17,7 @@ import type { StatsQuery } from '../src/shared/types.ts';
 
 const { values: args } = parseArgs({
     options: {
-        base: { type: 'string', default: 'master' },
+        base: { type: 'string', default: 'origin/master' },
         clicks: { type: 'string', default: '300000' },
         rounds: { type: 'string', default: '30' }
     }
@@ -46,6 +46,10 @@ globalThis.fetch = Object.assign(
     () => Promise.reject(new Error('The benchmark must not use the network')),
     { preconnect() {} }
 );
+// The deliverer logs a failed tick and then pauses, which would look very fast.
+console.error = (...message: unknown[]) => {
+    throw new Error(message.map(String).join(' '));
+};
 
 const repo = path.join(import.meta.dir, '..');
 function git(...command: string[]): Buffer {
@@ -247,6 +251,9 @@ async function prepare(root: string, file: string, use?: (db: Database) => void)
     }
 }
 
+/** Connections to close before the temp folder is deleted. */
+const open: Database[] = [];
+
 /** One version's code, from its own source folder, on its own database file. */
 async function openSide(root: string, file: string) {
     const load = (file: string): Promise<unknown> =>
@@ -263,6 +270,7 @@ async function openSide(root: string, file: string) {
     )) as typeof import('../src/webhooks/deliverer.ts');
 
     const db = openDatabase(file);
+    open.push(db); // Before anything can throw: Windows can't delete an open file.
 
     const stats = new Stats(db);
     const links = new LinkRepo(db, { invalidate() {} }, () => NOW);
@@ -275,6 +283,8 @@ async function openSide(root: string, file: string) {
             abuseMinScore: 25,
             allowPrivate: true, // Skips the DNS lookup.
             now: () => now,
+            // Past its cap the deliverer drops the oldest events, the tests among them.
+            maxPending: clicks * 2,
             // Rate limited: the batch stays pending, so every tick selects the same events.
             fetch: () => {
                 posts++;
@@ -289,8 +299,7 @@ async function openSide(root: string, file: string) {
             await deliverer.tick();
             return posts;
         };
-        // The first tick sends to every Discord endpoint. A failed one only logs, and then
-        // pauses the deliverer, which would look very fast.
+        // The first tick sends to every Discord endpoint.
         if ((await tick()) !== DISCORD_ENDPOINTS) throw new Error('Webhook delivery failed');
         return tick;
     };
@@ -318,7 +327,7 @@ async function openSide(root: string, file: string) {
         // Each tick is past the last one's pacing, so it also reads every Discord batch.
         'webhooks: due + pending events': await webhooks(5001)
     };
-    return { db, cases };
+    return cases;
 }
 
 // ---- measuring ----
@@ -334,7 +343,9 @@ async function time(run: () => unknown, times: number): Promise<number> {
 
 function quantile(samples: number[], p: number): number {
     const sorted = samples.toSorted((a, b) => a - b);
-    return sorted[Math.round(p * (sorted.length - 1))] ?? 0;
+    const at = p * (sorted.length - 1);
+    const low = sorted[Math.floor(at)] ?? 0;
+    return low + ((sorted[Math.ceil(at)] ?? low) - low) * (at % 1);
 }
 const ms = (value: number) => value.toFixed(value < 10 ? 3 : 1);
 const spread = (samples: number[]) =>
@@ -352,10 +363,9 @@ const dir = mkdtempSync(path.join(tmpdir(), 'shortener-bench-queries-'));
 const modules = path.join(dir, 'node_modules');
 // The old code finds its packages here: both sides use the versions installed now.
 symlinkSync(path.join(repo, 'node_modules'), modules, 'junction');
-const open: Database[] = [];
 // Ctrl-C ends the current round, so the temp folder is still deleted.
 const stop = new AbortController();
-process.once('SIGINT', () => stop.abort());
+process.on('SIGINT', () => stop.abort());
 try {
     console.log(`base:   ${commit.slice(0, 7)} (where this branch left ${args.base})`);
     console.log(
@@ -373,12 +383,10 @@ try {
     });
     await prepare(repo, branchFile);
     const base = await openSide(baseRoot, baseFile);
-    open.push(base.db);
     const branch = await openSide(repo, branchFile);
-    open.push(branch.db);
 
-    const cases = Object.entries(base.cases).map(([name, a]) => {
-        const b = branch.cases[name];
+    const cases = Object.entries(base).map(([name, a]) => {
+        const b = branch[name];
         if (!b) throw new Error(`No case ${name}`);
         return {
             name,
@@ -418,27 +426,25 @@ try {
             const ratios = c.branch.map((value, i) => value / (c.base[i] ?? value));
             const change = quantile(ratios, 0.5);
             const [low, high] = [quantile(ratios, 0.1), quantile(ratios, 0.9)];
-            const slower = change >= 1 + THRESHOLD && low > 1;
-            const faster = change <= 1 / (1 + THRESHOLD) && high < 1;
-            const verdict = slower
-                ? 'SLOWER'
-                : faster
-                  ? 'FASTER'
-                  : high / low > NOISY
-                    ? 'too noisy to tell'
-                    : 'no clear change';
+            const agree = low > 1 || high < 1;
+            const crossed = change >= 1 + THRESHOLD || change <= 1 - THRESHOLD;
+            const speed =
+                crossed && agree
+                    ? change > 1
+                        ? 'SLOWER'
+                        : 'FASTER'
+                    : crossed || high / low > NOISY
+                      ? 'too noisy to tell'
+                      : 'no clear change';
+            const verdict = c.same ? speed : 'results differ';
             row(
                 c.name,
                 spread(c.base),
                 spread(c.branch),
                 `${percent(change)} (${percent(low)}..${percent(high)})`,
-                `${verdict}${c.same ? '' : ' *'}`
+                verdict
             );
         }
-        if (cases.some(c => !c.same))
-            console.log(
-                '\n* The two versions returned different results, so check the times mean the same.'
-            );
         console.log(
             `\nFaster or slower: the median changed by ${THRESHOLD * 100}% or more, and 90% of rounds agree.`
         );
