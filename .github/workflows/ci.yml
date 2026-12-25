@@ -25,13 +25,14 @@ jobs:
 
     e2e:
         runs-on: ubuntu-latest
+        timeout-minutes: 10
         steps:
             - uses: actions/checkout@v4
             - uses: oven-sh/setup-bun@v2
               with:
                   bun-version: latest
             - run: bun install --frozen-lockfile
-            - run: bunx playwright install --with-deps chromium
+            - run: bunx playwright install --with-deps --only-shell chromium
             - name: Browser tests
               run: bun run test:e2e
             - uses: actions/upload-artifact@v4

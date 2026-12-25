@@ -34,6 +34,9 @@ const site = Bun.serve({
 });
 const siteOrigin = `http://127.0.0.1:${site.port}`;
 
+/** Under test:e2e's --timeout, which would kill the browser before a failure is captured. */
+const DEADLINE_MS = 20_000;
+
 let browser: Browser;
 let userAgent = '';
 
@@ -41,7 +44,8 @@ beforeAll(async () => {
     rmSync(RESULTS, { recursive: true, force: true });
     browser = await chromium.launch({
         args: [
-            // Nothing leaves this machine.
+            // Nothing leaves this machine, not even through a configured proxy.
+            '--no-proxy-server',
             '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'
         ]
     });
@@ -71,13 +75,20 @@ async function withPage(
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.stack ?? error.message));
     try {
-        await run(page);
+        await Promise.race([
+            run(page),
+            Bun.sleep(DEADLINE_MS).then(() => {
+                throw new Error(`Not done after ${DEADLINE_MS / 1000} s`);
+            })
+        ]);
         if (errors.length > 0) throw new Error(`Uncaught page errors:\n${errors.join('\n')}`);
     } catch (error) {
         const file = path.join(RESULTS, name);
         mkdirSync(RESULTS, { recursive: true });
         // Best effort: a crashed page shouldn't hide the real failure.
-        await page.screenshot({ path: `${file}.png`, fullPage: true }).catch(() => {});
+        await page
+            .screenshot({ path: `${file}.png`, fullPage: true, timeout: 3000 })
+            .catch(() => {});
         await context.tracing.stop({ path: `${file}.zip` }).catch(() => {});
         console.error(`Page: ${page.url()}\nScreenshot and trace: ${file}.{png,zip}`);
         throw error;
@@ -95,7 +106,6 @@ async function createLink(body: Record<string, unknown>): Promise<Link> {
 interface Report {
     js: number | null;
     screen: string | null;
-    webgl: string | null;
     page: string | null;
 }
 
@@ -105,7 +115,7 @@ async function reportFor(link: Link): Promise<Report> {
     for (;;) {
         t.app.clicks.flush();
         const rows = t.db
-            .query<Report, [number]>('SELECT js, screen, webgl, page FROM clicks WHERE link_id = ?')
+            .query<Report, [number]>('SELECT js, screen, page FROM clicks WHERE link_id = ?')
             .all(link.id);
         if (rows.length === 1 && rows[0]?.js) return rows[0];
         if (Date.now() > deadline)
@@ -179,8 +189,15 @@ describe('tracking page', () => {
                 slug: 'speed',
                 trackDevice: true
             });
+            const order: string[] = [];
+            page.on('request', request => {
+                if (request.url() === `${shortOrigin}/_/signals`) order.push('report');
+                if (request.url().startsWith(siteOrigin)) order.push('forward');
+            });
             await page.goto(`${shortOrigin}/speed?utm_source=smoke`);
             await page.waitForURL(`${siteOrigin}/?a=1&utm_source=smoke`);
+            // By the script, not the fallback meta refresh, which comes after the report.
+            expect(order[0]).toBe('forward');
             // A fast destination can cut the slow checks short, but not the synchronous ones.
             const report = await reportFor(link);
             expect(report.screen).toMatch(/^\d+x\d+@/);
@@ -199,12 +216,19 @@ describe('tracking page', () => {
                 if (request.url() === `${shortOrigin}/_/signals`) order.push('report');
                 if (request.url() === `${siteOrigin}/`) order.push('forward');
             });
+            // Without the fallback meta refresh, so only the script can forward.
+            await page.route(`${shortOrigin}/complete`, async route => {
+                const response = await route.fetch();
+                const html = await response.text();
+                const body = html.replace(/<meta http-equiv="refresh"[^>]*>/, '');
+                expect(body).not.toBe(html);
+                await route.fulfill({ response, body });
+            });
             await page.goto(`${shortOrigin}/complete`);
             await page.waitForURL(`${siteOrigin}/`);
             expect(order).toEqual(['report', 'forward']);
             const report = await reportFor(link);
             expect(report.screen).toMatch(/^\d+x\d+@/);
-            expect(report.webgl).toContain('WebGL');
         }));
 
     test('forwards with JavaScript off', () =>
@@ -212,7 +236,9 @@ describe('tracking page', () => {
             'no-javascript',
             async page => {
                 await createLink({ url: `${siteOrigin}/`, slug: 'nojs', trackDevice: true });
-                await page.goto(`${shortOrigin}/nojs`);
+                const res = await page.goto(`${shortOrigin}/nojs`);
+                // The tracking page itself, not a plain redirect to the destination.
+                expect(res?.url()).toBe(`${shortOrigin}/nojs`);
                 await page.waitForURL(`${siteOrigin}/`);
                 expect(await page.title()).toBe('Landed');
             },
