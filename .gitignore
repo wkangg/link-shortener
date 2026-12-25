@@ -8,4 +8,5 @@ data/
 .env.*
 !.env.example
 dist/
+test-results/
 .DS_Store
