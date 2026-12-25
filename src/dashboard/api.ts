@@ -495,6 +495,9 @@ export function apiRoutes(deps: ApiDeps) {
                     released = true;
                     try {
                         await output?.close();
+                    } catch (error) {
+                        // Every row may already be sent, so this mustn't fail the download.
+                        console.error('[export] could not close the CSV file', error);
                     } finally {
                         csvExportActive = false;
                     }
