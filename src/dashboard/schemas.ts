@@ -1,5 +1,6 @@
 import { z } from 'zod/v4';
 
+import { EVENT_NAME_RE } from '../shared/events.ts';
 import { ROOT_SLUG, ROOT_SLUG_INPUT, SLUG_RE } from '../shared/slug.ts';
 
 const tag = z
@@ -113,6 +114,16 @@ const webhookFields = {
     kind: z.enum(['standard', 'discord']),
     description: z.string().trim().max(200).nullable(),
     enabled: z.boolean(),
+    clicks: z.boolean(),
+    siteEvents: z
+        .array(
+            z
+                .string()
+                .trim()
+                .regex(EVENT_NAME_RE, 'Event names are lowercase letters, digits and _')
+        )
+        .max(50)
+        .transform(names => [...new Set(names)]),
     allLinks: z.boolean(),
     links: z
         .array(z.number().int().positive())
@@ -139,6 +150,9 @@ export const webhookSchemas = {
         kind: webhookFields.kind.optional(),
         description: webhookFields.description.optional(),
         enabled: webhookFields.enabled.optional(),
+        // Missing: clicks only.
+        clicks: webhookFields.clicks.optional(),
+        siteEvents: webhookFields.siteEvents.optional(),
         // Missing: every link, unless links or tags are given.
         allLinks: webhookFields.allLinks.optional(),
         links: webhookFields.links.optional(),
@@ -151,6 +165,8 @@ export const webhookSchemas = {
         url: webhookFields.url.optional(),
         description: webhookFields.description.optional(),
         enabled: webhookFields.enabled.optional(),
+        clicks: webhookFields.clicks.optional(),
+        siteEvents: webhookFields.siteEvents.optional(),
         allLinks: webhookFields.allLinks.optional(),
         links: webhookFields.links.optional(),
         tags: webhookFields.tags.optional(),

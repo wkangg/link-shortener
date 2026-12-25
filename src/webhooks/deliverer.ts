@@ -5,16 +5,18 @@ import type { Database } from 'bun:sqlite';
 import { compileSearch, type Condition } from '../analytics/search.ts';
 import { discordWebhookKey } from '../shared/discord.ts';
 import type { WebhookKind } from '../shared/types.ts';
-import { clicksMessage, DISCORD_INTERVAL_MS, discordWaitMs, testMessage } from './discord.ts';
+import { activityMessage, DISCORD_INTERVAL_MS, discordWaitMs, testMessage } from './discord.ts';
 import { endpointGetsLink, SETTLE_DELAY_MS } from './outbox.ts';
 import {
+    type ActivityEvent,
     type ClickReader,
     createClickReader,
-    type LinkClickedEvent,
+    type EventSnapshot,
     linkClickedEvent,
     lookupVerdictAt,
     REPORT_RECHECK_MS,
     scraperVerdictAt,
+    siteEventEvent,
     testEvent,
     type WebhookEvent
 } from './payload.ts';
@@ -72,6 +74,7 @@ interface DueRow {
     id: number;
     type: string;
     click_id: number | null;
+    site_event_id: number | null;
     event_id: string;
     attempts: number;
     endpoint_id: number;
@@ -79,6 +82,7 @@ interface DueRow {
     url: string;
     secret: string | null;
     include_ip: number;
+    clicks: number;
     filter: string | null;
     created_at: number;
     failure_streak_revision: number;
@@ -263,8 +267,8 @@ export class WebhookDeliverer {
 
     #dueQuery(where: string) {
         return this.#db.query<DueRow, number[]>(
-            `SELECT ev.id, ev.type, ev.click_id, ev.event_id, ev.attempts, ev.endpoint_id,
-                    e.kind, e.url, e.secret, e.include_ip, e.filter, ev.created_at,
+            `SELECT ev.id, ev.type, ev.click_id, ev.site_event_id, ev.event_id, ev.attempts, ev.endpoint_id,
+                    e.kind, e.url, e.secret, e.include_ip, e.clicks, e.filter, ev.created_at,
                     e.failure_streak_revision
              FROM webhook_events ev JOIN webhook_endpoints e ON e.id = ev.endpoint_id
              WHERE ev.status = 'pending' AND ev.due_at <= ? AND e.enabled = 1 AND ${where}
@@ -313,7 +317,7 @@ export class WebhookDeliverer {
 
     /**
      * Sends a Discord endpoint's due events as one message: test events on their
-     * own, clicks batched (summarized past 10). Paced by DISCORD_INTERVAL_MS and
+     * own, clicks and site events batched (summarized past 10). Paced by DISCORD_INTERVAL_MS and
      * Discord's rate-limit headers; a 429 waits without counting as an attempt.
      */
     async #discordBatch(endpointId: number, url: string): Promise<void> {
@@ -327,23 +331,23 @@ export class WebhookDeliverer {
         const first = rows[0];
         if (!first || first.kind !== 'discord' || first.url !== url) return;
         const tests = rows.filter(row => row.type === 'webhook.test');
-        const clicks: { row: DueRow; event: LinkClickedEvent }[] = [];
+        const activity: { row: DueRow; event: ActivityEvent }[] = [];
         if (tests.length === 0) {
             for (const row of rows) {
                 const event = this.#build(row, now);
                 if ('reason' in event) this.#record(row, { kind: 'skipped', reason: event.reason });
                 else if ('dueAt' in event)
                     this.#record(row, { kind: 'deferred', dueAt: event.dueAt });
-                else if (event.type === 'link.clicked') clicks.push({ row, event });
+                else if (event.type !== 'webhook.test') activity.push({ row, event });
             }
         }
-        const batch = tests.length > 0 ? tests : clicks.map(c => c.row);
+        const batch = tests.length > 0 ? tests : activity.map(a => a.row);
         if (batch.length === 0) return;
         const message =
             tests.length > 0
-                ? testMessage()
-                : clicksMessage(
-                      clicks.map(c => c.event),
+                ? testMessage(first.clicks === 1)
+                : activityMessage(
+                      activity.map(a => a.event),
                       this.#opts.dashOrigin
                   );
 
@@ -404,7 +408,7 @@ export class WebhookDeliverer {
 
     /** The event to send, why not to send it, or when it will be ready. */
     #build(row: DueRow, now: number): WebhookEvent | { reason: string } | { dueAt: number } {
-        if (row.type === 'webhook.test') return testEvent(now);
+        if (row.type === 'webhook.test') return testEvent(now, row.clicks === 1);
         if (row.click_id === null) return { reason: 'No click' };
         const click = this.#readClick(row.click_id);
         if (!click) return { reason: 'Click was deleted' };
@@ -419,6 +423,19 @@ export class WebhookDeliverer {
                 .get(row.endpoint_id, click.link_id)
         ) {
             return { reason: 'Link no longer matches the Discord subscription' };
+        }
+        let siteEvent: EventSnapshot | null = null;
+        if (row.type === 'site.event') {
+            siteEvent = this.#db
+                .query<EventSnapshot, [number | null, number]>(
+                    `SELECT event_id, ts, name, label, value, currency, props
+                     FROM events WHERE id = ? AND click_id = ?`
+                )
+                .get(row.site_event_id, row.click_id);
+            if (!siteEvent) return { reason: 'Event was deleted' };
+        }
+        if (row.kind === 'discord' && !this.#wants(row, siteEvent?.name ?? null)) {
+            return { reason: 'No longer chosen for this webhook' };
         }
         if (row.filter !== null) {
             const filter = this.#filter(row.filter);
@@ -441,9 +458,25 @@ export class WebhookDeliverer {
                 return { reason: 'Skipped: didn’t match the filter' };
             }
         }
-        return linkClickedEvent(
-            { ...click, slug: click.slug, url: click.url },
-            { shortOrigin: this.#opts.shortOrigin, includeIp: row.include_ip === 1, now }
+        const view = { ...click, slug: click.slug, url: click.url };
+        const opts = {
+            shortOrigin: this.#opts.shortOrigin,
+            includeIp: row.include_ip === 1,
+            now
+        };
+        return siteEvent ? siteEventEvent(siteEvent, view, opts) : linkClickedEvent(view, opts);
+    }
+
+    /** Whether the endpoint is (still) sent clicks, or site events with this name. */
+    #wants(row: DueRow, eventName: string | null): boolean {
+        if (eventName === null) return row.clicks === 1;
+        return (
+            this.#db
+                .query(
+                    `SELECT 1 FROM webhook_endpoints e, json_each(e.site_events) j
+                     WHERE e.id = ? AND j.value = ?`
+                )
+                .get(row.endpoint_id, eventName) !== null
         );
     }
 

@@ -1,8 +1,9 @@
-// Discord webhooks: clicks as embeds, batched to stay inside Discord's rate limits
+// Discord webhooks: clicks and site events as embeds, batched to stay inside Discord's rate limits
 // (about 5 requests per 2 s and 30 a minute per webhook).
+import { eventName, formatMoney, SERVER_EVENTS } from '../shared/events.ts';
 import { linkPath } from '../shared/linkPath.ts';
 import { PIXEL_VIA_LABELS } from '../shared/types.ts';
-import type { LinkClickedEvent } from './payload.ts';
+import type { ActivityEvent, LinkClickedEvent, SiteEventEvent } from './payload.ts';
 
 /** Embeds per message (Discord's maximum). */
 const MAX_EMBEDS = 10;
@@ -62,21 +63,26 @@ function joined(parts: (string | null | undefined)[], separator = ' · '): strin
     return kept.length > 0 ? kept.join(separator) : null;
 }
 
-/** One embed for one click. */
-export function clickEmbed(event: LinkClickedEvent, dashOrigin: string): DiscordEmbed {
-    const { link, click } = event.data;
+/** Collects an embed's fields, leaving out empty ones. */
+function fieldList() {
     const fields: NonNullable<DiscordEmbed['fields']> = [];
     const field = (name: string, value: string | null, inline = true) => {
         if (value) fields.push({ name, value: clip(value, CLICK_FIELD_MAX), inline });
     };
+    return { fields, field };
+}
+
+/** One embed for one click. */
+export function clickEmbed(event: LinkClickedEvent, dashOrigin: string): DiscordEmbed {
+    const { link, click } = event.data;
+    const { fields, field } = fieldList();
 
     const place = joined([click.city, click.region, click.country], ', ');
     field('Location', place && `${flag(click.country)}${plain(place)}`);
     if (click.isp) field('ISP', plain(click.isp));
     const source = joined([click.source, click.referrerHost]);
     field('Source', source && plain(source));
-    const device = joined([click.browser, joined([click.os, click.osVersion], ' '), click.device]);
-    field('Device', device && plain(device));
+    field('Device', deviceOf(click));
     const utm = joined([
         click.utm.campaign && `campaign ${click.utm.campaign}`,
         click.utm.source && `source ${click.utm.source}`,
@@ -88,20 +94,10 @@ export function clickEmbed(event: LinkClickedEvent, dashOrigin: string): Discord
     if (click.via || link.kind === 'pixel') {
         field('Recorded by', click.via ? PIXEL_VIA_LABELS[click.via] : 'Unknown');
     }
-    const flags = joined([
-        click.flags.bot && `Bot: ${click.flags.bot}`,
-        click.flags.vpn && `VPN: ${click.flags.vpn}`,
-        click.flags.datacenter ? 'Datacenter' : null,
-        click.flags.scraper && `Scraper: ${click.flags.scraper}`,
-        click.flags.abuseScore !== null && click.flags.abuseScore > 0
-            ? `Abuse ${click.flags.abuseScore}`
-            : null
-    ]);
-    field('Flags', flags && plain(flags), false);
-    if (click.ip !== undefined) field('IP', click.ip && `\`${click.ip.replaceAll('`', '')}\``);
-    if (click.userAgent !== undefined) {
-        field('User agent', click.userAgent && plain(click.userAgent), false);
-    }
+    const flags = flagsOf(click);
+    field('Flags', flags, false);
+    if (click.ip) field('IP', codeOf(click.ip));
+    if (click.userAgent) field('User agent', plain(click.userAgent), false);
 
     const site = link.kind === 'pixel';
     return {
@@ -118,6 +114,64 @@ export function clickEmbed(event: LinkClickedEvent, dashOrigin: string): Discord
         timestamp: click.ts,
         fields,
         ...(link.url && { footer: { text: `→ ${clip(link.url, FOOTER_URL_MAX)}` } })
+    };
+}
+
+type Click = LinkClickedEvent['data']['click'];
+
+function deviceOf(click: Click): string | null {
+    const device = joined([click.browser, joined([click.os, click.osVersion], ' '), click.device]);
+    return device && plain(device);
+}
+
+function flagsOf({ flags }: Click): string | null {
+    const found = joined([
+        flags.bot && `Bot: ${flags.bot}`,
+        flags.vpn && `VPN: ${flags.vpn}`,
+        flags.datacenter ? 'Datacenter' : null,
+        flags.scraper && `Scraper: ${flags.scraper}`,
+        flags.abuseScore !== null && flags.abuseScore > 0 ? `Abuse ${flags.abuseScore}` : null
+    ]);
+    return found && plain(found);
+}
+
+function codeOf(ip: string): string {
+    return `\`${ip.replaceAll('`', '')}\``;
+}
+
+/** One embed for one site event: "Completed checkout · $49.98 · Shop · Toronto, CA · from Instagram". */
+export function siteEventEmbed(event: SiteEventEvent, dashOrigin: string): DiscordEmbed {
+    const { link, event: e, click } = event.data;
+    const { fields, field } = fieldList();
+    const place = joined([click.city, click.country], ', ');
+    const title = joined([
+        eventName(e.name),
+        // A label can be 200 characters; the rest of the line should still fit.
+        e.label && clip(e.label, 80),
+        e.value !== null && e.currency ? formatMoney(e.value, e.currency, 'en-US') : null,
+        labelOf(link),
+        place,
+        click.source === 'Direct' ? null : `from ${click.source}`
+    ]);
+
+    field('Page', click.page && plain(click.page));
+    const details = Object.entries(e.properties).map(([key, value]) => `${key}: ${value}`);
+    // Without a currency the amount isn't money, so it isn't in the title.
+    if (e.value !== null && !e.currency) details.unshift(`value: ${e.value}`);
+    field('Details', plain(details.join('\n')), false);
+    if (click.isp) field('ISP', plain(click.isp));
+    field('Device', deviceOf(click));
+    field('Campaign', click.utm.campaign && plain(click.utm.campaign));
+    const flags = flagsOf(click);
+    field('Flags', flags, false);
+    if (click.ip) field('IP', codeOf(click.ip));
+    if (click.userAgent) field('User agent', plain(click.userAgent), false);
+    return {
+        title: clip(plain(title ?? ''), TITLE_MAX),
+        url: `${dashOrigin}${linkPath(link)}`,
+        color: flags ? COLOR_FLAGGED : COLOR,
+        timestamp: e.ts,
+        fields
     };
 }
 
@@ -138,34 +192,52 @@ function textLength(embeds: DiscordEmbed[]): number {
 }
 
 /**
- * Counts clicks left out of a message, per link: a short link by its short URL, a pixel
- * by its id (unique, where two pixels can share a label).
+ * Counts what was left out of a message, per link: a short link by its short URL, a pixel
+ * by its id (unique, where two pixels can share a label), and each site event by its name.
  */
-function summaryEmbed(rest: LinkClickedEvent[]): DiscordEmbed {
+function summaryEmbed(rest: ActivityEvent[]): DiscordEmbed {
     const counts = new Map<string, number>();
+    const last = rest.at(-1);
     for (const e of rest) {
         const { link } = e.data;
-        const short = link.shortUrl === null ? `pixel ${link.slug}` : labelOf(link);
+        const from = link.shortUrl === null ? `pixel ${link.slug}` : labelOf(link);
+        const short = e.type === 'site.event' ? `${from} · ${eventName(e.data.event.name)}` : from;
         counts.set(short, (counts.get(short) ?? 0) + 1);
     }
     const lines = [...counts]
         .toSorted((a, b) => b[1] - a[1])
         .map(([short, n]) => `${plain(short)}: ${n}`);
+    const noun = rest.every(e => e.type === 'link.clicked')
+        ? 'click'
+        : rest.every(e => e.type === 'site.event')
+          ? 'event'
+          : null;
     return {
-        title: `+${rest.length} more ${rest.length === 1 ? 'click' : 'clicks'}`,
+        title: `+${rest.length} more ${noun ? `${noun}${rest.length === 1 ? '' : 's'}` : 'clicks and events'}`,
         description: clip(lines.join('\n'), FIELD_MAX * 4),
         color: COLOR,
-        timestamp: rest.at(-1)?.data.click.ts
+        timestamp: last && (last.type === 'site.event' ? last.data.event.ts : last.data.click.ts)
     };
 }
 
+/** Purchases: only a site's server can send them, and what a page sends can be faked. */
+function isPurchase(e: ActivityEvent): boolean {
+    return e.type === 'site.event' && SERVER_EVENTS.has(e.data.event.name);
+}
+
 /**
- * One message for a batch of clicks, oldest first. Past 10 clicks, the newest 9
+ * One message for a batch of clicks and site events, oldest first. Past 10, the newest 9
  * get embeds and the rest are counted in a summary embed. Fewer get embeds when
- * that much text would go over Discord's limit for a message.
+ * that much text would go over Discord's limit for a message. Purchases go last,
+ * so a burst of other activity doesn't push them into the summary.
  */
-export function clicksMessage(events: LinkClickedEvent[], dashOrigin: string): DiscordMessage {
-    const embeds = events.slice(-MAX_EMBEDS).map(e => clickEmbed(e, dashOrigin));
+export function activityMessage(batch: ActivityEvent[], dashOrigin: string): DiscordMessage {
+    const events = batch.toSorted((a, b) => Number(isPurchase(a)) - Number(isPurchase(b)));
+    const embeds = events
+        .slice(-MAX_EMBEDS)
+        .map(e =>
+            e.type === 'site.event' ? siteEventEmbed(e, dashOrigin) : clickEmbed(e, dashOrigin)
+        );
     let shown = events.length <= MAX_EMBEDS ? events.length : MAX_EMBEDS - 1;
     for (;;) {
         const rest = events.slice(0, events.length - shown);
@@ -179,7 +251,7 @@ export function clicksMessage(events: LinkClickedEvent[], dashOrigin: string): D
             shown--;
             continue;
         }
-        // One click left and still too long: the summary's list of links gives way.
+        // One left and still too long: the summary's list of links gives way.
         const summary = message.embeds[0];
         if (rest.length > 0 && summary?.description) {
             summary.description = clip(summary.description, summary.description.length - over);
@@ -188,12 +260,13 @@ export function clicksMessage(events: LinkClickedEvent[], dashOrigin: string): D
     }
 }
 
-export function testMessage(): DiscordMessage {
+/** `clicks`: the endpoint is sent clicks, not only site events. */
+export function testMessage(clicks: boolean): DiscordMessage {
     return {
         embeds: [
             {
                 title: 'Webhook connected ✅',
-                description: 'Clicks on your short links will show up here.',
+                description: `${clicks ? 'Clicks on your short links' : 'Events on your sites'} will show up here.`,
                 color: COLOR
             }
         ],

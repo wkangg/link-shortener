@@ -5,6 +5,7 @@ import { ClickBuffer, EXPIRE_INTERVAL_MS } from '../src/analytics/clicks.ts';
 import { LinkRepo } from '../src/dashboard/links.ts';
 import { openDatabase } from '../src/db/client.ts';
 import { isDiscordWebhookUrl, maskDiscordUrl } from '../src/shared/discord.ts';
+import type { SiteEvent } from '../src/shared/events.ts';
 import {
     DEFAULT_WEBHOOK_FILTER,
     type LinkKind,
@@ -21,14 +22,20 @@ import {
     type WebhookFetch
 } from '../src/webhooks/deliverer.ts';
 import {
+    activityMessage,
     clickEmbed,
-    clicksMessage,
     DISCORD_INTERVAL_MS,
     type DiscordMessage,
     discordWaitMs
 } from '../src/webhooks/discord.ts';
 import { EndpointRepo } from '../src/webhooks/endpoints.ts';
-import { SETTLE_DELAY_MS, SIGNALS_DELAY_MS, WebhookOutbox } from '../src/webhooks/outbox.ts';
+import {
+    MAX_PENDING_SITE_EVENTS,
+    MAX_PER_VIEW,
+    SETTLE_DELAY_MS,
+    SIGNALS_DELAY_MS,
+    WebhookOutbox
+} from '../src/webhooks/outbox.ts';
 import {
     createClickReader,
     EXPIRY_SLACK_MS,
@@ -37,7 +44,8 @@ import {
     LOOKUP_RECHECK_MS,
     LOOKUP_WAIT_MS,
     osVersionOf,
-    REPORT_RECHECK_MS
+    REPORT_RECHECK_MS,
+    type SiteEventEvent
 } from '../src/webhooks/payload.ts';
 import { generateSecret, parseSecret, sign, signedHeaders } from '../src/webhooks/sign.ts';
 import type { ResolveHost } from '../src/webhooks/url.ts';
@@ -243,6 +251,10 @@ interface EndpointFields {
     tags?: string[];
     includeIp?: boolean;
     enabled?: boolean;
+    /** Send clicks; defaults to true. */
+    clicks?: boolean;
+    /** Names of the site events to send. */
+    siteEvents?: string[];
     /** Defaults to DEFAULT_WEBHOOK_FILTER; null sends every click. */
     filter?: string | null;
 }
@@ -319,8 +331,8 @@ function pipeline(
     const addEndpoint = (fields: EndpointFields = {}) => {
         const id = db
             .query<{ id: number }, (string | number | null)[]>(
-                `INSERT INTO webhook_endpoints (kind, url, secret, all_links, tags, include_ip, enabled, filter, created_at, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0) RETURNING id`
+                `INSERT INTO webhook_endpoints (kind, url, secret, all_links, tags, include_ip, enabled, clicks, site_events, filter, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0) RETURNING id`
             )
             .get(
                 fields.kind ?? 'standard',
@@ -330,6 +342,8 @@ function pipeline(
                 JSON.stringify(fields.tags ?? []),
                 fields.includeIp ? 1 : 0,
                 fields.enabled === false ? 0 : 1,
+                fields.clicks === false ? 0 : 1,
+                JSON.stringify(fields.siteEvents ?? []),
                 fields.filter === undefined ? DEFAULT_WEBHOOK_FILTER : fields.filter
             )?.id as number;
         for (const linkId of fields.links ?? []) {
@@ -1404,14 +1418,14 @@ describe('discord formatting', () => {
     });
 
     test('up to 10 clicks get an embed each; more are summarized', () => {
-        const ten = clicksMessage(
+        const ten = activityMessage(
             Array.from({ length: 10 }, () => sampleEvent()),
             DASH
         );
         expect(ten.embeds).toHaveLength(10);
         expect(ten.allowed_mentions).toEqual({ parse: [] });
 
-        const many = clicksMessage(
+        const many = activityMessage(
             Array.from({ length: 13 }, (_, i) => sampleEvent({ id: i })),
             DASH
         );
@@ -1441,7 +1455,7 @@ describe('discord formatting', () => {
             };
             return e;
         });
-        const message = clicksMessage(events, DASH);
+        const message = activityMessage(events, DASH);
         expect(message.embeds[0]?.description).toBe(
             [String.raw`pixel news\_1: 2`, 'pixel blog: 1'].join('\n')
         );
@@ -1450,7 +1464,7 @@ describe('discord formatting', () => {
     });
 
     test('a batch stays inside the 6000 characters Discord allows per message', () => {
-        const message = clicksMessage(Array.from({ length: 10 }, bigEvent), DASH);
+        const message = activityMessage(Array.from({ length: 10 }, bigEvent), DASH);
         const text = message.embeds
             .flatMap(e => [
                 e.title,
@@ -1484,7 +1498,7 @@ describe('discord formatting', () => {
         e.data.link.url = `https://example.com/${'a'.repeat(2028)}`;
         e.data.link.shortUrl = `https://s.example/${'s'.repeat(300)}`;
         e.data.link.title = long;
-        const message = clicksMessage([e], DASH);
+        const message = activityMessage([e], DASH);
         const text = message.embeds
             .flatMap(m => [
                 m.title,
@@ -1513,7 +1527,7 @@ describe('discord formatting', () => {
             e.data.click.isp = '_'.repeat(512);
             return e;
         });
-        const message = clicksMessage(events, DASH);
+        const message = activityMessage(events, DASH);
         const text = message.embeds
             .flatMap(e => [
                 e.title,
@@ -1915,5 +1929,249 @@ describe('discord delivery', () => {
             [false, 'pending'],
             [true, 'delivered']
         ]);
+    });
+});
+
+/** A pipeline with a tracked site, page views to report events on, and time to send them. */
+function sitePipeline(opts: Parameters<typeof pipeline>[0] = {}) {
+    const p = pipeline(opts);
+    const site = p.links.create({ kind: 'pixel', title: 'Shop', slug: 'shop', tags: ['store'] });
+    const open = (view: string, extra: Partial<RawClick> = {}) =>
+        p.click(raw(site.id, { view, page: '/cart', ...extra }));
+    let n = 0;
+    const event = (name: string, extra: Partial<SiteEvent> = {}): SiteEvent => ({
+        id: `e${n++}`,
+        name,
+        ts: Date.now(),
+        label: null,
+        value: null,
+        currency: null,
+        props: null,
+        ...extra
+    });
+    /** Reports events on a view: as its page, or with `trusted` as the site's server. */
+    const report = (view: string, events: SiteEvent[], trusted = false) => {
+        p.buffer.pushEvents({
+            view,
+            session: null,
+            engagedMs: null,
+            trusted,
+            ts: Date.now(),
+            events
+        });
+        p.buffer.flush();
+    };
+    const send = async () => {
+        p.clock.now = Date.now() + SETTLE_DELAY_MS + 1;
+        await p.deliverer.tick();
+    };
+    const bodies = () => p.requests.map(r => JSON.parse(r.body) as SiteEventEvent);
+    open('v1');
+    return { ...p, site, open, event, report, send, bodies };
+}
+
+const ORDER = { id: 'cs_1', value: 4998, currency: 'USD', props: '{"items":2}' };
+
+describe('site event webhooks', () => {
+    test('an endpoint gets the events it chose, and clicks only if it wants them', async () => {
+        const p = sitePipeline();
+        const clicksOnly = p.addEndpoint();
+        const orders = p.addEndpoint({ clicks: false, siteEvents: ['checkout_completed'] });
+        const both = p.addEndpoint({ siteEvents: ['checkout_completed', 'signed_up'] });
+        p.open('v2');
+        p.report('v2', [p.event('checkout_started'), p.event('signed_up')]);
+        p.report('v2', [p.event('checkout_completed', ORDER)], true);
+
+        const queued = p.db
+            .query<{ endpoint_id: number; type: string; name: string | null }, []>(
+                `SELECT w.endpoint_id, w.type, e.name FROM webhook_events w
+                 LEFT JOIN events e ON e.id = w.site_event_id ORDER BY w.id`
+            )
+            .all()
+            .map(e => [e.endpoint_id, e.type, e.name]);
+        expect(queued).toEqual([
+            [clicksOnly, 'link.clicked', null],
+            [both, 'link.clicked', null],
+            [both, 'site.event', 'signed_up'],
+            [orders, 'site.event', 'checkout_completed'],
+            [both, 'site.event', 'checkout_completed']
+        ]);
+    });
+
+    test('site.event carries the event and its page view, with IP only when asked', async () => {
+        const p = sitePipeline();
+        p.addEndpoint({ clicks: false, siteEvents: ['checkout_completed'] });
+        p.report('v1', [p.event('checkout_completed', { ...ORDER, label: 'Order' })], true);
+        await p.send();
+        const [body] = p.bodies();
+        expect(body).toMatchObject({
+            type: 'site.event',
+            data: {
+                link: { id: p.site.id, kind: 'pixel', title: 'Shop', shortUrl: null },
+                event: {
+                    id: 'cs_1',
+                    name: 'checkout_completed',
+                    label: 'Order',
+                    value: 4998,
+                    currency: 'USD',
+                    properties: { items: 2 }
+                },
+                click: { country: 'CA', city: 'Toronto', page: '/cart' }
+            }
+        });
+        expect(body?.data.click).not.toHaveProperty('ip');
+
+        p.db.run('UPDATE webhook_endpoints SET include_ip = 1');
+        p.report('v1', [p.event('checkout_completed', { ...ORDER, id: 'cs_2' })], true);
+        await p.send();
+        expect(p.bodies()[1]?.data.click.ip).toBe('203.0.113.5');
+        expect(p.bodies()[1]?.data.event.label).toBeNull();
+    });
+
+    test('a retried event or an order already counted for the site sends nothing more', () => {
+        const p = sitePipeline();
+        p.open('v2');
+        p.addEndpoint({ siteEvents: ['checkout_completed', 'signed_up'] });
+        const signup = p.event('signed_up');
+        p.report('v1', [signup, signup]);
+        p.report('v1', [signup]);
+        const order = p.event('checkout_completed', ORDER);
+        p.report('v1', [order], true);
+        p.report('v1', [order], true);
+        p.report('v2', [order], true);
+        expect(p.events()).toHaveLength(2);
+    });
+
+    test('links and tags choose the site, and the filter checks the page view', async () => {
+        const p = sitePipeline();
+        const other = p.links.create({ kind: 'pixel', title: 'Blog', slug: 'blog' });
+        const siteEvents = ['signed_up'];
+        const byTag = p.addEndpoint({ siteEvents, tags: ['store'] });
+        p.addEndpoint({ siteEvents, links: [other.id] });
+        const quebec = p.addEndpoint({ siteEvents, filter: 'region:quebec' });
+        p.addEndpoint({ siteEvents, filter: '-is:bot', enabled: false });
+        p.report('v1', [p.event('signed_up')]);
+        expect(p.events().map(e => e.endpoint_id)).toEqual([byTag, quebec]);
+
+        // Nothing goes out before late verdicts are in.
+        p.clock.now = Date.now() + SETTLE_DELAY_MS / 2;
+        await p.deliverer.tick();
+        expect(p.requests).toHaveLength(0);
+        await p.send();
+        expect(p.events().map(e => e.status)).toEqual(['delivered', 'skipped']);
+
+        p.open('bot', { ua: 'Googlebot/2.1' });
+        const before = p.events().length;
+        p.report('bot', [p.event('signed_up')]);
+        // The default filter leaves bots out before they're queued.
+        expect(
+            p
+                .events()
+                .slice(before)
+                .map(e => e.endpoint_id)
+        ).toEqual([quebec]);
+    });
+
+    test('a page can only queue so much; the server is not held back', async () => {
+        const p = sitePipeline();
+        p.addEndpoint({ clicks: false, siteEvents: ['spam', 'checkout_completed'] });
+        p.report(
+            'v1',
+            Array.from({ length: 200 }, () => p.event('spam'))
+        );
+        expect(p.events()).toHaveLength(MAX_PER_VIEW);
+
+        const views = MAX_PENDING_SITE_EVENTS / MAX_PER_VIEW + 5;
+        for (let i = 0; i < views; i++) {
+            const view = `flood${i}`;
+            p.buffer.push(raw(p.site.id, { view }));
+            p.buffer.pushEvents({
+                view,
+                session: null,
+                engagedMs: null,
+                trusted: false,
+                ts: Date.now(),
+                events: Array.from({ length: MAX_PER_VIEW }, () => p.event('spam'))
+            });
+        }
+        p.buffer.flush();
+        expect(p.events()).toHaveLength(MAX_PENDING_SITE_EVENTS);
+        p.report('v1', [p.event('checkout_completed', ORDER)], true);
+        expect(p.events()).toHaveLength(MAX_PENDING_SITE_EVENTS + 1);
+    });
+
+    test('deleting the site skips waiting events, which never send a reused id', async () => {
+        const p = sitePipeline();
+        const other = p.links.create({ kind: 'pixel', title: 'Blog', slug: 'blog' });
+        p.addEndpoint({ clicks: false, siteEvents: ['signed_up'], links: [p.site.id] });
+        p.report('v1', [p.event('signed_up')]);
+        p.links.delete(p.site.id);
+        // These get the deleted view's and event's ids.
+        p.click(raw(other.id, { view: 'v2' }));
+        p.report('v2', [p.event('signed_up')]);
+        await p.send();
+        expect(p.requests).toHaveLength(0);
+        expect(p.events()).toMatchObject([
+            {
+                click_id: null,
+                site_event_id: null,
+                status: 'skipped',
+                last_error: 'Link was deleted'
+            }
+        ]);
+    });
+
+    test('Discord gets one line per event; purchases are not lost in a burst', async () => {
+        const p = sitePipeline();
+        p.addEndpoint({
+            kind: 'discord',
+            url: DISCORD_URL,
+            secret: null,
+            clicks: false,
+            siteEvents: ['checkout_completed', 'link_click']
+        });
+        p.open('v2', { referrer: 'https://www.instagram.com/' });
+        p.report('v2', [p.event('checkout_completed', ORDER)], true);
+        p.report(
+            'v2',
+            Array.from({ length: 30 }, () => p.event('link_click', { label: '*GitHub*' }))
+        );
+        await p.send();
+        expect(p.requests).toHaveLength(1);
+        const embeds = embedsOf(p.requests[0]?.body);
+        expect(embeds).toHaveLength(10);
+        expect(embeds[0]).toMatchObject({
+            title: '+22 more events',
+            description: 'pixel shop · Link pressed: 22'
+        });
+        expect(embeds[1]?.title).toBe(
+            String.raw`Link pressed · \*GitHub\* · Shop · Toronto, CA · from Instagram`
+        );
+        expect(embeds[9]?.title).toBe(
+            'Completed checkout · $49.98 · Shop · Toronto, CA · from Instagram'
+        );
+        expect(embeds[9]?.fields).toContainEqual({
+            name: 'Details',
+            value: String.raw`items\: 2`,
+            inline: false
+        });
+    });
+
+    test('an event no longer chosen is not posted to Discord', async () => {
+        const p = sitePipeline();
+        p.addEndpoint({
+            kind: 'discord',
+            url: DISCORD_URL,
+            secret: null,
+            siteEvents: ['signed_up']
+        });
+        p.report('v1', [p.event('signed_up')]);
+        p.db.run("UPDATE webhook_endpoints SET site_events = '[]'");
+        await p.send();
+        expect(p.requests).toHaveLength(0);
+        expect(p.events()[0]).toMatchObject({
+            status: 'skipped',
+            last_error: 'No longer chosen for this webhook'
+        });
     });
 });

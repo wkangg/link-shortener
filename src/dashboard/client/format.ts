@@ -33,12 +33,6 @@ export function formatSeconds(seconds: number): string {
         : `${Math.floor(s / 3600)}h ${two(Math.floor((s % 3600) / 60))}m`;
 }
 
-/** An amount in the currency's smallest unit (cents; whole yen) as money. */
-export function formatMoney(amount: number, currency: string): string {
-    const money = new Intl.NumberFormat(undefined, { style: 'currency', currency });
-    return money.format(amount / 10 ** (money.resolvedOptions().maximumFractionDigits ?? 2));
-}
-
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 

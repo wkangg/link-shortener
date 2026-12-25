@@ -25,6 +25,8 @@ interface EndpointRow {
     description: string | null;
     secret: string | null;
     enabled: number;
+    clicks: number;
+    site_events: string;
     all_links: number;
     tags: string;
     include_ip: number;
@@ -40,6 +42,7 @@ interface EventRow {
     endpoint_id: number;
     type: WebhookEventRow['type'];
     click_id: number | null;
+    site_event: string | null;
     event_id: string;
     status: WebhookEventRow['status'];
     due_at: number;
@@ -49,6 +52,9 @@ interface EventRow {
     created_at: number;
     finished_at: number | null;
 }
+
+/** SQL: a `webhook_events` row with the name of its site event. */
+const EVENT_ROW = '*, (SELECT name FROM events WHERE id = site_event_id) AS site_event';
 
 /** A webhook request the dashboard can't carry out (400 or 409). */
 export class WebhookRequestError extends Error {
@@ -100,6 +106,9 @@ export class EndpointRepo {
         const filter = checkFilter(
             input.filter === undefined ? DEFAULT_WEBHOOK_FILTER : input.filter
         );
+        const clicks = input.clicks ?? true;
+        const siteEvents = input.siteEvents ?? [];
+        checkSends(clicks, siteEvents);
         const allLinks = input.allLinks ?? (links.length === 0 && (input.tags ?? []).length === 0);
         const secret = kind === 'standard' ? generateSecret() : null;
         const now = this.#now();
@@ -107,9 +116,9 @@ export class EndpointRepo {
             const inserted = this.#db
                 .query<EndpointRow, (string | number | null)[]>(
                     `INSERT INTO webhook_endpoints
-                        (kind, url, description, secret, enabled, all_links, tags, include_ip, filter,
+                        (kind, url, description, secret, enabled, clicks, site_events, all_links, tags, include_ip, filter,
                          created_at, updated_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`
                 )
                 .get(
                     kind,
@@ -117,6 +126,8 @@ export class EndpointRepo {
                     input.description ?? null,
                     secret,
                     input.enabled === false ? 0 : 1,
+                    clicks ? 1 : 0,
+                    JSON.stringify(siteEvents),
                     allLinks ? 1 : 0,
                     JSON.stringify(input.tags ?? []),
                     input.includeIp ? 1 : 0,
@@ -146,6 +157,11 @@ export class EndpointRepo {
         if (patch.links !== undefined) this.#checkLinks(patch.links);
         const filter = patch.filter === undefined ? undefined : checkFilter(patch.filter);
 
+        checkSends(
+            patch.clicks ?? current.clicks === 1,
+            patch.siteEvents ?? (JSON.parse(current.site_events) as string[])
+        );
+
         const now = this.#now();
         const sets: string[] = ['updated_at = ?'];
         const params: (string | number | null)[] = [now];
@@ -155,6 +171,10 @@ export class EndpointRepo {
         };
         if (patch.url !== undefined) column('url', patch.url);
         if (patch.description !== undefined) column('description', patch.description);
+        if (patch.clicks !== undefined) column('clicks', patch.clicks ? 1 : 0);
+        if (patch.siteEvents !== undefined) {
+            column('site_events', JSON.stringify(patch.siteEvents));
+        }
         if (patch.allLinks !== undefined) column('all_links', patch.allLinks ? 1 : 0);
         if (patch.tags !== undefined) column('tags', JSON.stringify(patch.tags));
         if (patch.includeIp !== undefined) column('include_ip', patch.includeIp ? 1 : 0);
@@ -213,7 +233,7 @@ export class EndpointRepo {
         const event = this.#db
             .query<EventRow, [number, number, number]>(
                 `INSERT INTO webhook_events (endpoint_id, type, event_id, due_at, created_at)
-                 VALUES (?, 'webhook.test', 'evt_' || lower(hex(randomblob(12))), ?, ?) RETURNING *`
+                 VALUES (?, 'webhook.test', 'evt_' || lower(hex(randomblob(12))), ?, ?) RETURNING ${EVENT_ROW}`
             )
             .get(id, now, now);
         return event ? toEvent(event) : null;
@@ -224,7 +244,7 @@ export class EndpointRepo {
         if (!this.#row(id)) return null;
         return this.#db
             .query<EventRow, [number, number]>(
-                'SELECT * FROM webhook_events WHERE endpoint_id = ? ORDER BY id DESC LIMIT ?'
+                `SELECT ${EVENT_ROW} FROM webhook_events WHERE endpoint_id = ? ORDER BY id DESC LIMIT ?`
             )
             .all(id, Math.min(Math.max(limit, 1), 200))
             .map(row => toEvent(row));
@@ -233,7 +253,9 @@ export class EndpointRepo {
     /** Sends a finished event again, from scratch. */
     retry(eventId: number): WebhookEventRow | null {
         const event = this.#db
-            .query<EventRow, [number]>('SELECT * FROM webhook_events WHERE id = ?')
+            .query<Pick<EventRow, 'status' | 'endpoint_id'>, [number]>(
+                'SELECT status, endpoint_id FROM webhook_events WHERE id = ?'
+            )
             .get(eventId);
         if (!event) return null;
         if (event.status === 'pending') {
@@ -245,7 +267,7 @@ export class EndpointRepo {
         const row = this.#db
             .query<EventRow, [number, number]>(
                 `UPDATE webhook_events SET status = 'pending', attempts = 0, due_at = ?, last_status = NULL,
-                    last_error = NULL, finished_at = NULL WHERE id = ? RETURNING *`
+                    last_error = NULL, finished_at = NULL WHERE id = ? RETURNING ${EVENT_ROW}`
             )
             .get(this.#now(), eventId);
         return row ? toEvent(row) : null;
@@ -357,6 +379,8 @@ export class EndpointRepo {
             url: row.kind === 'discord' ? maskDiscordUrl(row.url) : row.url,
             description: row.description,
             enabled: row.enabled === 1,
+            clicks: row.clicks === 1,
+            siteEvents: JSON.parse(row.site_events) as string[],
             allLinks: row.all_links === 1,
             links: this.#db
                 .query<{ id: number; slug: string }, [number]>(
@@ -403,11 +427,18 @@ function checkFilter(filter: string | null): string | null {
     }
 }
 
+function checkSends(clicks: boolean, siteEvents: string[]): void {
+    if (!clicks && siteEvents.length === 0) {
+        throw new WebhookRequestError('Choose clicks, site events or both to send');
+    }
+}
+
 function toEvent(row: EventRow): WebhookEventRow {
     return {
         id: row.id,
         type: row.type,
         clickId: row.click_id,
+        siteEvent: row.site_event,
         eventId: row.event_id,
         status: row.status,
         attempts: row.attempts,

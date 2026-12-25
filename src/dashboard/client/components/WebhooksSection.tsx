@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { eventName } from '../../../shared/events.ts';
 import type { WebhookEndpoint } from '../../../shared/types.ts';
 import { api, ApiRequestError } from '../api.ts';
 import { formatCount, formatDateTime, formatRelative } from '../format.ts';
@@ -35,9 +36,9 @@ export function WebhooksSection() {
         <section>
             <h2>Webhooks</h2>
             <p>
-                Send every click somewhere else as it happens: a Discord channel, or any URL that
-                accepts JSON (Zapier, n8n, your own server). Each endpoint has its own filters, and
-                failed deliveries are retried for about a day.
+                Send clicks, and what visitors do on your sites, somewhere else as they happen: a
+                Discord channel, or any URL that accepts JSON (Zapier, n8n, your own server). Each
+                endpoint has its own filters, and failed deliveries are retried for about a day.
             </p>
 
             {endpoints.error && <p className="error">{endpoints.error.message}</p>}
@@ -124,9 +125,19 @@ interface WebhookRowProps {
     onDelete: () => void;
 }
 
-/** "All links", "Only /a, /b and links tagged promo", "No links chosen yet". */
+/** "Clicks", "Clicks, Started checkout and 2 more events". */
+export function sendsSummary(endpoint: WebhookEndpoint): string {
+    const names = endpoint.siteEvents.map(name => eventName(name));
+    const more = names.length - 3;
+    return [
+        ...(endpoint.clicks ? ['Clicks'] : []),
+        ...(more > 1 ? [...names.slice(0, 3), `${more} more events`] : names)
+    ].join(', ');
+}
+
+/** "All links and sites", "Only /a, /b and links tagged promo", "No links chosen yet". */
 function scopeSummary(endpoint: WebhookEndpoint): string {
-    if (endpoint.allLinks) return 'All links';
+    if (endpoint.allLinks) return 'All links and sites';
     const shown = endpoint.links.slice(0, 5).map(l => `/${l.slug}`);
     const more = endpoint.links.length - shown.length;
     const parts = [
@@ -166,7 +177,7 @@ function WebhookRow(props: WebhookRowProps) {
     const { pending, delivered, skipped, failed } = endpoint.counts;
     const filters = [
         scopeSummary(endpoint),
-        endpoint.filter ? `matching ${endpoint.filter}` : 'every click',
+        endpoint.filter ? `matching ${endpoint.filter}` : 'every visitor',
         endpoint.includeIp ? 'with IP addresses' : null
     ].filter(Boolean);
 
@@ -189,8 +200,9 @@ function WebhookRow(props: WebhookRowProps) {
             <code className="webhook-url">{endpoint.url}</code>
             <p className={`webhook-health ${status.tone}`}>{status.text}</p>
             <p className="muted webhook-meta">
-                {filters.join(', ')}. In the last 7 days: {formatCount(delivered)} delivered,{' '}
-                {formatCount(skipped)} skipped, {formatCount(failed)} failed
+                Sends {sendsSummary(endpoint)}. {filters.join(', ')}. In the last 7 days:{' '}
+                {formatCount(delivered)} delivered, {formatCount(skipped)} skipped,{' '}
+                {formatCount(failed)} failed
                 {pending > 0 && `, ${formatCount(pending)} queued`}. Added{' '}
                 <span title={formatDateTime(endpoint.createdAt)}>
                     {formatRelative(endpoint.createdAt)}

@@ -1,6 +1,33 @@
 /** Events only a site's own server may send (with EVENTS_KEY): anyone can forge a browser's. */
 export const SERVER_EVENTS: ReadonlySet<string> = new Set(['checkout_completed']);
 
+/** What an event can be called. */
+export const EVENT_NAME_RE = /^[a-z][a-z\d_]{0,63}$/;
+
+/** How the events the dashboard knows read; others show their name with spaces. */
+export const EVENT_NAMES: Readonly<Record<string, string>> = {
+    link_click: 'Link pressed',
+    button_click: 'Button pressed',
+    search_submitted: 'Searched',
+    product_added_to_cart: 'Added to cart',
+    product_removed_from_cart: 'Removed from cart',
+    checkout_started: 'Started checkout',
+    checkout_completed: 'Completed checkout'
+};
+
+export function eventName(name: string): string {
+    // A site can name its event `constructor`.
+    if (Object.hasOwn(EVENT_NAMES, name)) return EVENT_NAMES[name] ?? name;
+    const words = name.replaceAll('_', ' ');
+    return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** An amount in the currency's smallest unit (cents; whole yen) as money. */
+export function formatMoney(amount: number, currency: string, locale?: string): string {
+    const money = new Intl.NumberFormat(locale, { style: 'currency', currency });
+    return money.format(amount / 10 ** (money.resolvedOptions().maximumFractionDigits ?? 2));
+}
+
 /** One thing a visitor did on a page. */
 export interface SiteEvent {
     /** The sender's id, so a retried event is stored once. */

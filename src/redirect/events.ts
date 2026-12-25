@@ -1,6 +1,6 @@
 // Site events: the script that collects them on a tracked site's pages, and the parser
 // for what it (or the site's server) posts to EVENTS_PATH.
-import { type EventBatch, SERVER_EVENTS, type SiteEvent } from '../shared/events.ts';
+import { EVENT_NAME_RE, type EventBatch, SERVER_EVENTS, type SiteEvent } from '../shared/events.ts';
 import { isSecretParam, scrub } from './scrub.ts';
 
 /** Where pages and sites' servers post events. Not a valid slug, so it can't shadow a link. */
@@ -12,7 +12,6 @@ const MAX_TEXT = 200;
 const MAX_URL = 1000;
 const DAY = 86_400_000;
 const ID_RE = /^[\w-]{1,128}$/;
-const NAME_RE = /^[a-z][a-z\d_]{0,63}$/;
 const PROP_RE = /^[\w.-]{1,40}$/;
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -34,7 +33,7 @@ function linkTarget(value: unknown): string | null {
 
 function parseEvent(value: unknown, now: number): SiteEvent | null {
     const e = record(value);
-    if (!e || typeof e.n !== 'string' || !NAME_RE.test(e.n)) return null;
+    if (!e || typeof e.n !== 'string' || !EVENT_NAME_RE.test(e.n)) return null;
     if (typeof e.i !== 'string' || !ID_RE.test(e.i)) return null;
     const { label, value: amount, currency, ...rest } = record(e.p) ?? {};
     const props: Record<string, string | number | boolean> = {};

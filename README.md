@@ -84,7 +84,7 @@ Every link has a QR code, as PNG or SVG with custom colors and error correction.
 
 ### 🪝 Webhooks
 
-Send clicks as they happen to a Discord channel (paste the webhook URL) or to any URL as signed JSON. A webhook can be for every link or only the links you choose, so each short link can have its own. Failed deliveries are retried for about a day. See [Webhooks](#webhooks).
+Send clicks, and events on tracked sites such as a completed checkout, as they happen to a Discord channel (paste the webhook URL) or to any URL as signed JSON. A webhook can be for every link or only the links you choose, so each short link can have its own. Failed deliveries are retried for about a day. See [Webhooks](#webhooks).
 
 ### 🌐 Two domains
 
@@ -225,7 +225,7 @@ Add a pixel under **Pixels** with a label (and, optionally, your own id). Its pa
 - **Emails.** Emails can't run scripts, so a pixel can also be an image for them, turned on with **Record views with an image** under **Emails** on its page or in its editor (off by default, since anyone with its address can add views; `has:image` finds the pixels that have it on), `<img src="https://s.example/_/p/<id>.gif?v=e">`. Each open is recorded from the image request alone: no referrer, page or device report. Mail apps that load images through their own servers (Gmail) or ahead of time (Apple Mail Privacy Protection) report the provider's location and network, and Apple's can count unopened emails.
 - **Without JavaScript.** The pixel's page can also show an optional `<noscript>` image to paste right after `<body>`, so visitors with JavaScript off are counted too. It's the same image as for emails, so it records only while that's on, and its views have no page, referrer or device report.
 - **What recorded each view.** The **Script tag vs images** panel (in place of QR codes, which pixels don't have) splits views into the script tag, email opens and the `<noscript>` image (their snippets add `?v=e` and `?v=n`; an image without either, such as one in an email sent before, shows as unknown), and `via:email`, `via:script` or `via:noscript` searches by it. Views recorded before this was kept show as unknown, except script-tag views that got a device report token (every visitor but bots), which are backfilled.
-- **Everything else is shared with links:** tags, archiving (an archived pixel stops recording), search, CSV export and webhooks. A pixel's webhook events are `link.clicked` with `link.kind` set to `pixel`, its label in `link.title`, `link.shortUrl` null, `link.url` empty, the path in `click.page` and `click.via` set to `script`, `email`, `noscript` or null when unknown.
+- **Everything else is shared with links:** tags, archiving (an archived pixel stops recording), search, CSV export and webhooks. A pixel's views are sent as `link.clicked` with `link.kind` set to `pixel`, its label in `link.title`, `link.shortUrl` null, `link.url` empty, the path in `click.page` and `click.via` set to `script`, `email`, `noscript` or null when unknown.
 - **Content-Security-Policy.** The script doesn't use `eval` and is served with `Cross-Origin-Resource-Policy: cross-origin`. A site with a CSP must allow the short domain in `script-src` and `connect-src` (and `img-src`, or `default-src` if it has none, for the `<noscript>` image), and also allow the inline loader in `script-src` with a nonce or a hash (or `'unsafe-inline'`). A site that enforces Trusted Types (`require-trusted-types-for 'script'`) needs a `default` policy whose `createScriptURL` allows the short domain's script URL (and `default` allowed by its `trusted-types` directive), since the loader assigns a plain string to `script.src`. A named policy works only if you edit the loader to pass the URL through it.
 - **Privacy.** The page's `#fragment` is never sent, and query parameters whose names look like secrets (`token`, `code`, `password`, `session`, `key`, `email`, …, also as `resetToken` or `user[email]`) aren't stored, on the page or the referrer.
 - **Page speed.** The script waits until the page has loaded and the browser is idle before running its device checks, and a prerendered page counts only once it's opened.
@@ -269,14 +269,15 @@ curl https://s.example/_/events -H "Authorization: Bearer $EVENTS_KEY" \
 
 An order id (letters, digits, `-` and `_`) counts once per site, however often it's sent. Retry after a 5xx answer or a network error; a 400 means the event isn't valid (a purchase needs a whole-number `value` and a `currency`). An event for a view that isn't known, such as a deleted pixel's, is ignored. A checkout is **abandoned** when an hour passes without a purchase in that session. Buyers whose browser blocks the script aren't counted, so your payment provider's total can be higher.
 
-Clicking an event searches for the visits that had it: `event:checkout_started -event:checkout_completed` lists checkouts without a purchase, including ones still in progress. `engaged:>=30` and `session:` search by seconds on the page and by visit. Events aren't in the CSV export or webhooks, and a webhook can't filter by them or by `engaged:`.
+Clicking an event searches for the visits that had it: `event:checkout_started -event:checkout_completed` lists checkouts without a purchase, including ones still in progress. `engaged:>=30` and `session:` search by seconds on the page and by visit. Events aren't in the CSV export. A [webhook](#webhooks) can be sent for each one you choose, but its filter can't use `event:` or `engaged:`.
 
 ## Webhooks
 
 Add endpoints under **Settings → Webhooks**, or from a link's page with **Webhooks → Add a webhook for this link**.
 
-- **Which links:** each endpoint gets clicks on **every link**, or **only the links you choose**: specific links, any link with certain tags, or both. To pick which webhooks a link sends to, open the link's page and click **Webhooks**. That shows a switch for each endpoint that isn't for every link.
-- **Which clicks:** **Only clicks matching** takes a click-history search and skips clicks that don't match. It starts as `-is:bot -is:datacenter -is:scraper -is:abusive`, leaving out what the dashboard hides by default; add terms like `region:ontario` or `-is:vpn`, or clear it to send every click. Endpoints with a filter wait 10 seconds per click so late verdicts (VPN, hostname, abuse score) are in, and longer when the filter reads a verdict still to come: up to 10 minutes for the IP lookup, and up to about 11 minutes for a scraper or VPN verdict on a tracked click whose browser doesn't report back. Fields from the device report (`ram:`, `gpu:`, `is:private`, …) are checked as they stand then, so a late report isn't seen.
+- **What to send:** clicks and page views, [site events](#sessions-and-events) by name (including your own), or both. New endpoints start with clicks only.
+- **Which links:** each endpoint is for **every link and site**, or **only the ones you choose**: specific ones, any with certain tags, or both. To pick which webhooks a link sends to, open the link's page and click **Webhooks**. That shows a switch for each endpoint that isn't for every link and site.
+- **Which visitors:** **Only visitors matching** takes a click-history search and skips clicks that don't match. A site event is checked by the page view it happened on. It starts as `-is:bot -is:datacenter -is:scraper -is:abusive`, leaving out what the dashboard hides by default; add terms like `region:ontario` or `-is:vpn`, or clear it to send everything. Endpoints with a filter wait 10 seconds per click or event so late verdicts (VPN, hostname, abuse score) are in, and longer when the filter reads a verdict still to come: up to 10 minutes for the IP lookup, and up to about 11 minutes for a scraper or VPN verdict on a tracked click whose browser doesn't report back. Fields from the device report (`ram:`, `gpu:`, `is:private`, …) are checked as they stand then, so a late report isn't seen.
 
 **Send test** checks the connection, and **Delivery log** shows what was sent and lets you send failed events again.
 
@@ -285,7 +286,7 @@ Add endpoints under **Settings → Webhooks**, or from a link's page with **Webh
 1. In Discord, open the channel's settings and go to **Integrations → Webhooks → New Webhook**. Copy its URL.
 2. Paste the URL into **Add webhook**. It's recognized as Discord automatically.
 
-Each click becomes an embed with location, source, device, UTM tags and any traffic flags. Clicks that arrive together are batched into one message (10 embeds at most, with a summary for the rest), and Discord's rate limits are respected. If the webhook is deleted in Discord, the endpoint turns itself off.
+Each click becomes an embed with location, source, device, UTM tags and any traffic flags. Each site event becomes one titled like "Completed checkout · $49.98 · Shop · Toronto, CA · from Instagram". What arrives together is batched into one message (10 embeds at most, with a summary for the rest; purchases are shown first), and Discord's rate limits are respected. If the webhook is deleted in Discord, the endpoint turns itself off.
 
 ### Any other URL
 
@@ -351,12 +352,40 @@ A `link.clicked` event looks like this:
 }
 ```
 
+A site event is a `site.event`, with the same `link` and `click` (the page view it happened on) and an `event`:
+
+```json
+{
+    "type": "site.event",
+    "timestamp": "2026-10-17T12:04:10.000Z",
+    "data": {
+        "link": { "id": 31, "kind": "pixel", "slug": "shop", "title": "Shop", "…": "…" },
+        "event": {
+            "id": "cs_1024",
+            "ts": "2026-10-17T12:04:00.000Z",
+            "name": "checkout_completed",
+            "label": null,
+            "value": 4998,
+            "currency": "USD",
+            "properties": { "items": 2 }
+        },
+        "click": { "id": 98123, "page": "/cart", "country": "CA", "…": "…" }
+    }
+}
+```
+
+`event.id` is the sender's own id (the order id of a purchase), and `value` is in the currency's smallest unit.
+
+> [!IMPORTANT]
+> Anyone can send events as if from your page, with any name, label or amount. Only `checkout_completed` needs your server's `EVENTS_KEY`, so don't ship an order, grant access or pay anyone because of another event.
+
 `visitor` is the salted visitor hash: the same value means the same visitor. `abuseScore` is `null` until the IP has been checked. Both webhook types include `ip`, `isp` and `userAgent` only when **Include IP address, ISP and user agent** is turned on. If the ISP is unknown, signed JSON sends `isp: null` and Discord omits the field. **Send test** sends a `webhook.test` event.
 
 ### Delivery
 
-- **At least once.** An event is stored in the same transaction as its click, so it survives restarts. Use `webhook-id` to drop duplicates.
-- **A short delay.** Endpoints with a filter get each click about 10 s late (longer while an IP lookup or device report it reads is still to come), because verdicts arrive after the click. Endpoints without a filter get it within about a second.
+- **At least once.** A webhook is stored in the same transaction as its click or site event, so it survives restarts. Use `webhook-id` to drop duplicates. A site event reported twice is stored, and sent, once.
+- **Limits on pages.** A page view can send each endpoint 50 site events, and an endpoint can have 5,000 waiting; more are stored but not sent, so nobody can flood it with made-up events. Events sent with `EVENTS_KEY` don't have these limits.
+- **A short delay.** Endpoints with a filter get each click or site event about 10 s late (longer while an IP lookup or device report it reads is still to come), because verdicts arrive after the click. Endpoints without a filter get it within about a second.
 - **Retries.** A non-2xx response or a timeout (10 s) is retried after 1 min, 5 min, 30 min, 2 h, 6 h and 12 h. After that the event is marked failed. An endpoint that has failed for 3 days straight is turned off.
 - **Private networks are refused.** In production, URLs that resolve to loopback, private or link-local addresses are rejected when saved and again before every send.
 - The delivery log keeps finished events for 7 days.

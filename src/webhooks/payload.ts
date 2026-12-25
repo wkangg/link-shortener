@@ -51,6 +51,18 @@ export interface ClickSnapshot {
     user_agent: string | null;
 }
 
+/** A site event as stored. */
+export interface EventSnapshot {
+    event_id: string;
+    ts: number;
+    name: string;
+    label: string | null;
+    value: number | null;
+    currency: string | null;
+    /** JSON object. */
+    props: string | null;
+}
+
 export type ClickReader = (id: number) => ClickSnapshot | null;
 
 /** Reads a click and its link in one go. */
@@ -177,13 +189,39 @@ export interface LinkClickedEvent {
     data: { link: WebhookLink; click: WebhookClick };
 }
 
+export interface SiteEventEvent {
+    type: 'site.event';
+    /** ISO 8601, when the webhook was built. */
+    timestamp: string;
+    data: {
+        link: WebhookLink;
+        event: {
+            /** The sender's id, e.g. the order id of a `checkout_completed`. */
+            id: string;
+            /** ISO 8601, when it happened. */
+            ts: string;
+            name: string;
+            label: string | null;
+            /** Amount in the currency's smallest unit (cents). */
+            value: number | null;
+            currency: string | null;
+            /** The other properties sent with it. */
+            properties: Record<string, string | number | boolean>;
+        };
+        /** The page view it happened on. */
+        click: WebhookClick;
+    };
+}
+
 interface TestEvent {
     type: 'webhook.test';
     timestamp: string;
     data: { message: string };
 }
 
-export type WebhookEvent = LinkClickedEvent | TestEvent;
+/** What an endpoint is sent about its links and sites. */
+export type ActivityEvent = LinkClickedEvent | SiteEventEvent;
+export type WebhookEvent = ActivityEvent | TestEvent;
 
 /**
  * The OS version, as the dashboard shows it. The browser-reported platform wins
@@ -257,10 +295,42 @@ export function linkClickedEvent(
     };
 }
 
-export function testEvent(now: number): TestEvent {
+/** The `site.event` event: what happened, and the page view it happened on. */
+export function siteEventEvent(
+    event: EventSnapshot,
+    click: Parameters<typeof linkClickedEvent>[0],
+    opts: Parameters<typeof linkClickedEvent>[1]
+): SiteEventEvent {
+    const { timestamp, data } = linkClickedEvent(click, opts);
+    return {
+        type: 'site.event',
+        timestamp,
+        data: {
+            link: data.link,
+            event: {
+                id: event.event_id,
+                ts: new Date(event.ts).toISOString(),
+                name: event.name,
+                label: event.label,
+                value: event.value,
+                currency: event.currency,
+                properties:
+                    event.props === null
+                        ? {}
+                        : (JSON.parse(event.props) as Record<string, string | number | boolean>)
+            },
+            click: data.click
+        }
+    };
+}
+
+/** `clicks`: the endpoint is sent clicks, not only site events. */
+export function testEvent(now: number, clicks = true): TestEvent {
     return {
         type: 'webhook.test',
         timestamp: new Date(now).toISOString(),
-        data: { message: 'Webhook connected. Clicks will arrive like this one did.' }
+        data: {
+            message: `Webhook connected. ${clicks ? 'Clicks' : 'Site events'} will arrive like this one did.`
+        }
     };
 }

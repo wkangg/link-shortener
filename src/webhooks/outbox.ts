@@ -1,5 +1,5 @@
-// Writes webhook events for new clicks. Runs inside the click flush transaction,
-// so an event row exists exactly when its click row does.
+// Writes webhook events for new clicks and site events. Runs inside the click flush
+// transaction, so an event row exists exactly when the row it's about does.
 import type { Database } from 'bun:sqlite';
 
 import { filterExcludesBots } from '../analytics/search.ts';
@@ -17,6 +17,22 @@ export const SETTLE_DELAY_MS = 10_000;
 export const SIGNALS_DELAY_MS = 5000;
 
 /**
+ * Events a page can make one endpoint send per page view, and have waiting at one endpoint in
+ * all: anyone can post events as a page. A site's server (with EVENTS_KEY) isn't limited.
+ */
+export const MAX_PER_VIEW = 50;
+export const MAX_PENDING_SITE_EVENTS = 5000;
+const FULL_LOG_INTERVAL_MS = 60_000;
+
+/** When an event queued now is due. `waiting`: SQL for whether a device report may still come. */
+function dueAt(now: string, waiting: string): string {
+    return `${now} + MAX(
+        CASE WHEN e.filter IS NOT NULL THEN ${SETTLE_DELAY_MS} ELSE 0 END,
+        CASE WHEN ${waiting} = 1 THEN ${SIGNALS_DELAY_MS} ELSE 0 END
+    )`;
+}
+
+/**
  * SQL for "endpoint `e` gets the clicks of link `linkId`" (a SQL expression):
  * it's for every link, the link was chosen for it, or the link has one of its tags.
  */
@@ -31,9 +47,19 @@ export function endpointGetsLink(linkId: string): string {
 export class WebhookOutbox {
     readonly #db: Database;
     readonly #insert;
+    readonly #insertEvent;
+    readonly #countPending;
     #active = false;
     /** JSON array of the enabled endpoints whose filter leaves out bots. */
     #noBots = '[]';
+    /** The enabled endpoints that send each site event, by its name. */
+    #forEvent = new Map<string, { id: number; noBots: boolean }[]>();
+    /** Site events each endpoint still has room for, counted once per flush. */
+    readonly #room = new Map<number, number>();
+    /** Page views that queue nothing more at an endpoint this flush: `endpoint:view`. */
+    readonly #refused = new Set<string>();
+    #roomAt = 0;
+    #fullLoggedAt = 0;
 
     constructor(db: Database) {
         this.#db = db;
@@ -44,15 +70,31 @@ export class WebhookOutbox {
         this.#insert = db.query<never, [number, number, number, number, number, string]>(
             `INSERT INTO webhook_events (endpoint_id, click_id, event_id, due_at, created_at)
              SELECT e.id, ?1, 'evt_' || lower(hex(randomblob(12))),
-                    ?3 + MAX(
-                        CASE WHEN e.filter IS NOT NULL THEN ${SETTLE_DELAY_MS} ELSE 0 END,
-                        CASE WHEN ?4 = 1 THEN ${SIGNALS_DELAY_MS} ELSE 0 END
-                    ),
+                    ${dueAt('?3', '?4')},
                     ?3
              FROM webhook_endpoints e
-             WHERE e.enabled = 1
+             WHERE e.enabled = 1 AND e.clicks = 1
                AND NOT (?5 = 1 AND e.id IN (SELECT value FROM json_each(?6)))
                AND ${endpointGetsLink('?2')}`
+        );
+        this.#insertEvent = db.query<
+            never,
+            [number, number, number, number, number, number, 0 | 1]
+        >(
+            `INSERT INTO webhook_events
+                (endpoint_id, type, click_id, site_event_id, event_id, due_at, created_at)
+             SELECT e.id, 'site.event', ?2, ?4, 'evt_' || lower(hex(randomblob(12))),
+                    ${dueAt('?5', '?6')}, ?5
+             FROM webhook_endpoints e
+             WHERE e.id = ?1 AND e.enabled = 1
+               AND ${endpointGetsLink('?3')}
+               AND (?7 = 1 OR (SELECT COUNT(*) FROM webhook_events v
+                               WHERE v.endpoint_id = e.id AND v.click_id = ?2
+                                 AND v.site_event_id IS NOT NULL) < ${MAX_PER_VIEW})`
+        );
+        this.#countPending = db.query<{ n: number }, [number]>(
+            `SELECT COUNT(*) AS n FROM webhook_events
+             WHERE endpoint_id = ? AND status = 'pending' AND site_event_id IS NOT NULL`
         );
         this.refresh();
     }
@@ -65,14 +107,23 @@ export class WebhookOutbox {
     /** Re-reads the enabled endpoints. Call after endpoints change. */
     refresh(): void {
         const enabled = this.#db
-            .query<{ id: number; filter: string | null }, []>(
-                'SELECT id, filter FROM webhook_endpoints WHERE enabled = 1'
+            .query<{ id: number; filter: string | null; site_events: string }, []>(
+                'SELECT id, filter, site_events FROM webhook_endpoints WHERE enabled = 1'
             )
             .all();
         this.#active = enabled.length > 0;
-        this.#noBots = JSON.stringify(
+        const noBots = new Set(
             enabled.filter(e => e.filter !== null && excludesBots(e.filter)).map(e => e.id)
         );
+        this.#noBots = JSON.stringify([...noBots]);
+        this.#forEvent.clear();
+        for (const { id, site_events } of enabled) {
+            for (const name of JSON.parse(site_events) as string[]) {
+                const list = this.#forEvent.get(name) ?? [];
+                list.push({ id, noBots: noBots.has(id) });
+                this.#forEvent.set(name, list);
+            }
+        }
     }
 
     /** `tracked`: the click was served the device page, whose report comes a moment later. */
@@ -80,6 +131,53 @@ export class WebhookOutbox {
         if (this.#active) {
             this.#insert.run(clickId, linkId, now, tracked ? 1 : 0, isBot, this.#noBots);
         }
+    }
+
+    /** Queues a site event that was just stored, for the endpoints that chose its name. */
+    enqueueEvent(
+        event: { id: number; name: string; trusted: boolean },
+        view: { id: number; link_id: number; is_bot: 0 | 1; waiting: 0 | 1 },
+        now: number
+    ): void {
+        for (const endpoint of this.#forEvent.get(event.name) ?? []) {
+            if (view.is_bot === 1 && endpoint.noBots) continue;
+            const room = event.trusted ? 1 : this.#roomFor(endpoint.id, now);
+            const key = `${endpoint.id}:${view.id}`;
+            if (room <= 0 || (!event.trusted && this.#refused.has(key))) continue;
+            const { changes } = this.#insertEvent.run(
+                endpoint.id,
+                view.id,
+                view.link_id,
+                event.id,
+                now,
+                view.waiting,
+                event.trusted ? 1 : 0
+            );
+            if (event.trusted) continue;
+            if (changes > 0) this.#room.set(endpoint.id, room - 1);
+            else this.#refused.add(key);
+        }
+    }
+
+    /** How many more site events pages can queue for an endpoint. `now` is the flush's. */
+    #roomFor(endpointId: number, now: number): number {
+        if (this.#roomAt !== now) {
+            this.#room.clear();
+            this.#refused.clear();
+            this.#roomAt = now;
+        }
+        let room = this.#room.get(endpointId);
+        if (room === undefined) {
+            room = MAX_PENDING_SITE_EVENTS - (this.#countPending.get(endpointId)?.n ?? 0);
+            this.#room.set(endpointId, room);
+        }
+        if (room <= 0 && now - this.#fullLoggedAt >= FULL_LOG_INTERVAL_MS) {
+            this.#fullLoggedAt = now;
+            console.warn(
+                `[webhooks] endpoint ${endpointId} has too many site events waiting, leaving out new ones`
+            );
+        }
+        return room;
     }
 }
 
