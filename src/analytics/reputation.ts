@@ -199,7 +199,9 @@ export class IpReputation implements ClickAnnotator {
         const known = this.#known.get(ip);
         if (known && this.#now() - known.checkedAt <= this.#ttl) return false;
         this.#queued.add(ip);
-        this.#pump();
+        // Not now: `annotate` runs inside the click flush's transaction, and an error there must
+        // reach the flush. SQLite may have rolled back, and going on would store clicks twice.
+        queueMicrotask(() => this.#pump());
         return true;
     }
 
@@ -286,9 +288,10 @@ export class IpReputation implements ClickAnnotator {
                 }
             } catch (error) {
                 // This also runs from a timer and after a lookup, where a database error
-                // would end the process. The queue waits for the next try.
+                // would end the process. Pausing keeps each new IP from trying again at once.
                 this.#log(error);
-                this.#resumeAt(now + DATABASE_RETRY_MS);
+                this.#pausedUntil = now + DATABASE_RETRY_MS;
+                this.#resumeAt(this.#pausedUntil);
                 return;
             }
             const ip = this.#queued.values().next().value;

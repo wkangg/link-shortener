@@ -255,8 +255,13 @@ describe('IpReputation', () => {
             expect(errors).toHaveBeenCalledTimes(1);
             expect(timers.mock.calls.at(-1)?.[1]).toBe(60_000);
 
-            // Yesterday's used-up quota must not count as today's.
+            // A new IP doesn't try again before the minute is up.
             t.db.run('ALTER TABLE away RENAME TO ip_reputation');
+            t.reputation.request(HOSTING);
+            await settle();
+            expect(t.checked).toEqual([ABUSER]);
+
+            // Yesterday's used-up quota must not count as today's.
             now += 60_000;
             resume();
             await settle();
@@ -264,6 +269,32 @@ describe('IpReputation', () => {
         } finally {
             t.reputation.stop();
             timers.mockRestore();
+            errors.mockRestore();
+        }
+    });
+
+    test('lookups start after the click flush, not inside its transaction', async () => {
+        const t = setup();
+        const inside: boolean[] = [];
+        const reputation = new IpReputation(t.db, {
+            check: () => {
+                inside.push(t.db.inTransaction);
+                return Promise.reject(new Error('not needed'));
+            }
+        });
+        const errors = spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const clicks = new ClickBuffer(t.db, {
+                shortHost: 's.example',
+                salt: 'salt',
+                reputation
+            });
+            clicks.push(click(ABUSER));
+            clicks.flush();
+            await settle();
+            expect(inside).toEqual([false]);
+        } finally {
+            reputation.stop();
             errors.mockRestore();
         }
     });
