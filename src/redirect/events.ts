@@ -84,12 +84,20 @@ export function parseEvents(body: string, now: number, trusted: boolean): EventB
     }
     const b = record(parsed);
     if (!b || typeof b.v !== 'string' || !ID_RE.test(b.v)) return null;
+    if (trusted && !Array.isArray(b.e)) return null;
     const list: unknown[] = Array.isArray(b.e) ? b.e : [];
     const events = list
         .slice(0, MAX_EVENTS)
         .map(e => parseEvent(e, now))
         .filter(e => e !== null);
     if (trusted && events.length < list.length) return null;
+    // Stored without its amount, an order couldn't be corrected: its id counts once.
+    if (
+        trusted &&
+        events.some(e => SERVER_EVENTS.has(e.name) && (e.value === null || !e.currency))
+    ) {
+        return null;
+    }
     return {
         view: b.v,
         session: typeof b.s === 'string' && ID_RE.test(b.s) ? b.s : null,

@@ -582,13 +582,15 @@ export function savedFilter(q: string): string {
     if (unfinished && !('op' in unfinished)) {
         throw new BadQueryError(`${unfinished.value} needs a value, e.g. region:ontario`);
     }
-    // It's checked seconds after the page opened, before most events have happened.
-    const byEvent = tokenize(q).some(
+    // It's checked seconds after the page opened, before the visitor has done much.
+    const tooEarly = tokenize(q).some(
         t =>
             !('op' in t) &&
-            (t.field === 'event' || (t.field === 'has' && t.value.toLowerCase() === 'event'))
+            ['event', 'engaged'].includes(
+                t.field === 'has' ? t.value.toLowerCase() : (t.field ?? '')
+            )
     );
-    if (byEvent) throw new BadQueryError('Webhooks can’t filter by event');
+    if (tooEarly) throw new BadQueryError('Webhooks can’t filter by event or engaged time');
     // Blank is saved as null by the schema; `||` or `-(` alone would send every click.
     if (!compileSearch(q, 0).condition)
         throw new BadQueryError('The filter has nothing to search for');

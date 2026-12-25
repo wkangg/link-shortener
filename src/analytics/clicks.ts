@@ -253,12 +253,13 @@ export class ClickBuffer implements ClickSink {
              WHERE id = ?4`
         );
         // An order counts once per site, even when it's reported for two of its views.
+        // CROSS JOIN: looks the order up first, instead of reading the site's every view.
         this.#insertEvent = db.query(
             `INSERT OR IGNORE INTO events (click_id, event_id, ts, name, label, value, currency, props)
              SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
              WHERE (?9 OR (SELECT COUNT(*) FROM events WHERE click_id = ?1) < ${MAX_EVENTS_PER_VIEW})
                AND (?4 <> 'checkout_completed' OR NOT EXISTS (
-                   SELECT 1 FROM events e JOIN clicks c ON c.id = e.click_id
+                   SELECT 1 FROM events e CROSS JOIN clicks c ON c.id = e.click_id
                    WHERE e.name = 'checkout_completed' AND e.event_id = ?2
                      AND c.link_id = (SELECT link_id FROM clicks WHERE id = ?1)))`
         );

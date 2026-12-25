@@ -144,11 +144,11 @@ describe('site events', () => {
 
     test('a purchase counts only with the key', async () => {
         const { handle, events } = setup({});
-        const send = async (authorization?: string, i = 'cs_1') => {
+        const send = async (authorization?: string, i = 'cs_1', value: unknown = 1) => {
             const res = await handle(
                 new Request('https://s.example/_/events', {
                     method: 'POST',
-                    body: batch([{ i, n: 'checkout_completed', p: { value: 1 } }]),
+                    body: batch([{ i, n: 'checkout_completed', p: { value, currency: 'usd' } }]),
                     ...(authorization !== undefined && { headers: { authorization } })
                 })
             );
@@ -160,6 +160,7 @@ describe('site events', () => {
         expect(events).toHaveLength(1);
         expect(await send('Bearer test-events-key-1')).toBe(204);
         expect(await send('Bearer test-events-key-1', '#1002')).toBe(400);
+        expect(await send('Bearer test-events-key-1', 'cs_2', 49.98)).toBe(400);
         expect(events[1]).toMatchObject({ trusted: true, events: [{ id: 'cs_1', value: 1 }] });
     });
 });

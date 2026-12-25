@@ -73,7 +73,8 @@ beforeAll(async () => {
         ['link_click', { label: 'GitHub', url: 'https://github.com/a' }],
         ['link_click', { label: 'GitHub', url: 'https://github.com/b' }],
         ['search_submitted', { label: 'jazz' }],
-        ['product_added_to_cart', { label: 'Jazz', value: 2499, currency: 'USD' }]
+        ['product_added_to_cart', { label: 'Jazz', value: 2499, currency: 'USD' }],
+        ['checkout_started']
     ]);
     await report(cart, 'buyer', 10_000, [['checkout_started']]);
     // Late and out of order: the time so far never goes down.
@@ -122,6 +123,9 @@ describe('site behavior', () => {
             inProgress: 1,
             revenue: [{ currency: 'USD', amount: 3000, orders: 1 }]
         });
+        // The purchase was on /cart, but the visit still bought.
+        const home = await behavior(`&q=${encodeURIComponent('page:=/')}`);
+        expect(home.funnel).toMatchObject({ reachedCheckout: 1, abandoned: 0, inProgress: 0 });
     });
 
     test('links with the same text stay apart; searches and carts are listed', async () => {
@@ -164,6 +168,7 @@ describe('site behavior', () => {
         expect(await search('event:=only_there')).toEqual([]);
         expect(() => savedFilter('-is:bot has:event')).toThrow('event');
         expect(() => savedFilter('event:link_click')).toThrow('event');
+        expect(() => savedFilter('engaged:>=30')).toThrow('engaged');
     });
 
     test('a page can store only so many events', async () => {

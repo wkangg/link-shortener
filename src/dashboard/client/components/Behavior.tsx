@@ -119,7 +119,11 @@ function funnelRows(funnel: CheckoutFunnel): Row[] {
         step('Sessions', funnel.sessions),
         step('Added to cart', funnel.addedToCart, exactTerm('event', 'product_added_to_cart')),
         // Either checkout event: a purchase counts even if its start wasn't reported.
-        step('Reached checkout', funnel.reachedCheckout, 'event:checkout_'),
+        step(
+            'Reached checkout',
+            funnel.reachedCheckout,
+            '(event:=checkout_started || event:=checkout_completed)'
+        ),
         step('Completed checkout', funnel.completed, exactTerm('event', 'checkout_completed'))
     ];
 }
