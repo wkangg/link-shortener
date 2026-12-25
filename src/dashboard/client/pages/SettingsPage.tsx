@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 
 import { api } from '../api.ts';
-import { useToast } from '../components/Toast.tsx';
+import { useCopy } from '../components/Toast.tsx';
 import { WebhooksSection } from '../components/WebhooksSection.tsx';
 import { useConfig } from '../config.tsx';
 import {
@@ -16,7 +16,7 @@ import { useApi } from '../useApi.ts';
 
 export function SettingsPage() {
     const { dashOrigin, shortOrigin, version, reputation, abuseMinScore } = useConfig();
-    const toast = useToast();
+    const copy = useCopy();
     const origin = dashOrigin || location.origin;
     const bookmarklet = `javascript:location.href='${origin}/links?new='+encodeURIComponent(location.href)`;
     const curl = `curl -X POST ${origin}/api/links \\
@@ -29,15 +29,6 @@ export function SettingsPage() {
     useEffect(() => {
         bookmarkletRef.current?.setAttribute('href', bookmarklet);
     }, [bookmarklet]);
-
-    const copy = async (text: string, what: string) => {
-        try {
-            await navigator.clipboard.writeText(text);
-            toast.show(`Copied ${what}`);
-        } catch {
-            toast.show('Clipboard is not available here');
-        }
-    };
 
     return (
         <main className="page prose">
@@ -72,7 +63,7 @@ export function SettingsPage() {
                 <button
                     type="button"
                     className="button small"
-                    onClick={() => void copy(curl, 'command')}
+                    onClick={() => void copy(curl, 'Copied command')}
                 >
                     Copy command
                 </button>
