@@ -468,16 +468,18 @@ function flagCondition(
     }
 }
 
-/** `query.<key>:value`: the click's `?key=` contains the value, or is it with `=`. */
+/** `query.<key>:value`: a value of the click's `?key=` contains the value, or is it with `=`. */
 function paramCondition(key: string, value: string): Condition {
     if (key.length > MAX_PARAM_KEY) throw new BadQueryError('Query parameter name is too long');
     const path = `$."${key}"`;
-    return value.startsWith('=')
-        ? { sql: 'json_extract(c.query, ?) = ? COLLATE NOCASE', params: [path, value.slice(1)] }
-        : {
-              sql: String.raw`json_extract(c.query, ?) LIKE ? ESCAPE '\'`,
-              params: [path, likePattern(value)]
-          };
+    const [matches, operand] = value.startsWith('=')
+        ? ['p.value = ? COLLATE NOCASE', value.slice(1)]
+        : [String.raw`p.value LIKE ? ESCAPE '\'`, likePattern(value)];
+    // One row for a single value, or one for each when the key was repeated.
+    return {
+        sql: `EXISTS (SELECT 1 FROM json_each(c.query, ?) p WHERE ${matches})`,
+        params: [path, operand]
+    };
 }
 
 function termCondition(

@@ -316,8 +316,8 @@ export interface EnrichOptions {
 }
 
 export function enrichClick(click: RawClick, opts: EnrichOptions): ClickRow {
-    // A repeated key is recorded with its first value, which is also what the destination
-    // reads from it with `searchParams.get`.
+    // A repeated UTM tag is recorded with its first value, which is also what the destination
+    // reads from it with `searchParams.get`. Other parameters keep them all.
     const params = new URLSearchParams(click.query);
     const destinationParams = URL.parse(click.url)?.searchParams;
     const utm = {} as Record<UtmKey, string | null>;
@@ -594,12 +594,17 @@ function timezone(value: string): string | null {
     return TIMEZONE_RE.test(trimmed) && trimmed.length <= 64 ? trimmed : null;
 }
 
+/** The non-UTM parameters as JSON. A key with several different values has them in an array. */
 function otherParams(params: Iterable<[string, string]>): string | null {
-    const out: Record<string, string> = Object.create(null);
+    const out: Record<string, string | string[]> = Object.create(null);
     let count = 0;
-    for (const [key, value] of params) {
-        if (UTM_SET.has(key) || key === '' || Object.hasOwn(out, key)) continue;
-        out[key.slice(0, 64)] = value.slice(0, MAX_VALUE);
+    for (const [key, full] of params) {
+        if (UTM_SET.has(key) || key === '') continue;
+        const name = key.slice(0, 64);
+        const value = full.slice(0, MAX_VALUE);
+        const stored = [out[name] ?? []].flat();
+        if (stored.includes(value)) continue;
+        out[name] = stored.length > 0 ? [...stored, value] : value;
         if (++count >= MAX_PARAMS) break;
     }
     return count > 0 ? JSON.stringify(out) : null;

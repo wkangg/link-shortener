@@ -90,7 +90,11 @@ export function filterCondition(filter: string): { group: string; condition: Con
             condition:
                 eq === -1
                     ? { sql: 'json_extract(c.query, ?) IS NOT NULL', params: [path] }
-                    : { sql: 'json_extract(c.query, ?) = ?', params: [path, value.slice(eq + 1)] }
+                    : {
+                          // One row for a single value, or one for each in an array.
+                          sql: 'EXISTS (SELECT 1 FROM json_each(c.query, ?) p WHERE p.value = ?)',
+                          params: [path, value.slice(eq + 1)]
+                      }
         };
     }
     if (isColumnDimension(dim)) {
@@ -286,10 +290,13 @@ export class Stats {
             const keyColumn = dim.startsWith('param-bytes:') ? 'hex(j.key)' : 'j.key';
             rows = this.#db
                 .query<{ value: string; clicks: number; visitors: number }, Param[]>(
-                    `SELECT j.value AS value, ${agg}
-                     FROM clicks c, json_each(c.query) j
-                     WHERE ${keyColumn} = ? AND j.value IS NOT NULL AND ${where.sql}
-                     GROUP BY j.value ORDER BY clicks DESC, value IS NULL, value LIMIT ?`
+                    // A repeated key's values are an array; a single one is wrapped to match.
+                    `SELECT v.value AS value, ${agg}
+                     FROM clicks c, json_each(c.query) j,
+                        json_each(CASE j.type WHEN 'array' THEN j.value
+                                  ELSE json_array(j.value) END) v
+                     WHERE ${keyColumn} = ? AND v.value IS NOT NULL AND ${where.sql}
+                     GROUP BY v.value ORDER BY clicks DESC, v.value LIMIT ?`
                 )
                 .all(key, ...where.params, lim);
         } else if (isColumnDimension(dim)) {

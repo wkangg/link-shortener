@@ -169,7 +169,7 @@ describe('redirect handler', () => {
             utm_source: location.searchParams.get('utm_source'),
             utm_medium: location.searchParams.get('utm_medium'),
             utm_term: null,
-            query: JSON.stringify({ ref: location.searchParams.get('ref') }),
+            query: JSON.stringify({ ref: location.searchParams.getAll('ref') }),
             source: 'QR',
             via_qr: 1
         });
