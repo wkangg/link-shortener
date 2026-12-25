@@ -56,8 +56,8 @@ function checkoutFunnel(
             // The sums are null over no sessions; `visitors` is then 0 and they aren't used.
             `SELECT COUNT(*) AS visitors, SUM(cart) AS addedToCart,
                     SUM(started IS NOT NULL OR done) AS reachedCheckout, SUM(done) AS completed,
-                    SUM(NOT bought AND started < ?) AS abandoned,
-                    SUM(NOT bought AND started >= ?) AS inProgress
+                    SUM(NOT bought AND started IS NOT NULL AND started < ?) AS abandoned,
+                    SUM(NOT bought AND started IS NOT NULL AND started >= ?) AS inProgress
              FROM (SELECT MAX(e.name = 'product_added_to_cart') AS cart,
                           MAX(CASE WHEN e.name = 'checkout_started' THEN e.ts END) AS started,
                           MAX(e.name = 'checkout_completed') AS done,

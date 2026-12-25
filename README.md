@@ -267,7 +267,7 @@ curl https://s.example/_/events -H "Authorization: Bearer $EVENTS_KEY" \
   -d '{"v":"<view>","e":[{"i":"<order id>","n":"checkout_completed","p":{"value":4998,"currency":"USD"}}]}'
 ```
 
-An order id (letters, digits, `-` and `_`) counts once per site, however often it's sent. Retry after a 503 or a network error; a 400 means the event isn't valid (a purchase needs a whole-number `value` and a `currency`). An event for a view that isn't known, such as a deleted pixel's, is ignored. A checkout is **abandoned** when an hour passes without a purchase in that session. Buyers whose browser blocks the script aren't counted, so your payment provider's total can be higher.
+An order id (letters, digits, `-` and `_`) counts once per site, however often it's sent. Retry after a 5xx answer or a network error; a 400 means the event isn't valid (a purchase needs a whole-number `value` and a `currency`). An event for a view that isn't known, such as a deleted pixel's, is ignored. A checkout is **abandoned** when an hour passes without a purchase in that session. Buyers whose browser blocks the script aren't counted, so your payment provider's total can be higher.
 
 Clicking an event searches for the visits that had it: `event:checkout_started -event:checkout_completed` lists checkouts without a purchase, including ones still in progress. `engaged:>=30` and `session:` search by seconds on the page and by visit. Events aren't in the CSV export or webhooks, and a webhook can't filter by them or by `engaged:`.
 
