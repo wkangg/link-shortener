@@ -137,16 +137,21 @@ describe('StatsReader pool', () => {
         try {
             // Workers start only once there's something to ask.
             expect(reader.workers).toBe(0);
-            const started = performance.now();
             const slow = [reader.summary(q({ q: 'slow!' })), reader.summary(q({ q: 'slow!' }))];
             // A third waits its turn rather than starting a worker past the limit.
             const third = reader.top(q(), 'country', 10);
             expect(reader.workers).toBe(2);
             await Promise.all(slow);
-            // Two slow queries, side by side.
-            expect(performance.now() - started).toBeLessThan(2 * SLOW_MS);
             const { rows } = await third;
             expect(rows).toHaveLength(1);
+
+            // Both workers have started, so a quick query passes a slow one asked before it.
+            const answered: string[] = [];
+            await Promise.all([
+                reader.summary(q({ q: 'slow!' })).then(() => answered.push('slow')),
+                reader.summary(q()).then(() => answered.push('quick'))
+            ]);
+            expect(answered).toEqual(['quick', 'slow']);
         } finally {
             await reader.stop();
             db.close();
@@ -175,7 +180,6 @@ describe('StatsReader pool', () => {
         click.run(1000, 'CA', 'Firefox', 'v1');
         const reader = new StatsReader(db, { abuseMinScore: 25, workers: 1, script });
         try {
-            const started = performance.now();
             const first = reader.summary(q({ q: 'slow!' }));
             const gone = new AbortController();
             const dropped = reader.for(gone.signal).summary(q({ q: 'slow!' }));
@@ -183,9 +187,11 @@ describe('StatsReader pool', () => {
             gone.abort();
             await rejects(dropped, /abort/i);
             await first;
+            // Timed from here, so a worker slow to start doesn't count.
+            const free = performance.now();
             expect(await next).toMatchObject({ clicks: 1 });
             // The dropped query never held the worker.
-            expect(performance.now() - started).toBeLessThan(2 * SLOW_MS);
+            expect(performance.now() - free).toBeLessThan(SLOW_MS);
 
             // A query whose request is still there runs as usual.
             const kept = new AbortController();

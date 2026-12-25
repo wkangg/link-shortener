@@ -324,13 +324,4 @@ export class VpnLists {
         if (this.#timer) clearInterval(this.#timer);
         this.#timer = null;
     }
-
-    get stats() {
-        return Object.fromEntries(
-            [...this.#lists].map(([name, l]) => [
-                name,
-                { ranges: l.ranges.size, fetchedAt: l.fetchedAt }
-            ])
-        );
-    }
 }

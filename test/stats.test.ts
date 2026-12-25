@@ -243,6 +243,25 @@ describe('top', () => {
     });
 });
 
+test('every value of a repeated parameter is counted, filtered and searched', () => {
+    const query = q({ from: T0 + 12 * DAY, to: T0 + 13 * DAY });
+    const insert = db.query('INSERT INTO clicks (link_id, ts, query) VALUES (1, ?, ?)');
+    insert.run(T0 + 12 * DAY, '{"tag":["red","blue"]}');
+    insert.run(T0 + 12 * DAY, '{"tag":"red"}');
+    const clicks = (extra: Partial<StatsQuery>) => stats.summary({ ...query, ...extra }).clicks;
+
+    // Two clicks have the key, however many values each gave it.
+    expect(stats.top(query, 'param').rows.map(r => [r.value, r.clicks])).toEqual([['tag', 2]]);
+    expect(stats.top(query, 'param:tag').rows.map(r => [r.value, r.clicks])).toEqual([
+        ['red', 2],
+        ['blue', 1]
+    ]);
+    expect(clicks({ filters: ['param:tag=blue'] })).toBe(1);
+    expect(clicks({ q: 'query.tag:=red' })).toBe(2);
+    expect(clicks({ q: 'query.tag:lu' })).toBe(1);
+    expect(clicks({ q: '-query.tag:=blue' })).toBe(1);
+});
+
 describe('filters', () => {
     test('narrow every query; same-dimension filters are OR-ed', () => {
         expect(stats.summary(q({ filters: ['country:CA'] })).clicks).toBe(3);

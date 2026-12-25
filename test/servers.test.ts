@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from 'bun:test';
+import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 
 import { MAX_SIGNALS_BODY } from '../src/redirect/interstitial.ts';
 import { testApp } from './helpers.ts';
@@ -45,5 +45,26 @@ describe('redirect server', () => {
     ] as const)('signals bodies over the limit get 413 (%s)', async (_, body) => {
         const res = await fetch(new URL('/_/signals', t.app.short.url), { method: 'POST', body });
         expect(res.status).toBe(413);
+    });
+});
+
+describe('background work', () => {
+    test('a database error in the reputation backfill doesn’t escape its timer', async () => {
+        const intervals = spyOn(globalThis, 'setInterval');
+        const logged = spyOn(console, 'error').mockImplementation(() => {});
+        const app = testApp({ checkIp: () => new Promise(() => {}) });
+        try {
+            const backfill = intervals.mock.calls.find(([, ms]) => ms === 6 * 3_600_000)?.[0];
+            if (typeof backfill !== 'function') throw new Error('No backfill timer');
+            // Every write now fails, as on a full disk or behind a long lock.
+            app.db.run('PRAGMA query_only = ON');
+            expect(() => backfill()).not.toThrow();
+            expect(logged).toHaveBeenCalledTimes(1);
+        } finally {
+            app.db.run('PRAGMA query_only = OFF');
+            intervals.mockRestore();
+            logged.mockRestore();
+            await app.close();
+        }
     });
 });

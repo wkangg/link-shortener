@@ -144,8 +144,9 @@ function temporaryDownload(
             try {
                 const chunk = await read();
                 if (!chunk || chunk.done) {
-                    controller.close();
+                    // First, so an export started as soon as this one ends isn't refused.
                     await cleanup();
+                    controller.close();
                 } else controller.enqueue(chunk.value);
             } catch (error) {
                 controller.error(error);
@@ -494,6 +495,9 @@ export function apiRoutes(deps: ApiDeps) {
                     released = true;
                     try {
                         await output?.close();
+                    } catch (error) {
+                        // Every row may already be sent, so this mustn't fail the download.
+                        console.error('[export] could not close the CSV file', error);
                     } finally {
                         csvExportActive = false;
                     }

@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 
 import { ClickBuffer, type ReverseDns } from '../src/analytics/clicks.ts';
 import { backfillDatacenterHostnames } from '../src/analytics/datacenter.ts';
@@ -229,6 +229,74 @@ describe('IpReputation', () => {
         await settle();
         expect(again.stats).toMatchObject({ known: 2, queued: 1, inFlight: 0 });
         again.stop();
+    });
+
+    test('a database error while counting the quota is retried, not thrown', async () => {
+        let now = T0;
+        const t = setup({ dailyLimit: 1, now: () => now });
+        const timers = spyOn(globalThis, 'setTimeout');
+        const errors = spyOn(console, 'error').mockImplementation(() => {});
+        /** Runs the latest timer that resumes the queue, as if its time had come. */
+        const resume = () => {
+            const run = timers.mock.calls.findLast(([, ms]) => (ms ?? 0) >= 60_000)?.[0];
+            if (typeof run !== 'function') throw new Error('No resume timer');
+            run();
+        };
+        try {
+            t.reputation.request(ABUSER);
+            t.reputation.request(HOME);
+            await settle();
+            expect(t.checked).toEqual([ABUSER]);
+
+            // The next day starts with a database error, so the new count can't be read.
+            now += 24 * HOUR;
+            t.db.run('ALTER TABLE ip_reputation RENAME TO away');
+            expect(resume).not.toThrow();
+            expect(errors).toHaveBeenCalledTimes(1);
+            expect(timers.mock.calls.at(-1)?.[1]).toBe(60_000);
+
+            // A new IP doesn't try again before the minute is up.
+            t.db.run('ALTER TABLE away RENAME TO ip_reputation');
+            t.reputation.request(HOSTING);
+            await settle();
+            expect(t.checked).toEqual([ABUSER]);
+
+            // Yesterday's used-up quota must not count as today's.
+            now += 60_000;
+            resume();
+            await settle();
+            expect(t.checked).toEqual([ABUSER, HOME]);
+        } finally {
+            t.reputation.stop();
+            timers.mockRestore();
+            errors.mockRestore();
+        }
+    });
+
+    test('lookups start after the click flush, not inside its transaction', async () => {
+        const t = setup();
+        const inside: boolean[] = [];
+        const reputation = new IpReputation(t.db, {
+            check: () => {
+                inside.push(t.db.inTransaction);
+                return Promise.reject(new Error('not needed'));
+            }
+        });
+        const errors = spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const clicks = new ClickBuffer(t.db, {
+                shortHost: 's.example',
+                salt: 'salt',
+                reputation
+            });
+            clicks.push(click(ABUSER));
+            clicks.flush();
+            await settle();
+            expect(inside).toEqual([false]);
+        } finally {
+            reputation.stop();
+            errors.mockRestore();
+        }
     });
 
     test('a rate limit pauses lookups and keeps the IP queued', async () => {

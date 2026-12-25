@@ -537,9 +537,9 @@ export function interstitialHtml(
 ): string {
     const href = escapeHtml(destination);
     // Warm the destination connection while Complete mode collects signals.
-    const url = complete ? URL.parse(destination) : null;
+    const url = URL.parse(destination);
     const hint =
-        url && (url.protocol === 'https:' || url.protocol === 'http:')
+        complete && url && (url.protocol === 'https:' || url.protocol === 'http:')
             ? `<link rel="preconnect" href="${escapeHtml(url.origin)}">`
             : '';
     const visible = blank
@@ -547,7 +547,7 @@ export function interstitialHtml(
         : `<title>Redirecting…</title>
 <style>body{font:15px system-ui,sans-serif;color:#666;display:grid;place-items:center;min-height:90vh;margin:0}a{color:inherit}</style>
 </head><body>
-<p>Redirecting to <a href="${href}">${escapeHtml(url?.host ?? hostOf(destination))}</a>…</p>`;
+<p>Redirecting to <a href="${href}">${escapeHtml(url?.host ?? destination)}</a>…</p>`;
     return `<!doctype html>
 <html><head><meta charset="utf-8">${hint}
 <meta name="robots" content="noindex">
@@ -570,12 +570,4 @@ ${visible}
  */
 export function trackerJs(token: string, signalsUrl: string): string {
     return `(function(){var D=null,T=${jsString(token)},P=${jsString(signalsUrl)},C=0,begun=false;function early(){if(begun)return;begun=true;var b=JSON.stringify({t:T,partial:true});if(!(navigator.sendBeacon&&navigator.sendBeacon(P,b)))fetch(P,{method:'POST',body:b,keepalive:true}).catch(function(){})}addEventListener('pagehide',early);document.addEventListener('freeze',early);document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden')early()});function start(){if(begun)return;begun=true;${PLAIN_SCRIPT}}function r(){if(document.readyState!=='complete')return addEventListener('load',r,{once:true});if(window.requestIdleCallback)requestIdleCallback(start,{timeout:2000});else setTimeout(start,1)}r()})();`;
-}
-
-function hostOf(url: string): string {
-    try {
-        return new URL(url).host;
-    } catch {
-        return url;
-    }
 }

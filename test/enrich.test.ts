@@ -586,6 +586,18 @@ describe('enrichClick', () => {
         });
     });
 
+    test('a repeated param keeps each different value; a repeated UTM tag its first', () => {
+        const row = enrichClick(
+            { ...base, query: 'tag=redder&utm_source=a&tag=red&v=1&tag=red&utm_source=b' },
+            opts
+        );
+        expect(row).toMatchObject({ utm_source: 'a', query: '{"tag":["redder","red"],"v":"1"}' });
+        // A key can't grow without limit: 20 values in all, across every key.
+        const many = Array.from({ length: 50 }, (_, i) => `n=${i}`).join('&');
+        const { query } = enrichClick({ ...base, query: many }, opts);
+        expect((JSON.parse(query ?? '') as { n: string[] }).n).toHaveLength(20);
+    });
+
     test('params named like Object methods are kept', () => {
         const row = enrichClick({ ...base, query: 'toString=1&constructor=2&__proto__=3' }, opts);
         expect(row.query).toBe('{"toString":"1","constructor":"2","__proto__":"3"}');

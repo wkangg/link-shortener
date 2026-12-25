@@ -75,7 +75,14 @@ export function startApp(opts: AppOptions) {
     // The servers are up by then: reclassify a batch at a time, letting redirects in between.
     vpnLists.start(() => classifier.allInTurns());
     const backfill = reputation
-        ? setInterval(() => reputation.backfill(), BACKFILL_INTERVAL_MS)
+        ? setInterval(() => {
+              try {
+                  reputation.backfill();
+              } catch (error) {
+                  // Uncaught, a database error here would end the process.
+                  console.error('[reputation] backfill failed, will retry:', error);
+              }
+          }, BACKFILL_INTERVAL_MS)
         : null;
     backfill?.unref();
 

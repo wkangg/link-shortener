@@ -53,6 +53,7 @@ const KEEP_MS = 90 * DAY;
 const MAX_TEXT = 200;
 const MAX_QUEUE = 5000;
 const ERROR_LOG_INTERVAL_MS = 60_000;
+const DATABASE_RETRY_MS = 60_000;
 
 /** AbuseIPDB's /check endpoint, with a timeout. `baseUrl` is for tests. */
 export function createAbuseIpdb(
@@ -198,7 +199,9 @@ export class IpReputation implements ClickAnnotator {
         const known = this.#known.get(ip);
         if (known && this.#now() - known.checkedAt <= this.#ttl) return false;
         this.#queued.add(ip);
-        this.#pump();
+        // Not now: `annotate` runs inside the click flush's transaction, and an error there must
+        // reach the flush. SQLite may have rolled back, and going on would store clicks twice.
+        queueMicrotask(() => this.#pump());
         return true;
     }
 
@@ -278,8 +281,17 @@ export class IpReputation implements ClickAnnotator {
                 this.#resumeAt(this.#pausedUntil);
                 return;
             }
-            if (!this.#hasQuota(now)) {
-                this.#resumeAt((Math.floor(now / DAY) + 1) * DAY);
+            try {
+                if (!this.#hasQuota(now)) {
+                    this.#resumeAt((Math.floor(now / DAY) + 1) * DAY);
+                    return;
+                }
+            } catch (error) {
+                // This also runs from a timer and after a lookup, where a database error
+                // would end the process. Pausing keeps each new IP from trying again at once.
+                this.#log(error);
+                this.#pausedUntil = now + DATABASE_RETRY_MS;
+                this.#resumeAt(this.#pausedUntil);
                 return;
             }
             const ip = this.#queued.values().next().value;
@@ -303,8 +315,8 @@ export class IpReputation implements ClickAnnotator {
         const day = Math.floor(now / DAY);
         if (day !== this.#day) {
             // Counted from the table, so a restart doesn't reset the day's usage.
-            this.#day = day;
             this.#used = this.#checkedSince.get(day * DAY)?.n ?? 0;
+            this.#day = day;
         }
         return this.#used < this.#dailyLimit;
     }

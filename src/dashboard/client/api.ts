@@ -52,8 +52,16 @@ async function request<T>(
         if (write) forgetKept();
     });
     if (res.status === 204) return undefined as T;
-    const data: unknown = await res.json().catch(() => ({ error: res.statusText }));
-    if (!res.ok) throw new ApiRequestError(res.status, data as ApiError);
+    const data: unknown = await res.json().catch(() => null);
+    // Something in front of the API can answer for it: a proxy's error, or a sign-in page
+    // with status 200. Neither is a success, or has the API's own error message.
+    if (!res.ok || data === null) {
+        const body = data as Partial<ApiError> | null;
+        throw new ApiRequestError(res.status, {
+            ...body,
+            error: body?.error || `Unexpected answer from the server (${res.status})`
+        });
+    }
     return data as T;
 }
 

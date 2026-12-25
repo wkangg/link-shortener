@@ -6,7 +6,7 @@ import { api, ApiRequestError } from '../api.ts';
 import { Dialog, DialogClose, type DialogHandle } from './Dialog.tsx';
 import { LinkPicker, type PickedLink } from './LinkPicker.tsx';
 import { clickSyntax, SearchBox, type SearchSyntax } from './SearchBox.tsx';
-import { useToast } from './Toast.tsx';
+import { useCopy } from './Toast.tsx';
 
 /** The click search, with value suggestions from the last 30 days of clicks. */
 function filterSyntax(): SearchSyntax {
@@ -250,15 +250,7 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
 
 /** Shows a signing secret once, with a copy button. */
 export function SecretDialog({ secret, onClose }: { secret: string; onClose: () => void }) {
-    const toast = useToast();
-    const copy = async () => {
-        try {
-            await navigator.clipboard.writeText(secret);
-            toast.show('Copied secret');
-        } catch {
-            toast.show('Clipboard is not available here');
-        }
-    };
+    const copy = useCopy();
     return (
         <Dialog title="Signing secret" onClose={onClose}>
             <p>
@@ -267,7 +259,11 @@ export function SecretDialog({ secret, onClose }: { secret: string; onClose: () 
             </p>
             <pre className="code">{secret}</pre>
             <div className="button-row spread">
-                <button type="button" className="button" onClick={() => void copy()}>
+                <button
+                    type="button"
+                    className="button"
+                    onClick={() => void copy(secret, 'Copied secret')}
+                >
                     Copy secret
                 </button>
                 <DialogClose className="button primary">Done</DialogClose>

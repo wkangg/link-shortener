@@ -1558,7 +1558,12 @@ function discordPipeline(resolve?: ResolveHost) {
         filter: null
     });
     p.clock.now = Date.now() + 1;
-    return { ...p, link, endpointId: endpoint };
+    /** Clicks are due by the real clock, so this one must not be behind it after them. */
+    const click = (...clicks: RawClick[]) => {
+        p.click(...clicks);
+        p.clock.now = Math.max(p.clock.now, Date.now() + 1);
+    };
+    return { ...p, click, link, endpointId: endpoint };
 }
 
 const embedsOf = (body: string | undefined) => (JSON.parse(body ?? '{}') as DiscordMessage).embeds;
@@ -1581,7 +1586,6 @@ describe('discord delivery', () => {
         p.click(raw(p.link.id));
         await p.deliverer.tick();
         p.click(raw(p.link.id), raw(p.link.id));
-        p.clock.now = Date.now() + 1;
         await p.deliverer.tick();
         expect(p.requests).toHaveLength(1);
         p.clock.now += DISCORD_INTERVAL_MS;

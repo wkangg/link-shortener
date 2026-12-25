@@ -347,10 +347,10 @@ export function inconsistencies(c: ClickHistoryRow): string[] {
 }
 
 /** "k=v, k=v". */
-function pairs(record: Record<string, string> | null): string | null {
+function pairs(record: Record<string, string | string[]> | null): string | null {
     if (!record) return null;
     return Object.entries(record)
-        .map(([key, value]) => `${key}=${value}`)
+        .flatMap(([key, values]) => [values].flat().map(value => `${key}=${value}`))
         .join(', ');
 }
 

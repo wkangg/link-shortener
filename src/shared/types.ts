@@ -313,8 +313,8 @@ export interface ClickHistoryRow {
     visitorHash: string | null;
     /** UTM tags by name without the prefix, e.g. { source: "newsletter" }. */
     utm: Record<string, string> | null;
-    /** Other query parameters on the short link. */
-    query: Record<string, string> | null;
+    /** Other query parameters on the short link; an array when one was repeated. */
+    query: Record<string, string | string[]> | null;
     /** The whole Accept-Language header. */
     acceptLanguage: string | null;
     /** The IP's timezone (CF-Timezone); `timezone` is the browser's once it reports. */

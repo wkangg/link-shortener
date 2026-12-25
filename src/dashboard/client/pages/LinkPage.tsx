@@ -72,7 +72,12 @@ export function LinkPage({
     const site = link.kind === 'pixel';
 
     const toggleArchived = async () => {
-        await api.updateLink(link.id, { archived: !link.archived });
+        try {
+            await api.updateLink(link.id, { archived: !link.archived });
+        } catch (error) {
+            toast.show(error instanceof ApiRequestError ? error.message : String(error));
+            return;
+        }
         toast.show(
             link.archived
                 ? 'Restored'

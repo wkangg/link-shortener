@@ -1,5 +1,5 @@
 name: CI
-on: [push]
+on: [push, pull_request]
 
 permissions:
     contents: read
@@ -10,6 +10,8 @@ concurrency:
 
 jobs:
     check:
+        # A pull request from this repository was already checked by its push; one from a fork wasn't.
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@v4
@@ -29,6 +31,7 @@ jobs:
               run: bun test
 
     e2e:
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
         runs-on: ubuntu-latest
         timeout-minutes: 10
         steps:
