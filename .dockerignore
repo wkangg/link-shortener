@@ -5,5 +5,6 @@ data
 .env
 .env.*
 test
+test-results
 bench
 *.md

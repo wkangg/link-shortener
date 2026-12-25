@@ -11,9 +11,15 @@ export const DASH = 'https://dash.example';
  * Both servers on random ports, an in-memory database, and switchable auth.
  * IP reputation is off unless a `checkIp` stub is passed. Webhooks go to
  * `webhookFetch` (204 by default) and only on `app.webhooks.tick()`.
+ * `env` overrides the test configuration.
  */
 export function testApp(
-    opts: { checkIp?: CheckIp; webhookFetch?: WebhookFetch; file?: string } = {}
+    opts: {
+        checkIp?: CheckIp;
+        webhookFetch?: WebhookFetch;
+        file?: string;
+        env?: Record<string, string>;
+    } = {}
 ) {
     const db = openDatabase(opts.file ?? ':memory:');
     const config = loadConfig({
@@ -22,7 +28,8 @@ export function testApp(
         DASH_PORT: '0',
         SHORT_ORIGIN: 'https://s.example',
         DASH_ORIGIN: 'https://DASH.example:443/',
-        VISITOR_SALT: 'test-salt-test-salt'
+        VISITOR_SALT: 'test-salt-test-salt',
+        ...opts.env
     });
     const auth: { identity: Identity | null } = { identity: { subject: 'me@example.com' } };
     const app = startApp({

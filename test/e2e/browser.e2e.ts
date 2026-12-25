@@ -1,0 +1,268 @@
+// Smoke tests in a real Chromium: the dashboard's main flows, and the tracking script,
+// whose probes, beacons and navigation the unit tests can only fake.
+// Run with `bun run test:e2e`. The name keeps it out of `bun test`, which needs no browser.
+// A failed test leaves a screenshot and a trace in test-results/.
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { mkdirSync, rmSync } from 'node:fs';
+import path from 'node:path';
+
+import { type Browser, type BrowserContextOptions, chromium, type Page } from 'playwright';
+
+import { scriptSnippet } from '../../src/dashboard/client/siteSnippet.ts';
+import type { Link } from '../../src/shared/types.ts';
+import { testApp } from '../helpers.ts';
+
+const RESULTS = path.join(import.meta.dir, '..', '..', 'test-results');
+const FIREFOX = 'Mozilla/5.0 (X11; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/132.0';
+const SAFARI =
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15';
+
+// The tracking script reports to the host it was loaded from, over this origin's protocol.
+const t = testApp({ env: { SHORT_ORIGIN: 'http://localhost' } });
+const shortOrigin = `http://localhost:${t.app.short.port}`;
+const dashOrigin = `http://localhost:${t.app.dash.port}`;
+
+/** Where links lead, and the tracked site. Links can't point at the short host, so not localhost. */
+let siteHtml = '';
+const site = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: () =>
+        new Response(`<!doctype html><title>Landed</title><h1>Landed</h1>${siteHtml}`, {
+            headers: { 'Content-Type': 'text/html' }
+        })
+});
+const siteOrigin = `http://127.0.0.1:${site.port}`;
+
+/**
+ * Well under test:e2e's --timeout, which kills the browser: capturing a page that's
+ * stuck in a loop takes about 10 s more.
+ */
+const DEADLINE_MS = 20_000;
+
+let browser: Browser;
+let userAgent = '';
+
+beforeAll(async () => {
+    rmSync(RESULTS, { recursive: true, force: true });
+    browser = await chromium.launch({
+        args: [
+            // Nothing leaves this machine, not even through a configured proxy.
+            '--proxy-server=direct://',
+            '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'
+        ]
+    });
+    // Headless Chrome names itself in its user agent, and bots skip the tracking page.
+    const page = await browser.newPage();
+    const headless = await page.evaluate(() => navigator.userAgent);
+    userAgent = headless.replace('Headless', '');
+    await page.close();
+});
+
+afterAll(async () => {
+    await browser?.close();
+    await site.stop(true);
+    await t.close();
+});
+
+/** Runs a test in its own browser page. Fails on uncaught page errors too. */
+async function withPage(
+    name: string,
+    run: (page: Page) => Promise<void>,
+    options: BrowserContextOptions = {}
+) {
+    const context = await browser.newContext({ userAgent, ...options });
+    context.setDefaultTimeout(10_000);
+    await context.tracing.start({ screenshots: true, snapshots: true });
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.stack ?? error.message));
+    try {
+        await Promise.race([
+            run(page),
+            Bun.sleep(DEADLINE_MS).then(() => {
+                throw new Error(`Not done after ${DEADLINE_MS / 1000} s`);
+            })
+        ]);
+        if (errors.length > 0) throw new Error('Uncaught page errors');
+    } catch (error) {
+        const file = path.join(RESULTS, name);
+        mkdirSync(RESULTS, { recursive: true });
+        // Best effort: a crashed page shouldn't hide the real failure.
+        await page
+            .screenshot({ path: `${file}.png`, fullPage: true, timeout: 3000 })
+            .catch(() => {});
+        await context.tracing.stop({ path: `${file}.zip` }).catch(() => {});
+        console.error(
+            `Page: ${page.url()}\nScreenshot and trace (those that could be saved): ${file}.{png,zip}`
+        );
+        // Often the cause of the failure above.
+        if (errors.length > 0) console.error(`Uncaught page errors:\n${errors.join('\n')}`);
+        throw error;
+    } finally {
+        await context.close();
+    }
+}
+
+async function createLink(body: Record<string, unknown>): Promise<Link> {
+    const res = await t.api('/api/links', { method: 'POST', body: JSON.stringify(body) });
+    expect(res.status).toBe(201);
+    return (await res.json()) as Link;
+}
+
+interface Report {
+    js: number | null;
+    screen: string | null;
+    page: string | null;
+}
+
+/** The link's only click, once the browser's report for it has arrived. */
+async function reportFor(link: Link): Promise<Report> {
+    const deadline = Date.now() + 10_000;
+    for (;;) {
+        t.app.clicks.flush();
+        const rows = t.db
+            .query<Report, [number]>('SELECT js, screen, page FROM clicks WHERE link_id = ?')
+            .all(link.id);
+        if (rows.length === 1 && rows[0]?.js) return rows[0];
+        if (Date.now() > deadline)
+            throw new Error(`No report arrived. Clicks: ${JSON.stringify(rows)}`);
+        await Bun.sleep(50);
+    }
+}
+
+describe('dashboard', () => {
+    test('creates, edits and deletes a link', () =>
+        withPage('link-crud', async page => {
+            await page.goto(`${dashOrigin}/links`);
+            await page.getByLabel('Long URL').fill(`${siteOrigin}/first`);
+            await page.getByLabel('Custom slug (optional)').fill('smoke');
+            await page.getByRole('button', { name: 'Shorten' }).click();
+
+            const row = page.getByRole('listitem').filter({ hasText: `${siteOrigin}/first` });
+            await row.waitFor();
+            const before = await t.click('/smoke');
+            expect(before.headers.get('location')).toBe(`${siteOrigin}/first`);
+
+            await row.getByRole('button', { name: 'Edit', exact: true }).click();
+            const editor = page.getByRole('dialog');
+            await editor.getByLabel('Destination').fill(`${siteOrigin}/second`);
+            await editor.getByLabel('Title').fill('Smoke test');
+            await editor.getByRole('button', { name: 'Save changes' }).click();
+            await editor.waitFor({ state: 'detached' });
+
+            const edited = page.getByRole('listitem').filter({ hasText: 'Smoke test' });
+            await edited.waitFor();
+            const after = await t.click('/smoke');
+            expect(after.headers.get('location')).toBe(`${siteOrigin}/second`);
+
+            await edited.getByRole('button', { name: 'Edit', exact: true }).click();
+            await editor.getByRole('button', { name: 'Delete link' }).click();
+            await editor.getByRole('button', { name: 'Delete', exact: true }).click();
+            await edited.waitFor({ state: 'detached' });
+            const deleted = await t.click('/smoke');
+            expect(deleted.status).toBe(404);
+        }));
+
+    test('searches click history and removes the filter', () =>
+        withPage('history-search', async page => {
+            await createLink({ url: siteOrigin, slug: 'history' });
+            await t.click('/history', { 'user-agent': FIREFOX });
+            await t.click('/history', { 'user-agent': SAFARI });
+            t.app.clicks.flush();
+
+            await page.goto(`${dashOrigin}/links/history`);
+            const history = page.getByRole('region', { name: 'Click history' });
+            const count = history.getByRole('status');
+            await count.getByText('2 clicks', { exact: true }).waitFor();
+
+            await history.getByRole('combobox', { name: /search/i }).fill('browser:firefox');
+            await count.getByText('1 result', { exact: true }).waitFor();
+            const rows = history.locator('tbody tr');
+            expect(await rows.count()).toBe(1);
+            expect(await rows.textContent()).toContain('Firefox');
+
+            await page.getByRole('button', { name: /^Remove filter/ }).click();
+            await count.getByText('2 clicks', { exact: true }).waitFor();
+            expect(await rows.count()).toBe(2);
+        }));
+});
+
+describe('tracking page', () => {
+    test('speed mode forwards and still reports', () =>
+        withPage('speed', async page => {
+            const link = await createLink({
+                url: `${siteOrigin}/?a=1`,
+                slug: 'speed',
+                trackDevice: true
+            });
+            const order: string[] = [];
+            page.on('request', request => {
+                if (request.url() === `${shortOrigin}/_/signals`) order.push('report');
+                if (request.url().startsWith(siteOrigin)) order.push('forward');
+            });
+            await page.goto(`${shortOrigin}/speed?utm_source=smoke`);
+            await page.waitForURL(`${siteOrigin}/?a=1&utm_source=smoke`);
+            // By the script, not the fallback meta refresh, which comes after the report.
+            expect(order[0]).toBe('forward');
+            // A fast destination can cut the slow checks short, but not the synchronous ones.
+            const report = await reportFor(link);
+            expect(report.screen).toMatch(/^\d+x\d+@/);
+        }));
+
+    test('complete mode reports before it forwards', () =>
+        withPage('complete', async page => {
+            const link = await createLink({
+                url: `${siteOrigin}/`,
+                slug: 'complete',
+                trackDevice: true,
+                trackMode: 'complete'
+            });
+            const order: string[] = [];
+            page.on('request', request => {
+                if (request.url() === `${shortOrigin}/_/signals`) order.push('report');
+                if (request.url() === `${siteOrigin}/`) order.push('forward');
+            });
+            // Without the fallback meta refresh, so only the script can forward.
+            let stripped = false;
+            await page.route(`${shortOrigin}/complete`, async route => {
+                const response = await route.fetch({ maxRedirects: 0 });
+                const html = await response.text();
+                const body = html.replace(/<meta http-equiv="refresh"[^>]*>/, '');
+                stripped = body !== html;
+                await route.fulfill({ response, body });
+            });
+            await page.goto(`${shortOrigin}/complete`);
+            expect(stripped).toBe(true);
+            await page.waitForURL(`${siteOrigin}/`);
+            expect(order).toEqual(['report', 'forward']);
+            const report = await reportFor(link);
+            expect(report.screen).toMatch(/^\d+x\d+@/);
+        }));
+
+    test('forwards with JavaScript off', () =>
+        withPage(
+            'no-javascript',
+            async page => {
+                await createLink({ url: `${siteOrigin}/`, slug: 'nojs', trackDevice: true });
+                const res = await page.goto(`${shortOrigin}/nojs`);
+                // The tracking page itself, not a plain redirect to the destination.
+                expect(res?.url()).toBe(`${shortOrigin}/nojs`);
+                await page.waitForURL(`${siteOrigin}/`);
+                expect(await page.title()).toBe('Landed');
+            },
+            { javaScriptEnabled: false }
+        ));
+
+    test('a tracked site reports a page view across origins', () =>
+        withPage('tracked-site', async page => {
+            const pixel = await createLink({ kind: 'pixel', title: 'Site', slug: 'site' });
+            siteHtml = scriptSnippet(shortOrigin, 'site');
+            await page.goto(`${siteOrigin}/pricing`);
+            const report = await reportFor(pixel);
+            expect(report.page).toBe('/pricing');
+            expect(report.screen).toMatch(/^\d+x\d+@/);
+            expect(page.url()).toBe(`${siteOrigin}/pricing`);
+            siteHtml = '';
+        }));
+});
