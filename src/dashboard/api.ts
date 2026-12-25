@@ -144,8 +144,9 @@ function temporaryDownload(
             try {
                 const chunk = await read();
                 if (!chunk || chunk.done) {
-                    controller.close();
+                    // First, so an export started as soon as this one ends isn't refused.
                     await cleanup();
+                    controller.close();
                 } else controller.enqueue(chunk.value);
             } catch (error) {
                 controller.error(error);
