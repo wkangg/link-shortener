@@ -54,7 +54,10 @@ console.error = (...message: unknown[]) => {
 
 const repo = path.join(import.meta.dir, '..');
 function git(...command: string[]): Buffer {
-    const { success, stdout, stderr } = Bun.spawnSync(['git', ...command], { cwd: repo });
+    const { success, stdout, stderr } = Bun.spawnSync(['git', ...command], {
+        cwd: repo,
+        env: { ...process.env, GIT_NO_LAZY_FETCH: '1' }
+    });
     if (!success) throw new Error(`git ${command.join(' ')}: ${stderr.toString().trim()}`);
     return stdout;
 }
@@ -206,7 +209,7 @@ function fill(db: Database): void {
             discord
                 ? `https://discord.com/api/webhooks/${id}/bench`
                 : `https://hooks.example/${id}`,
-            discord ? null : 'whsec_YmVuY2g=',
+            discord ? null : `whsec_${'bench123'.repeat(5)}`,
             NOW - 100 * DAY,
             NOW - 100 * DAY
         );
@@ -290,6 +293,7 @@ async function openSide(root: string, file: string) {
             now: () => now,
             // Past its cap the deliverer drops the oldest events, the tests among them.
             maxPending: clicks * 2,
+            concurrency: STANDARD_ENDPOINTS,
             fetch: () => {
                 posts++;
                 return Promise.resolve(
@@ -297,21 +301,29 @@ async function openSide(root: string, file: string) {
                 );
             }
         });
-        // Once stopped, standard endpoints are selected but not sent to.
-        await deliverer.stop();
-        // The first tick, before any timing, delivers one batch to every Discord endpoint.
-        // Comparing what it marked shows whether both versions select the same events.
+        // The first tick, before any timing, delivers one batch to every endpoint. The events
+        // it finished show whether both versions select the same ones; then they are put back.
         await deliverer.tick();
-        if (posts !== DISCORD_ENDPOINTS) throw new Error('Webhook delivery failed');
-        const tests = "type = 'webhook.test' AND status = 'delivered'";
-        const selected = db.query(`SELECT event_id FROM webhook_events WHERE ${tests}`).all();
-        db.run(`UPDATE webhook_events SET status = 'pending', finished_at = NULL WHERE ${tests}`);
-        // From here on it is rate limited, so every tick selects the same events.
+        const selected = db
+            .query<{ endpoint_id: number; event_id: string }, [number]>(
+                'SELECT endpoint_id, event_id FROM webhook_events WHERE finished_at = ? ORDER BY id'
+            )
+            .all(NOW);
+        const reached = new Set(selected.map(event => event.endpoint_id));
+        if (reached.size !== STANDARD_ENDPOINTS + DISCORD_ENDPOINTS)
+            throw new Error('Some webhook endpoints with due events were not selected');
+        db.query(
+            "UPDATE webhook_events SET status = 'pending', finished_at = NULL WHERE finished_at = ?"
+        ).run(NOW);
+        // From here on Discord is rate limited, and standard endpoints are selected but not
+        // sent to, so every tick selects the same events.
         status = 429;
+        await deliverer.stop();
         return async () => {
             now += stepMs;
+            posts = 0;
             await deliverer.tick();
-            return selected;
+            return { posts, selected };
         };
     };
 
@@ -338,6 +350,8 @@ async function openSide(root: string, file: string) {
         // Each tick is past the last one's pacing, so it also reads every Discord batch.
         'webhooks: due + pending events': await webhooks(2001)
     };
+    // Checking the webhooks wrote to the database.
+    db.run('PRAGMA wal_checkpoint(TRUNCATE)');
     return cases;
 }
 
