@@ -34,7 +34,10 @@ const site = Bun.serve({
 });
 const siteOrigin = `http://127.0.0.1:${site.port}`;
 
-/** Under test:e2e's --timeout, which would kill the browser before a failure is captured. */
+/**
+ * Well under test:e2e's --timeout, which kills the browser: capturing a page that's
+ * stuck in a loop takes about 10 s more.
+ */
 const DEADLINE_MS = 20_000;
 
 let browser: Browser;
@@ -45,7 +48,7 @@ beforeAll(async () => {
     browser = await chromium.launch({
         args: [
             // Nothing leaves this machine, not even through a configured proxy.
-            '--no-proxy-server',
+            '--proxy-server=direct://',
             '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'
         ]
     });
@@ -90,7 +93,9 @@ async function withPage(
             .screenshot({ path: `${file}.png`, fullPage: true, timeout: 3000 })
             .catch(() => {});
         await context.tracing.stop({ path: `${file}.zip` }).catch(() => {});
-        console.error(`Page: ${page.url()}\nScreenshot and trace: ${file}.{png,zip}`);
+        console.error(
+            `Page: ${page.url()}\nScreenshot and trace (those that could be saved): ${file}.{png,zip}`
+        );
         throw error;
     } finally {
         await context.close();
@@ -217,14 +222,16 @@ describe('tracking page', () => {
                 if (request.url() === `${siteOrigin}/`) order.push('forward');
             });
             // Without the fallback meta refresh, so only the script can forward.
+            let stripped = false;
             await page.route(`${shortOrigin}/complete`, async route => {
-                const response = await route.fetch();
+                const response = await route.fetch({ maxRedirects: 0 });
                 const html = await response.text();
                 const body = html.replace(/<meta http-equiv="refresh"[^>]*>/, '');
-                expect(body).not.toBe(html);
+                stripped = body !== html;
                 await route.fulfill({ response, body });
             });
             await page.goto(`${shortOrigin}/complete`);
+            expect(stripped).toBe(true);
             await page.waitForURL(`${siteOrigin}/`);
             expect(order).toEqual(['report', 'forward']);
             const report = await reportFor(link);

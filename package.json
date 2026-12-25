@@ -11,7 +11,7 @@
         "dev": "NODE_ENV=development bun --watch src/index.ts",
         "start": "bun src/index.ts",
         "test": "bun test",
-        "test:e2e": "bun test --timeout 30000 ./test/e2e/browser.e2e.ts",
+        "test:e2e": "bun test --timeout 60000 ./test/e2e/browser.e2e.ts",
         "typecheck": "bun check",
         "format": "bun fmt",
         "format:check": "bun fmt --check",
