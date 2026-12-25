@@ -76,7 +76,7 @@ It records:
 
 ### 🧷 Site tracking
 
-Track your own websites with a script tag, like Google Analytics. Each page view records everything a click on a tracked short link does (location, network, device, referrer, UTM tags, the full device report and fingerprint), plus the page's path. See [Site tracking](#site-tracking).
+Track your own websites with a script tag, like Google Analytics. See sessions, time on page, links pressed, searches and a checkout funnel with abandoned checkouts. Each page view records everything a click on a tracked short link does (location, network, device, referrer, UTM tags, the full device report and fingerprint), plus the page's path. See [Site tracking](#site-tracking).
 
 ### 🔳 QR codes
 
@@ -136,6 +136,7 @@ All settings are environment variables. Copy [`.env.example`](./.env.example) to
 | `ABUSEIPDB_API_KEY`     | none                        | Turns on IP reputation lookups ([free key](https://www.abuseipdb.com/account/api))                                           |
 | `ABUSEIPDB_MIN_SCORE`   | `25`                        | Abuse confidence (1–100) at which a click is hidden                                                                          |
 | `ABUSEIPDB_DAILY_LIMIT` | `1000`                      | Maximum lookups per day (the free plan allows 1,000)                                                                         |
+| `EVENTS_KEY`            | none                        | Lets your sites' servers report purchases (16+ characters). See [Sessions and events](#sessions-and-events)                  |
 | `STATS_WORKERS`         | one per spare core, up to 4 | Most dashboard stats queries to run at once. In a container with a CPU limit, set it to one less than the limit (at least 1) |
 | `BACKUP_DIR`            | `/data/backups`             | Where `bun run backup` writes                                                                                                |
 | `BACKUP_KEEP`           | `14`                        | Number of backups to keep                                                                                                    |
@@ -229,6 +230,46 @@ Add a pixel under **Pixels** with a label (and, optionally, your own id). Its pa
 - **Privacy.** The page's `#fragment` is never sent, and query parameters whose names look like secrets (`token`, `code`, `password`, `session`, `key`, `email`, …, also as `resetToken` or `user[email]`) aren't stored, on the page or the referrer.
 - **Page speed.** The script waits until the page has loaded and the browser is idle before running its device checks, and a prerendered page counts only once it's opened.
 - One view per page load. Single-page apps that change pages with `history.pushState` count only the first page.
+
+### Sessions and events
+
+The script tag also reports what visitors do, shown on the pixel's page. No setup is needed for:
+
+- **Sessions.** A visit ends after 30 minutes without activity. A random session id is kept in the site's `localStorage` (`pixel:session`); if storage is blocked, each page view is its own session. A bounce is a session with one page view under 10 seconds where the visitor did nothing.
+- **Time on page.** Only while the page is in view, and not after 5 minutes without scrolling, typing or moving the pointer.
+- **Links pressed.** Every link, by its text and address (secrets removed as above; only `mailto:` or `tel:` is kept of an email address or phone number). Add `data-track="Play video"` to count a button or anything else, or to rename a link.
+
+Send your own events from the page. This works before the script loads, and does nothing if it's blocked:
+
+```js
+(window.pixelq = window.pixelq || []).push([
+    'product_added_to_cart',
+    { label: 'Kind of Blue', value: 2499, currency: 'USD', size: '12x16' }
+]);
+```
+
+`label` is what the event was about, and `value` an amount in the currency's smallest unit (cents). Up to 20 other properties are kept (text up to 200 characters, numbers, true/false), except those whose names look like secrets. Names are lowercase letters, digits and `_`. A page can store 500 events.
+
+These names, the same as Shopify's, get their own panels:
+
+| Event                                                                                     | Shown as                              |
+| ----------------------------------------------------------------------------------------- | ------------------------------------- |
+| `product_added_to_cart`                                                                   | Added to cart, and the checkout panel |
+| `checkout_started`                                                                        | Checkout panel, abandoned checkouts   |
+| `checkout_completed` (server only)                                                        | Checkout panel, sales                 |
+| `search_submitted`                                                                        | Searches (`label` is the search)      |
+| `page_viewed`-style names ending in `_viewed`, e.g. `product_viewed`, `collection_viewed` | Events, without preventing a bounce   |
+
+**Purchases come from your server**, since anyone can forge what a browser sends. Set `EVENTS_KEY`, pass `window.pixelq.view` to your server when checkout starts, and once it's paid:
+
+```sh
+curl https://s.example/_/events -H "Authorization: Bearer $EVENTS_KEY" \
+  -d '{"v":"<view>","e":[{"i":"<order id>","n":"checkout_completed","p":{"value":4998,"currency":"USD"}}]}'
+```
+
+Sending the same order id again counts once. A checkout is **abandoned** when an hour passes without a purchase in that session. Buyers whose browser blocks the script aren't counted, so your payment provider's total can be higher.
+
+Clicking an event searches for the visits that had it: `event:checkout_started -event:checkout_completed` lists abandoned checkouts, page by page. `engaged:>=30` and `session:` search by seconds on the page and by visit. Events aren't in the CSV export or webhooks.
 
 ## Webhooks
 

@@ -432,6 +432,10 @@ export function apiRoutes(deps: ApiDeps) {
             GET: guard(async req => json(await stats.for(req.signal).summary(statsQueryOf(req))))
         },
 
+        '/api/stats/behavior': {
+            GET: guard(async req => json(await stats.for(req.signal).behavior(statsQueryOf(req))))
+        },
+
         '/api/stats/timeseries': {
             GET: guard(async req => json(await stats.for(req.signal).timeseries(statsQueryOf(req))))
         },

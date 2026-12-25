@@ -6,12 +6,13 @@ import { emailPixelSnippet, noscriptSnippet } from '../src/dashboard/client/site
 import { type CachedLink, LinkCache } from '../src/redirect/cache.ts';
 import {
     createRedirectHandler,
-    isSecretParam,
     mergeQuery,
     pathOf,
     splitUrl,
     takeQrFlag
 } from '../src/redirect/handler.ts';
+import { isSecretParam } from '../src/redirect/scrub.ts';
+import type { EventBatch } from '../src/shared/events.ts';
 import type { RawClick } from '../src/shared/types.ts';
 
 const noop = () => {};
@@ -39,6 +40,7 @@ const SITE: CachedLink = {
 function setup(links: Record<string, CachedLink>, now = 1_000_000) {
     const recorded: RawClick[] = [];
     const signals: { token: string; body: string; ts: number }[] = [];
+    const events: EventBatch[] = [];
     const lookups: string[] = [];
     const cache = new LinkCache();
     const handle = createRedirectHandler({
@@ -49,11 +51,13 @@ function setup(links: Record<string, CachedLink>, now = 1_000_000) {
         },
         clicks: {
             push: c => recorded.push(c),
-            pushSignals: (token, body, ts) => signals.push({ token, body, ts })
+            pushSignals: (token, body, ts) => signals.push({ token, body, ts }),
+            pushEvents: batch => events.push(batch)
         },
         isBot: ua => ua.includes('bot'),
         now: () => now,
-        signalsUrl: 'https://s.example/_/signals'
+        signalsUrl: 'https://s.example/_/signals',
+        eventsKey: 'test-events-key-1'
     });
     // Only the signals POST is async.
     const get = (path: string, init?: RequestInit) =>
@@ -63,8 +67,97 @@ function setup(links: Record<string, CachedLink>, now = 1_000_000) {
         const res = await handle(new Request(`https://s.example${path}`, { method: 'POST', body }));
         return res.status;
     };
-    return { handle, get, post, recorded, signals, lookups, cache };
+    return { handle, get, post, recorded, signals, events, lookups, cache };
 }
+
+const batch = (events: unknown[]) =>
+    JSON.stringify({ v: 'view-1', s: 'sess-1', d: 1234.4, e: events });
+
+describe('site events', () => {
+    test('keeps what it can use from a page and drops secrets', async () => {
+        const { post, events } = setup({});
+        const body = batch([
+            {
+                i: 'a',
+                n: 'link_click',
+                a: 5000,
+                p: {
+                    label: '  Docs ',
+                    url: 'https://x.example/a?token=1&b=2#frag',
+                    email: 'me@example.com',
+                    nested: { no: 1 },
+                    pos: 3
+                }
+            },
+            { i: 'b', n: 'link_click', p: { label: 'Mail', url: 'mailto:me@example.com' } },
+            { i: 'c', n: 'product_added_to_cart', p: { value: 2499, currency: 'usd' } },
+            { i: 'd', n: 'product_added_to_cart', p: { value: -1.5, currency: 'dollars' } },
+            { i: 'e', n: 'Bad Name' },
+            { n: 'no_id' },
+            null
+        ]);
+        expect(await post('/_/events', body)).toBe(204);
+        const none = { label: null, value: null, currency: null, props: null };
+        expect(events).toEqual([
+            {
+                view: 'view-1',
+                session: 'sess-1',
+                engagedMs: 1234,
+                trusted: false,
+                ts: 1_000_000,
+                events: [
+                    {
+                        ...none,
+                        id: 'a',
+                        name: 'link_click',
+                        ts: 995_000,
+                        label: 'Docs',
+                        props: '{"url":"https://x.example/a?b=2","pos":3}'
+                    },
+                    {
+                        ...none,
+                        id: 'b',
+                        name: 'link_click',
+                        ts: 1_000_000,
+                        label: 'Mail',
+                        props: '{"url":"mailto:"}'
+                    },
+                    {
+                        ...none,
+                        id: 'c',
+                        name: 'product_added_to_cart',
+                        ts: 1_000_000,
+                        value: 2499,
+                        currency: 'USD'
+                    },
+                    { ...none, id: 'd', name: 'product_added_to_cart', ts: 1_000_000 }
+                ]
+            }
+        ]);
+        expect(await post('/_/events', 'nope')).toBe(400);
+        expect(await post('/_/events', '{"v":"has space"}')).toBe(400);
+    });
+
+    test('a purchase counts only with the key', async () => {
+        const { handle, events } = setup({});
+        const send = async (authorization?: string) => {
+            const res = await handle(
+                new Request('https://s.example/_/events', {
+                    method: 'POST',
+                    body: batch([{ i: 'cs_1', n: 'checkout_completed', p: { value: 1 } }]),
+                    ...(authorization !== undefined && { headers: { authorization } })
+                })
+            );
+            return res.status;
+        };
+        expect(await send()).toBe(204);
+        expect(events[0]?.events).toEqual([]);
+        expect(await send('Bearer wrong')).toBe(401);
+        expect(events).toHaveLength(1);
+        expect(await send('Bearer test-events-key-1')).toBe(204);
+        expect(events[1]).toMatchObject({ trusted: true, events: [{ id: 'cs_1', value: 1 }] });
+    });
+});
 
 describe('url helpers', () => {
     test.each([

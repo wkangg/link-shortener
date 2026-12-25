@@ -1,10 +1,14 @@
 // HOT PATH. Keep this module synchronous and free of heavy imports.
 // Allowed imports are enforced by test/boundaries.test.ts.
+import { createHash, timingSafeEqual } from 'node:crypto';
+
 import { ROOT_SLUG, SLUG_RE } from '../shared/slug.ts';
 import type { ClickSink, PixelVia } from '../shared/types.ts';
 import type { CachedLink, LinkCache } from './cache.ts';
+import { collectorJs, EVENTS_PATH, parseEvents } from './events.ts';
 import { interstitialHtml, SIGNALS_PATH, trackerJs } from './interstitial.ts';
 import type { LinkLookup } from './lookup.ts';
+import { scrub } from './scrub.ts';
 
 export interface RedirectHandlerOptions {
     cache: LinkCache;
@@ -21,6 +25,8 @@ export interface RedirectHandlerOptions {
      * with this URL's protocol.
      */
     signalsUrl?: string;
+    /** What a site's server sends as `Authorization: Bearer …` with its events; null refuses them. */
+    eventsKey?: string | null;
 }
 
 /**
@@ -38,35 +44,6 @@ const TRACKER_PATH = '/_/t.js';
 const PIXEL_PATH = '/_/p.gif';
 /** Longest page URL or referrer a site's view keeps. */
 const MAX_PAGE_URL = 2048;
-/**
- * Page query parameters a site's view doesn't keep: their names suggest secrets, like the
- * tokens and codes on password-reset and sign-in pages. Matched as a word of the name
- * (`reset_token`, `user[email]`, and `resetToken` or `CSRFToken` once camelCase is split),
- * or glued forms that are common on their own (`apikey`, `PHPSESSID`, `PHPSessID`).
- */
-const SECRET_PARAM_RE =
-    /(?:^|[^a-z\d])(?:token|code|secret|pass(?:word|wd)?|pwd|auth|session|sid|sig(?:nature)?|key|jwt|otp|nonce|state|email|csrf|xsrf|apikey|sessionid|sessid|phpsessid|jsessionid)(?:$|[^a-z\d])/i;
-
-/** Whether a query parameter's name suggests a secret (SECRET_PARAM_RE). */
-export function isSecretParam(name: string): boolean {
-    // Whole first, for the glued forms; then split into words: an acronym from the word
-    // after it (CSRF|Token), and a lowercase letter or digit from a capital (reset|Token).
-    const words = name
-        .replaceAll(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
-        .replaceAll(/([a-z\d])([A-Z])/g, '$1_$2');
-    return SECRET_PARAM_RE.test(name) || SECRET_PARAM_RE.test(words);
-}
-
-/** Drops a URL's fragment and the query parameters that look like secrets, in place. */
-function scrub(url: URL): URL {
-    url.hash = '';
-    // A copy of the keys: deleting while iterating the live list would skip some.
-    for (const key of new Set(url.searchParams.keys())) {
-        if (isSecretParam(key)) url.searchParams.delete(key);
-    }
-    return url;
-}
-
 /** What loaded a pixel's image, from its `v` (`e` email, `n` noscript); null when it didn't say. */
 function imageVia(v: string | null): PixelVia | null {
     return v === 'e' ? 'email' : v === 'n' ? 'noscript' : null;
@@ -161,6 +138,18 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         return `${signalsProtocol}//${host}${SIGNALS_PATH}`;
     }
 
+    /** Events from a page, or from a site's server when they carry the key. */
+    async function receiveEvents(req: Request): Promise<Response> {
+        const auth = req.headers.get('authorization');
+        if (auth !== null && !(opts.eventsKey && sameText(auth, `Bearer ${opts.eventsKey}`))) {
+            return text('Wrong events key', 401);
+        }
+        const batch = parseEvents(await req.text(), now(), auth !== null);
+        if (!batch) return text('Not an event batch', 400);
+        clicks.pushEvents(batch);
+        return new Response(null, { status: 204, headers: { 'Cache-Control': NO_STORE } });
+    }
+
     /** The site with this slug; null for a short link, an unknown slug or an expired site. */
     function findSite(slug: string, t: number): CachedLink | null {
         if (!SLUG_RE.test(slug)) return null;
@@ -209,6 +198,7 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
             query: page?.search.slice(1) ?? '',
             token,
             page: page?.pathname ?? '',
+            view: token,
             via
         });
         return token;
@@ -242,7 +232,10 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         const via = script ? 'script' : imageVia(params.get('v'));
         const token = recordView(req, server, site, t, params, via);
         if (pixel) return gif();
-        return javascript(token ? trackerJs(token, signalsUrlFor(req)) : '');
+        if (!token) return javascript('');
+        const signals = signalsUrlFor(req);
+        const events = signals.slice(0, -SIGNALS_PATH.length) + EVENTS_PATH;
+        return javascript(`${trackerJs(token, signals)}\n${collectorJs(token, events)}`);
     }
 
     return function handleRedirect(req: Request, server?: PeerInfo): Response | Promise<Response> {
@@ -250,6 +243,7 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         if (req.method === 'POST' && pathOf(req.url) === SIGNALS_PATH) {
             return receiveSignals(req, clicks, now());
         }
+        if (req.method === 'POST' && pathOf(req.url) === EVENTS_PATH) return receiveEvents(req);
         if (req.method !== 'GET' && !isHead) {
             return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
         }
@@ -293,6 +287,13 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
 
         return redirect(destination, link.status);
     };
+}
+
+const digest = (value: string) => createHash('sha256').update(value).digest();
+
+/** Compares secrets without revealing, by how long it takes, how much of one matched. */
+function sameText(a: string, b: string): boolean {
+    return timingSafeEqual(digest(a), digest(b));
 }
 
 /** What a click or page view records from the request's headers. */

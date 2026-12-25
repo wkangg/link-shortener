@@ -1,6 +1,7 @@
 import type {
     AboutResponse,
     ApiError,
+    BehaviorResponse,
     ClickHistoryResponse,
     ConfigResponse,
     Link,
@@ -112,6 +113,8 @@ interface WebhookInput {
 }
 
 export const api = {
+    behavior: (params: URLSearchParams, signal?: AbortSignal) =>
+        getStats<BehaviorResponse>(`/api/stats/behavior?${params}`, signal),
     config: () => getJson<ConfigResponse>('/api/config'),
     about: () => getJson<AboutResponse>('/api/about'),
     linkSuggestions: (params: URLSearchParams) =>

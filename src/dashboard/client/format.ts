@@ -22,6 +22,23 @@ export const percentChange = (current: number, previous: number): number | null 
 /** "+12%", "-3%", "0%". */
 export const formatPercent = (pct: number) => `${pct > 0 ? '+' : ''}${pct}%`;
 
+const two = (n: number) => String(n).padStart(2, '0');
+
+/** "45s", "2m 05s", "1h 12m". */
+export function formatSeconds(seconds: number): string {
+    const s = Math.round(seconds);
+    if (s < 60) return `${s}s`;
+    return s < 3600
+        ? `${Math.floor(s / 60)}m ${two(s % 60)}s`
+        : `${Math.floor(s / 3600)}h ${two(Math.floor((s % 3600) / 60))}m`;
+}
+
+/** An amount in the currency's smallest unit (cents; whole yen) as money. */
+export function formatMoney(amount: number, currency: string): string {
+    const money = new Intl.NumberFormat(undefined, { style: 'currency', currency });
+    return money.format(amount / 10 ** (money.resolvedOptions().maximumFractionDigits ?? 2));
+}
+
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 

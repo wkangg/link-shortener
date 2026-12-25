@@ -1,0 +1,176 @@
+// Site events: the script that collects them on a tracked site's pages, and the parser
+// for what it (or the site's server) posts to EVENTS_PATH.
+import { type EventBatch, SERVER_EVENTS, type SiteEvent } from '../shared/events.ts';
+import { isSecretParam, scrub } from './scrub.ts';
+
+/** Where pages and sites' servers post events. Not a valid slug, so it can't shadow a link. */
+export const EVENTS_PATH = '/_/events';
+
+const MAX_EVENTS = 20;
+const MAX_PROPS = 20;
+const MAX_TEXT = 200;
+const MAX_URL = 1000;
+const DAY = 86_400_000;
+const ID_RE = /^[\w-]{1,128}$/;
+const NAME_RE = /^[a-z][a-z\d_]{0,63}$/;
+const PROP_RE = /^[\w.-]{1,40}$/;
+
+function record(value: unknown): Record<string, unknown> | null {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+        ? (value as Record<string, unknown>)
+        : null;
+}
+
+function text(value: unknown): string | null {
+    return typeof value === 'string' ? value.trim().slice(0, MAX_TEXT) || null : null;
+}
+
+/** A web address without its secrets; for `mailto:` and the like only the scheme. */
+function linkTarget(value: unknown): string | null {
+    const url = typeof value === 'string' ? URL.parse(value.slice(0, MAX_URL)) : null;
+    if (!url) return null;
+    return url.protocol === 'https:' || url.protocol === 'http:' ? scrub(url).href : url.protocol;
+}
+
+function parseEvent(value: unknown, now: number): SiteEvent | null {
+    const e = record(value);
+    if (!e || typeof e.n !== 'string' || !NAME_RE.test(e.n)) return null;
+    if (typeof e.i !== 'string' || !ID_RE.test(e.i)) return null;
+    const { label, value: amount, currency, ...rest } = record(e.p) ?? {};
+    const props: Record<string, string | number | boolean> = {};
+    for (const [key, raw] of Object.entries(rest).slice(0, MAX_PROPS)) {
+        if (!PROP_RE.test(key) || isSecretParam(key)) continue;
+        const kept = key === 'url' ? linkTarget(raw) : typeof raw === 'string' ? text(raw) : raw;
+        if (
+            typeof kept === 'string' ||
+            typeof kept === 'boolean' ||
+            (typeof kept === 'number' && Number.isFinite(kept))
+        ) {
+            props[key] = kept;
+        }
+    }
+    // How long ago it happened, not when: a visitor's clock can be wrong.
+    const age = typeof e.a === 'number' && e.a > 0 ? Math.min(e.a, DAY) : 0;
+    return {
+        id: e.i,
+        name: e.n,
+        ts: Math.round(now - age),
+        label: text(label),
+        value: Number.isSafeInteger(amount) && Number(amount) >= 0 ? Number(amount) : null,
+        currency:
+            typeof currency === 'string' && /^[a-z]{3}$/i.test(currency)
+                ? currency.toUpperCase()
+                : null,
+        props: Object.keys(props).length > 0 ? JSON.stringify(props) : null
+    };
+}
+
+/** The posted JSON, validated; null when it isn't a batch. Events it can't use are left out. */
+export function parseEvents(body: string, now: number, trusted: boolean): EventBatch | null {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(body);
+    } catch {
+        return null;
+    }
+    const b = record(parsed);
+    if (!b || typeof b.v !== 'string' || !ID_RE.test(b.v)) return null;
+    const list: unknown[] = Array.isArray(b.e) ? b.e : [];
+    return {
+        view: b.v,
+        session: typeof b.s === 'string' && ID_RE.test(b.s) ? b.s : null,
+        engagedMs: typeof b.d === 'number' && b.d >= 0 ? Math.round(Math.min(b.d, DAY)) : null,
+        trusted,
+        ts: now,
+        events: list
+            .slice(0, MAX_EVENTS)
+            .map(e => parseEvent(e, now))
+            .filter(e => e !== null)
+            .filter(e => trusted || !SERVER_EVENTS.has(e.name))
+    };
+}
+
+// Runs in the visitor's browser. `V` is the view's id, `U` where to report.
+const SCRIPT = String.raw`
+var w=window,d=document,KEY='pixel:session',GAP=18e5,IDLE=3e5;
+var q=[],size=0,timer=0,total=0,sent=-1,on=false,mark=performance.now(),input=mark;
+function id(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),function(b){return (b+256).toString(16).slice(1)}).join('')}
+function stored(){
+  try{var s=JSON.parse(localStorage.getItem(KEY));if(s&&typeof s.id==='string'&&Date.now()-s.last<GAP)return s}catch(e){}
+  return null;
+}
+var session=(stored()||{id:id()}).id;
+// Another tab may have started a newer session while this one sat idle; that one stays.
+function touch(){
+  var s=stored();
+  if(s&&s.id!==session)return;
+  try{localStorage.setItem(KEY,JSON.stringify({id:session,last:Date.now()}))}catch(e){}
+}
+// Adds the time since the last count, if the page was in view and the visitor wasn't idle.
+function count(){
+  var t=performance.now();
+  if(on)total+=Math.max(0,Math.min(t,input+IDLE)-mark);
+  mark=t;
+}
+function active(){count();input=mark}
+function flush(){
+  clearTimeout(timer);timer=0;
+  count();
+  var ms=Math.round(total),now=Date.now();
+  if(!q.length&&ms===sent)return;
+  var body=JSON.stringify({v:V,s:session,d:ms,e:q.map(function(e){return {i:e.i,n:e.n,p:e.p,a:now-e.t}})});
+  q=[];size=0;sent=ms;
+  touch();
+  if(!(navigator.sendBeacon&&navigator.sendBeacon(U,body)))fetch(U,{method:'POST',body:body,keepalive:true}).catch(function(){});
+}
+function add(name,props){
+  try{
+    // A copy, since the page may change its object before this is sent.
+    var json=JSON.stringify(props||{});
+    if(typeof name!=='string'||json.length>2000)return;
+    q.push({i:id(),n:name,p:JSON.parse(json),t:Date.now()});
+    size+=json.length;
+    if(q.length>=20||size>3000)flush();
+    else if(!timer)timer=setTimeout(flush,1000);
+  }catch(e){}
+}
+function shown(){
+  count();
+  on=d.visibilityState==='visible';
+  if(on)input=mark;else flush();
+}
+function pressed(e){
+  if(e.type==='auxclick'&&e.button!==1)return;
+  var el=e.target&&e.target.closest&&e.target.closest('a[href],[data-track]');
+  if(!el)return;
+  var url=typeof el.href==='string'?el.href:'',img=el.querySelector('img[alt]');
+  var label=el.getAttribute('data-track')||el.getAttribute('aria-label')||(el.innerText||el.textContent||'').replace(/\s+/g,' ').trim()||(img&&img.alt)||el.title||url.replace(/[?#].*/,'');
+  add(url?'link_click':'button_click',{label:label.slice(0,200),url:url.slice(0,1000)});
+}
+d.addEventListener('visibilitychange',shown);
+w.addEventListener('pageshow',shown);
+w.addEventListener('pagehide',flush);
+['pointerdown','pointermove','keydown','scroll'].forEach(function(t){w.addEventListener(t,active,{passive:true,capture:true})});
+d.addEventListener('click',pressed,true);
+d.addEventListener('auxclick',pressed,true);
+shown();
+touch();
+timer=setTimeout(flush,1000);
+// Pages queue events in an array until this loads (or forever, if it's blocked).
+var early=w.pixelq;
+w.pixelq={view:V,push:function(){for(var i=0;i<arguments.length;i++){var e=arguments[i];if(e)add(e[0],e[1])}}};
+if(Array.isArray(early))early.forEach(function(e){w.pixelq.push(e)});
+`;
+
+const MIN_SCRIPT = new Bun.Transpiler({ loader: 'js', minifyWhitespace: true }).transformSync(
+    SCRIPT
+);
+
+/**
+ * Collects a page's events for the view with this id: links and `data-track` elements
+ * pressed, time on the page, and what the site queues with `pixelq.push`. A failure
+ * (a browser without one of these APIs) never reaches the site's own code.
+ */
+export function collectorJs(view: string, eventsUrl: string): string {
+    return `(function(V,U){try{${MIN_SCRIPT}}catch(e){}})(${JSON.stringify(view)},${JSON.stringify(eventsUrl)});`;
+}

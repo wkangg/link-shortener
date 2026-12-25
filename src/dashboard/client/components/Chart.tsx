@@ -69,12 +69,15 @@ export function Chart({
     data,
     error,
     range,
+    unit = 'Clicks',
     stale = false
 }: {
     data: TimeseriesResponse | undefined;
     error?: Error;
     /** The selected date range. Changing it drops the zoom once its data arrives. */
     range: string;
+    /** What the first series counts. */
+    unit?: 'Clicks' | 'Page views';
     /** Whether `data` is from an earlier request while the current one loads (`useApi`'s `loading`). */
     stale?: boolean;
 }) {
@@ -236,7 +239,7 @@ export function Chart({
                                     textContent: tipFmt.format(point.t)
                                 }),
                                 Object.assign(document.createElement('span'), {
-                                    textContent: `${point.clicks} clicks, ${point.visitors} unique`
+                                    textContent: `${point.clicks} ${unit.toLowerCase()}, ${point.visitors} unique`
                                 })
                             );
                             const left = u.valToPos(x, 'x');
@@ -288,7 +291,7 @@ export function Chart({
             // Or a hover from before a failed refresh stays on screen.
             tip.hidden = true;
         };
-    }, [hasData, dark, reduce]);
+    }, [hasData, dark, reduce, unit]);
 
     // Runs after the effect above, so also right after it rebuilds the plot, which then
     // picks up from what was drawn: unchanged once settled, or still easing if the rebuild
@@ -312,14 +315,14 @@ export function Chart({
                 {SERIES.map(s => (
                     <span key={s.label} className="legend-item">
                         <span className="legend-swatch" style={{ background: `var(${s.css})` }} />
-                        {s.label}
+                        {s.label === 'Clicks' ? unit : s.label}
                     </span>
                 ))}
             </figcaption>
             <div className="chart-plot">
                 <div ref={host} />
                 <div ref={tooltip} className="chart-tooltip" hidden />
-                {empty && <p className="chart-empty">No clicks in this period</p>}
+                {empty && <p className="chart-empty">No {unit.toLowerCase()} in this period</p>}
                 {!data && error && (
                     <p className="chart-empty">Couldn’t load the chart: {error.message}</p>
                 )}

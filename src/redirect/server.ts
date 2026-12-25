@@ -11,7 +11,7 @@ export function startRedirectServer(opts: RedirectServerOptions) {
 
     return Bun.serve({
         port: opts.port,
-        // The only body this server accepts is the device-signals report.
+        // The only bodies this server accepts are the device-signals report and site events.
         maxRequestBodySize: MAX_SIGNALS_BODY,
         fetch: handler,
         error(error) {

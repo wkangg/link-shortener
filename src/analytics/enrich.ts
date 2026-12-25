@@ -14,6 +14,8 @@ export interface ClickRow {
     referrer_host: string | null;
     referrer: string | null;
     page: string | null;
+    /** The id a site's page reports its events with. */
+    view: string | null;
     /** Pixels only: what recorded the view. */
     via: PixelVia | null;
     source: string;
@@ -383,7 +385,8 @@ export function enrichClick(click: RawClick, opts: EnrichOptions): ClickRow {
         as_org: clean(decodeHeader(click.asOrg).slice(0, 80)),
         // Sites only: the path of the page viewed. Null when the pixel couldn't tell.
         page: click.page ? clean(click.page.slice(0, MAX_REFERRER)) : null,
-        via: click.via ?? null
+        via: click.via ?? null,
+        view: click.view ?? null
     };
 }
 

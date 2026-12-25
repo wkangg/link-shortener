@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 import { type ClickHistoryRow, PIXEL_VIA_LABELS, type TraitRecord } from '../../../shared/types.ts';
-import { formatBytes, gpuName, screenLabel } from '../format.ts';
+import { formatBytes, formatSeconds, gpuName, screenLabel } from '../format.ts';
 
 /** Known layouts by their top letter row; anything else shows its first keys. */
 function layoutName(keys: string): string {
@@ -515,6 +515,11 @@ export function ClickDetails({ c }: { c: ClickHistoryRow }) {
                     title="Request"
                     rows={[
                         ['Page', c.page],
+                        [
+                            'Time on page',
+                            c.engagedMs === null ? null : formatSeconds(c.engagedMs / 1000)
+                        ],
+                        ['Session', mono(c.session)],
                         [
                             'Recorded by',
                             c.via ? PIXEL_VIA_LABELS[c.via] : c.kind === 'pixel' ? 'Unknown' : null

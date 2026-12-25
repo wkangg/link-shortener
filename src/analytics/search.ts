@@ -49,6 +49,7 @@ const TEXT_FIELDS: Record<string, readonly string[]> = {
     referrer: ['c.referrer', 'c.referrer_host'],
     page: ['c.page'],
     via: ['c.via'],
+    session: ['c.session'],
     source: ['c.source'],
     os: ['c.os', 'c.os_version'],
     browser: ['c.browser'],
@@ -82,7 +83,8 @@ const NUMBER_FIELDS: Record<string, string> = {
     abuse: 'c.abuse_score',
     touch: 'c.touch_points',
     lat: 'c.latitude',
-    lon: 'c.longitude'
+    lon: 'c.longitude',
+    engaged: 'c.engaged_ms / 1000.0'
 };
 
 /** Other names for click search fields and flags. */
@@ -111,8 +113,10 @@ const FIELD = String.raw`(?:query|param)\.[\w.~-]+|[a-z_]+`;
 const UNFINISHED_RE = new RegExp(String.raw`^(?:${FIELD}):=?$`, 'i');
 const MAX_PARAM_KEY = 64;
 
-/** Every column free text is matched against. `via` is a code (script, email), not text. */
-const ALL_TEXT = [...new Set(Object.values(TEXT_FIELDS).flat())].filter(c => c !== 'c.via');
+/** Every column free text is matched against. `via` is a code (script, email) and `session` a random id, not text. */
+const ALL_TEXT = [...new Set(Object.values(TEXT_FIELDS).flat())].filter(
+    c => c !== 'c.via' && c !== 'c.session'
+);
 const SLUG_LIKE = String.raw`c.link_id IN (SELECT id FROM links WHERE slug LIKE ? ESCAPE '\')`;
 const SLUG_IS = 'c.link_id IN (SELECT id FROM links WHERE slug = ? COLLATE NOCASE)';
 
@@ -482,6 +486,18 @@ function paramCondition(key: string, value: string): Condition {
     };
 }
 
+/**
+ * `event:name`: every page view of the sessions where it happened, so a search for
+ * `event:checkout_started -event:checkout_completed` shows whole visits. `matches` tests `e.name`.
+ */
+function eventCondition(matches: string, params: Param[]): Condition {
+    return {
+        sql: `c.session IN (SELECT s.session FROM events e JOIN clicks s ON s.id = e.click_id
+                            WHERE ${matches} AND s.session IS NOT NULL)`,
+        params
+    };
+}
+
 function termCondition(
     term: Term,
     abuseMinScore: number,
@@ -501,6 +517,7 @@ function termCondition(
     const value = ALIASES[term.value.toLowerCase()] ?? term.value.toLowerCase();
 
     if (name === 'is') return flagCondition(value, abuseMinScore, overrides);
+    if (name === 'has' && value === 'event') return eventCondition('1', []);
     if (name === 'has') {
         const columns = TEXT_FIELDS[value] ?? (NUMBER_FIELDS[value] && [NUMBER_FIELDS[value]]);
         if (!columns) throw new BadQueryError(`Unknown field has:${term.value}`);
@@ -511,6 +528,11 @@ function termCondition(
         // The root link's slug is empty; it's shown as "/".
         if (exact !== null) return { sql: SLUG_IS, params: [exact === '/' ? '' : exact] };
         return { sql: SLUG_LIKE, params: [likePattern(term.value)] };
+    }
+    if (name === 'event') {
+        return exact === null
+            ? eventCondition(String.raw`e.name LIKE ? ESCAPE '\'`, [likePattern(term.value)])
+            : eventCondition('e.name = ?', [exact.toLowerCase()]);
     }
     // Always exact: `via:script` shouldn't also match noscript.
     if (name === 'via') return equalsAny(['c.via'], exact ?? term.value);
