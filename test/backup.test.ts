@@ -2,6 +2,7 @@ import { Database } from 'bun:sqlite';
 import { afterAll, describe, expect, test } from 'bun:test';
 import {
     closeSync,
+    linkSync,
     mkdirSync,
     mkdtempSync,
     openSync,
@@ -37,7 +38,7 @@ function setup(name: string) {
         source,
         dir,
         files: () => readdirSync(dir).toSorted(),
-        run: (keep = 14) =>
+        run: (keep: number | string = 14) =>
             Bun.spawnSync([process.execPath, '--no-env-file', SCRIPT], {
                 env: {
                     ...process.env,
@@ -89,5 +90,39 @@ describe('backup script', () => {
         const files = t.files();
         expect(files).toHaveLength(2);
         expect(files).toContain(running);
+    });
+
+    test('keeps the newest BACKUP_KEEP copies and deletes nothing else', () => {
+        const t = setup('retention');
+        const oldest = 'links-2026-01-01T00-00-00-000Z.db';
+        const older = 'links-2026-01-02T00-00-00-000Z.db';
+        const newest = 'links-2026-01-03T00-00-00-000Z.db';
+        const others = [
+            'links-2026-13-01T00-00-00-000Z.db',
+            'links-before-upgrade.db',
+            'notes.txt'
+        ];
+        for (const name of [newest, oldest, older, ...others]) {
+            writeFileSync(path.join(t.dir, name), name);
+        }
+        // The live database itself, under the oldest backup name of all.
+        const live = 'links-2025-01-01T00-00-00-000Z.db';
+        linkSync(t.source, path.join(t.dir, live));
+
+        expect(t.run(2).exitCode).toBe(0);
+        const files = t.files();
+        expect(files).toEqual(expect.arrayContaining([live, newest, ...others]));
+        // Those, and the copy just made.
+        expect(files).toHaveLength(others.length + 3);
+        expect(files).not.toContain(oldest);
+        expect(files).not.toContain(older);
+    });
+
+    test.each(['0', '-1', '1.5', 'all'])('BACKUP_KEEP=%s is refused before any work', keep => {
+        const t = setup(`keep-${keep}`);
+        const good = 'links-2026-01-01T00-00-00-000Z.db';
+        writeFileSync(path.join(t.dir, good), good);
+        expect(t.run(keep).exitCode).not.toBe(0);
+        expect(t.files()).toEqual([good]);
     });
 });
