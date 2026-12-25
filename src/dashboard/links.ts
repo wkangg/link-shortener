@@ -431,7 +431,9 @@ export class LinkRepo {
         for (const row of rows) {
             const ref: LinkWebhookRef = {
                 id: row.id,
-                name: row.description ?? (row.kind === 'discord' ? 'Discord' : hostOf(row.url)),
+                name:
+                    row.description ??
+                    (row.kind === 'discord' ? 'Discord' : (URL.parse(row.url)?.host ?? row.url)),
                 enabled: row.enabled === 1,
                 allLinks: row.all_links === 1
             };
@@ -575,10 +577,6 @@ function toLink(row: LinkRow, tags: string[]): Link {
         createdAt: row.created_at,
         updatedAt: row.updated_at
     };
-}
-
-function hostOf(url: string): string {
-    return URL.canParse(url) ? new URL(url).host : url;
 }
 
 function placeholders(values: unknown[]): string {
