@@ -84,7 +84,7 @@ async function withPage(
                 throw new Error(`Not done after ${DEADLINE_MS / 1000} s`);
             })
         ]);
-        if (errors.length > 0) throw new Error(`Uncaught page errors:\n${errors.join('\n')}`);
+        if (errors.length > 0) throw new Error('Uncaught page errors');
     } catch (error) {
         const file = path.join(RESULTS, name);
         mkdirSync(RESULTS, { recursive: true });
@@ -96,6 +96,8 @@ async function withPage(
         console.error(
             `Page: ${page.url()}\nScreenshot and trace (those that could be saved): ${file}.{png,zip}`
         );
+        // Often the cause of the failure above.
+        if (errors.length > 0) console.error(`Uncaught page errors:\n${errors.join('\n')}`);
         throw error;
     } finally {
         await context.close();
