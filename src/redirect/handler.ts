@@ -146,7 +146,7 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         }
         const batch = parseEvents(await req.text(), now(), auth !== null);
         if (!batch) return text('Not an event batch', 400);
-        clicks.pushEvents(batch);
+        if (!clicks.pushEvents(batch)) return text('Busy, try again later', 503);
         return new Response(null, { status: 204, headers: { 'Cache-Control': NO_STORE } });
     }
 

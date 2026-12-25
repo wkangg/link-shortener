@@ -55,7 +55,7 @@ function parseEvent(value: unknown, now: number): SiteEvent | null {
         id: e.i,
         name: e.n,
         ts: Math.round(now - age),
-        label: text(label),
+        label: labelText(label),
         value: Number.isSafeInteger(amount) && Number(amount) >= 0 ? Number(amount) : null,
         currency:
             typeof currency === 'string' && /^[a-z]{3}$/i.test(currency)
@@ -65,7 +65,16 @@ function parseEvent(value: unknown, now: number): SiteEvent | null {
     };
 }
 
-/** The posted JSON, validated; null when it isn't a batch. Events it can't use are left out. */
+/** A label that is itself a web address (link text often is) loses its secrets too. */
+function labelText(value: unknown): string | null {
+    const label = text(value);
+    return label && /^https?:\/\//i.test(label) ? (linkTarget(label) ?? label) : label;
+}
+
+/**
+ * The posted JSON, validated; null when it isn't a batch. Events it can't use are left out,
+ * but a server's batch is refused whole, so it hears that a purchase wasn't stored.
+ */
 export function parseEvents(body: string, now: number, trusted: boolean): EventBatch | null {
     let parsed: unknown;
     try {
@@ -76,35 +85,38 @@ export function parseEvents(body: string, now: number, trusted: boolean): EventB
     const b = record(parsed);
     if (!b || typeof b.v !== 'string' || !ID_RE.test(b.v)) return null;
     const list: unknown[] = Array.isArray(b.e) ? b.e : [];
+    const events = list
+        .slice(0, MAX_EVENTS)
+        .map(e => parseEvent(e, now))
+        .filter(e => e !== null);
+    if (trusted && events.length < list.length) return null;
     return {
         view: b.v,
         session: typeof b.s === 'string' && ID_RE.test(b.s) ? b.s : null,
         engagedMs: typeof b.d === 'number' && b.d >= 0 ? Math.round(Math.min(b.d, DAY)) : null,
         trusted,
         ts: now,
-        events: list
-            .slice(0, MAX_EVENTS)
-            .map(e => parseEvent(e, now))
-            .filter(e => e !== null)
-            .filter(e => trusted || !SERVER_EVENTS.has(e.name))
+        events: events.filter(e => trusted || !SERVER_EVENTS.has(e.name))
     };
 }
 
 // Runs in the visitor's browser. `V` is the view's id, `U` where to report.
 const SCRIPT = String.raw`
-var w=window,d=document,KEY='pixel:session',GAP=18e5,IDLE=3e5;
-var q=[],size=0,timer=0,total=0,sent=-1,on=false,mark=performance.now(),input=mark;
+var w=window,d=document,KEY='pixel:session',GAP=18e5,IDLE=3e5,CHECK=3e4;
+var q=[],size=0,timer=0,total=0,sent=-1,on=false,mark=performance.now(),input=mark,checked=mark,last=Date.now();
 function id(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),function(b){return (b+256).toString(16).slice(1)}).join('')}
 function stored(){
   try{var s=JSON.parse(localStorage.getItem(KEY));if(s&&typeof s.id==='string'&&Date.now()-s.last<GAP)return s}catch(e){}
   return null;
 }
 var session=(stored()||{id:id()}).id;
-// Another tab may have started a newer session while this one sat idle; that one stays.
+// The visitor did something, so the session goes on. Not once it has ended, here or because
+// another tab started a newer one: this page stays in its own, and the next page starts anew.
 function touch(){
-  var s=stored();
-  if(s&&s.id!==session)return;
-  try{localStorage.setItem(KEY,JSON.stringify({id:session,last:Date.now()}))}catch(e){}
+  var t=Date.now(),s=stored();
+  if(s?s.id!==session:t-last>=GAP)return;
+  last=t;
+  try{localStorage.setItem(KEY,JSON.stringify({id:session,last:t}))}catch(e){}
 }
 // Adds the time since the last count, if the page was in view and the visitor wasn't idle.
 function count(){
@@ -112,7 +124,15 @@ function count(){
   if(on)total+=Math.max(0,Math.min(t,input+IDLE)-mark);
   mark=t;
 }
-function active(){count();input=mark}
+function active(){
+  count();
+  input=mark;
+  if(mark-checked<CHECK)return;
+  checked=mark;
+  touch();
+  // The time so far, so someone still reading doesn't look like a bounce.
+  if(!timer)timer=setTimeout(flush,1000);
+}
 function flush(){
   clearTimeout(timer);timer=0;
   count();
@@ -120,7 +140,6 @@ function flush(){
   if(!q.length&&ms===sent)return;
   var body=JSON.stringify({v:V,s:session,d:ms,e:q.map(function(e){return {i:e.i,n:e.n,p:e.p,a:now-e.t}})});
   q=[];size=0;sent=ms;
-  touch();
   if(!(navigator.sendBeacon&&navigator.sendBeacon(U,body)))fetch(U,{method:'POST',body:body,keepalive:true}).catch(function(){});
 }
 function add(name,props){
@@ -130,6 +149,7 @@ function add(name,props){
     if(typeof name!=='string'||json.length>2000)return;
     q.push({i:id(),n:name,p:JSON.parse(json),t:Date.now()});
     size+=json.length;
+    touch();
     if(q.length>=20||size>3000)flush();
     else if(!timer)timer=setTimeout(flush,1000);
   }catch(e){}
@@ -137,15 +157,15 @@ function add(name,props){
 function shown(){
   count();
   on=d.visibilityState==='visible';
-  if(on)input=mark;else flush();
+  if(on){input=mark;touch()}else flush();
 }
 function pressed(e){
   if(e.type==='auxclick'&&e.button!==1)return;
   var el=e.target&&e.target.closest&&e.target.closest('a[href],[data-track]');
   if(!el)return;
   var url=typeof el.href==='string'?el.href:'',img=el.querySelector('img[alt]');
-  var label=el.getAttribute('data-track')||el.getAttribute('aria-label')||(el.innerText||el.textContent||'').replace(/\s+/g,' ').trim()||(img&&img.alt)||el.title||url.replace(/[?#].*/,'');
-  add(url?'link_click':'button_click',{label:label.slice(0,200),url:url.slice(0,1000)});
+  var label=el.getAttribute('data-track')||el.getAttribute('aria-label')||(el.innerText||el.textContent||'').replace(/\s+/g,' ').trim()||(img&&img.alt)||el.title||(/^http/.test(url)?url.replace(/[?#].*/,''):el.protocol)||'';
+  add(url?'link_click':'button_click',{label:label.slice(0,200),url:url.replace(/#.*/,'').slice(0,1000)});
 }
 d.addEventListener('visibilitychange',shown);
 w.addEventListener('pageshow',shown);

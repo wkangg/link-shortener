@@ -17,8 +17,10 @@ export function isSecretParam(name: string): boolean {
     return SECRET_PARAM_RE.test(name) || SECRET_PARAM_RE.test(words);
 }
 
-/** Drops a URL's fragment and the query parameters that look like secrets, in place. */
+/** Drops a URL's login, fragment and query parameters that look like secrets, in place. */
 export function scrub(url: URL): URL {
+    url.username = '';
+    url.password = '';
     url.hash = '';
     // A copy of the keys: deleting while iterating the live list would skip some.
     for (const key of new Set(url.searchParams.keys())) {

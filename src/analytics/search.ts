@@ -488,13 +488,17 @@ function paramCondition(key: string, value: string): Condition {
 
 /**
  * `event:name`: every page view of the sessions where it happened, so a search for
- * `event:checkout_started -event:checkout_completed` shows whole visits. `matches` tests `e.name`.
+ * `event:checkout_started -event:checkout_completed` shows whole visits. A view that never
+ * reported a session is a visit of its own. `matches` tests `e.name`.
  */
 function eventCondition(matches: string, params: Param[]): Condition {
     return {
-        sql: `c.session IN (SELECT s.session FROM events e JOIN clicks s ON s.id = e.click_id
-                            WHERE ${matches} AND s.session IS NOT NULL)`,
-        params
+        // CROSS JOIN: from the visit's few views to their events, never the other way around,
+        // which would read every such event ever stored for each row.
+        sql: `(EXISTS (SELECT 1 FROM events e WHERE e.click_id = c.id AND ${matches})
+               OR EXISTS (SELECT 1 FROM clicks s CROSS JOIN events e ON e.click_id = s.id
+                          WHERE s.link_id = c.link_id AND s.session = c.session AND ${matches}))`,
+        params: [...params, ...params]
     };
 }
 
@@ -578,6 +582,13 @@ export function savedFilter(q: string): string {
     if (unfinished && !('op' in unfinished)) {
         throw new BadQueryError(`${unfinished.value} needs a value, e.g. region:ontario`);
     }
+    // It's checked seconds after the page opened, before most events have happened.
+    const byEvent = tokenize(q).some(
+        t =>
+            !('op' in t) &&
+            (t.field === 'event' || (t.field === 'has' && t.value.toLowerCase() === 'event'))
+    );
+    if (byEvent) throw new BadQueryError('Webhooks can’t filter by event');
     // Blank is saved as null by the schema; `||` or `-(` alone would send every click.
     if (!compileSearch(q, 0).condition)
         throw new BadQueryError('The filter has nothing to search for');

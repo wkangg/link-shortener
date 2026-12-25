@@ -52,7 +52,7 @@ function setup(links: Record<string, CachedLink>, now = 1_000_000) {
         clicks: {
             push: c => recorded.push(c),
             pushSignals: (token, body, ts) => signals.push({ token, body, ts }),
-            pushEvents: batch => events.push(batch)
+            pushEvents: batch => events.push(batch) > 0
         },
         isBot: ua => ua.includes('bot'),
         now: () => now,
@@ -89,7 +89,11 @@ describe('site events', () => {
                     pos: 3
                 }
             },
-            { i: 'b', n: 'link_click', p: { label: 'Mail', url: 'mailto:me@example.com' } },
+            {
+                i: 'b',
+                n: 'link_click',
+                p: { label: 'https://me:pw@x.example/?token=1', url: 'mailto:me@example.com' }
+            },
             { i: 'c', n: 'product_added_to_cart', p: { value: 2499, currency: 'usd' } },
             { i: 'd', n: 'product_added_to_cart', p: { value: -1.5, currency: 'dollars' } },
             { i: 'e', n: 'Bad Name' },
@@ -119,7 +123,7 @@ describe('site events', () => {
                         id: 'b',
                         name: 'link_click',
                         ts: 1_000_000,
-                        label: 'Mail',
+                        label: 'https://x.example/',
                         props: '{"url":"mailto:"}'
                     },
                     {
@@ -140,11 +144,11 @@ describe('site events', () => {
 
     test('a purchase counts only with the key', async () => {
         const { handle, events } = setup({});
-        const send = async (authorization?: string) => {
+        const send = async (authorization?: string, i = 'cs_1') => {
             const res = await handle(
                 new Request('https://s.example/_/events', {
                     method: 'POST',
-                    body: batch([{ i: 'cs_1', n: 'checkout_completed', p: { value: 1 } }]),
+                    body: batch([{ i, n: 'checkout_completed', p: { value: 1 } }]),
                     ...(authorization !== undefined && { headers: { authorization } })
                 })
             );
@@ -155,6 +159,7 @@ describe('site events', () => {
         expect(await send('Bearer wrong')).toBe(401);
         expect(events).toHaveLength(1);
         expect(await send('Bearer test-events-key-1')).toBe(204);
+        expect(await send('Bearer test-events-key-1', '#1002')).toBe(400);
         expect(events[1]).toMatchObject({ trusted: true, events: [{ id: 'cs_1', value: 1 }] });
     });
 });

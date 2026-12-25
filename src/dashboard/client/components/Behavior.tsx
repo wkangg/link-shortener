@@ -104,7 +104,7 @@ function eventRows(rows: EventRow[], label: (row: EventRow) => string, filter = 
 }
 
 function funnelRows(funnel: CheckoutFunnel): Row[] {
-    const step = (label: string, count: number, event?: string): Row => {
+    const step = (label: string, count: number, term?: string): Row => {
         // A completed order whose page never reported a session can outnumber the sessions.
         const share = funnel.sessions === 0 ? 0 : Math.min(1, count / funnel.sessions);
         return {
@@ -112,14 +112,15 @@ function funnelRows(funnel: CheckoutFunnel): Row[] {
             label,
             share,
             value: `${formatCount(count)} · ${(share * 100).toFixed(share > 0 && share < 0.1 ? 1 : 0)}%`,
-            ...(event !== undefined && { term: exactTerm('event', event) })
+            ...(term !== undefined && { term })
         };
     };
     return [
         step('Sessions', funnel.sessions),
-        step('Added to cart', funnel.addedToCart, 'product_added_to_cart'),
-        step('Reached checkout', funnel.reachedCheckout, 'checkout_started'),
-        step('Completed checkout', funnel.completed, 'checkout_completed')
+        step('Added to cart', funnel.addedToCart, exactTerm('event', 'product_added_to_cart')),
+        // Either checkout event: a purchase counts even if its start wasn't reported.
+        step('Reached checkout', funnel.reachedCheckout, 'event:checkout_'),
+        step('Completed checkout', funnel.completed, exactTerm('event', 'checkout_completed'))
     ];
 }
 
@@ -181,6 +182,14 @@ export function BehaviorPanels({ data, search }: { data: BehaviorResponse; searc
                 empty="No links pressed yet"
                 search={search}
             />
+            {data.buttons.length > 0 && (
+                <Panel
+                    title="Buttons pressed"
+                    rows={eventRows(data.buttons, r => r.value ?? '(no text)')}
+                    empty=""
+                    search={search}
+                />
+            )}
             <Panel
                 title="Time on page"
                 rows={data.pages.map(p => ({

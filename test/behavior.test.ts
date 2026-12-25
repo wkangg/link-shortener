@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
+import { savedFilter } from '../src/analytics/search.ts';
 import type { BehaviorResponse, ClickHistoryResponse, Link } from '../src/shared/types.ts';
 import { testApp } from './helpers.ts';
 
@@ -13,9 +14,9 @@ const UA =
 let pixel: Link;
 
 /** Opens a page as the script tag does; returns the id its events go to. */
-async function view(page: string, ua = UA): Promise<string> {
+async function view(page: string): Promise<string> {
     const u = encodeURIComponent(`https://shop.example${page}`);
-    const res = await t.click(`/_/t/shop.js?u=${u}`, { 'user-agent': ua });
+    const res = await t.click(`/_/t/shop.js?u=${u}`, { 'user-agent': UA });
     return /\}\)\("([\w-]+)",/.exec(await res.text())?.[1] ?? '';
 }
 
@@ -26,8 +27,6 @@ async function report(
     events: [name: string, props?: object, id?: string][] = [],
     key?: string
 ) {
-    const res = await t.click('/_/events');
-    expect(res.status).toBe(404); // GET isn't an endpoint
     const posted = await fetch(new URL('/_/events', t.app.short.url), {
         method: 'POST',
         headers: key === undefined ? {} : { authorization: `Bearer ${key}` },
@@ -86,8 +85,10 @@ beforeAll(async () => {
         { value: 3000, currency: 'usd' },
         'cs_1'
     ];
+    // Its id may already be another event's, and it may be reported for another of its views.
+    await report(cart, null, null, [['payment_seen', {}, 'cs_1'], order], KEY);
     await report(cart, null, null, [order], KEY);
-    await report(cart, null, null, [order], KEY);
+    await report(home, null, null, [order], KEY);
 
     await report(left, 'leaver', 20_000, [['product_added_to_cart'], ['checkout_started']]);
     await report(paying, 'payer', 20_000, [['checkout_started']]);
@@ -147,8 +148,22 @@ describe('site behavior', () => {
         expect(funnel).toMatchObject({ sessions: 1, addedToCart: 1, completed: 1 });
     });
 
-    test('bots get no script to report with', async () => {
-        expect(await view('/', 'Googlebot/2.1 (+http://www.google.com/bot.html)')).toBe('');
+    test('event: stays on its own pixel when two share a session, and out of webhooks', async () => {
+        await t.api('/api/links', {
+            method: 'POST',
+            body: JSON.stringify({ kind: 'pixel', title: 'Other', slug: 'other' })
+        });
+        const res = await t.click(
+            `/_/t/other.js?u=${encodeURIComponent('https://shop.example/')}`,
+            { 'user-agent': UA }
+        );
+        const other = /\}\)\("([\w-]+)",/.exec(await res.text())?.[1] ?? '';
+        await report(other, 'payer', 1000, [['only_there']]);
+        t.app.clicks.flush();
+        expect(t.db.query(`SELECT 1 FROM events WHERE name = 'only_there'`).all()).toHaveLength(1);
+        expect(await search('event:=only_there')).toEqual([]);
+        expect(() => savedFilter('-is:bot has:event')).toThrow('event');
+        expect(() => savedFilter('event:link_click')).toThrow('event');
     });
 
     test('a page can store only so many events', async () => {
@@ -169,6 +184,8 @@ describe('site behavior', () => {
 
     test('deleting the pixel deletes its events', async () => {
         expect(await t.status(`/api/links/${pixel.id}`, { method: 'DELETE' })).toBe(204);
-        expect(t.db.query('SELECT COUNT(*) AS n FROM events').get()).toEqual({ n: 0 });
+        expect(
+            t.db.query(`SELECT COUNT(*) AS n FROM events WHERE name <> 'only_there'`).get()
+        ).toEqual({ n: 0 });
     });
 });

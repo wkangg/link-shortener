@@ -235,9 +235,9 @@ Add a pixel under **Pixels** with a label (and, optionally, your own id). Its pa
 
 The script tag also reports what visitors do, shown on the pixel's page. No setup is needed for:
 
-- **Sessions.** A visit ends after 30 minutes without activity. A random session id is kept in the site's `localStorage` (`pixel:session`); if storage is blocked, each page view is its own session. A bounce is a session with one page view under 10 seconds where the visitor did nothing.
+- **Sessions.** A visit ends after 30 minutes without activity; the next page opened after that starts a new one. A random session id is kept in the site's `localStorage` (`pixel:session`); if storage is blocked, each page view is its own session. A bounce is a session with one page view under 10 seconds where the visitor did nothing.
 - **Time on page.** Only while the page is in view, and not after 5 minutes without scrolling, typing or moving the pointer.
-- **Links pressed.** Every link, by its text and address (secrets removed as above; only `mailto:` or `tel:` is kept of an email address or phone number). Add `data-track="Play video"` to count a button or anything else, or to rename a link.
+- **Links pressed.** Every link, by its text and address (secrets removed as above; only `mailto:` or `tel:` is kept of an email or phone link's address, but the link's visible text is stored as it is). Add `data-track="Play video"` to count a button or anything else, or to rename a link.
 
 Send your own events from the page. This works before the script loads, and does nothing if it's blocked:
 
@@ -248,7 +248,7 @@ Send your own events from the page. This works before the script loads, and does
 ]);
 ```
 
-`label` is what the event was about, and `value` an amount in the currency's smallest unit (cents). Up to 20 other properties are kept (text up to 200 characters, numbers, true/false), except those whose names look like secrets. Names are lowercase letters, digits and `_`. A page can store 500 events.
+`label` is what the event was about, and `value` an amount in the currency's smallest unit (cents). Up to 20 other properties are kept (text up to 200 characters, numbers, true/false), except those whose names look like secrets. An event over 2,000 characters in all is dropped. Names are lowercase letters, digits and `_`. A page can store 500 events.
 
 These names, the same as Shopify's, get their own panels:
 
@@ -260,16 +260,16 @@ These names, the same as Shopify's, get their own panels:
 | `search_submitted`                                                                        | Searches (`label` is the search)      |
 | `page_viewed`-style names ending in `_viewed`, e.g. `product_viewed`, `collection_viewed` | Events, without preventing a bounce   |
 
-**Purchases come from your server**, since anyone can forge what a browser sends. Set `EVENTS_KEY`, pass `window.pixelq.view` to your server when checkout starts, and once it's paid:
+**Purchases come from your server**, since anyone can forge what a browser sends. Set `EVENTS_KEY`, pass `window.pixelq?.view` to your server when checkout starts (it's missing if the script is blocked; skip the report then), and once it's paid:
 
 ```sh
 curl https://s.example/_/events -H "Authorization: Bearer $EVENTS_KEY" \
   -d '{"v":"<view>","e":[{"i":"<order id>","n":"checkout_completed","p":{"value":4998,"currency":"USD"}}]}'
 ```
 
-Sending the same order id again counts once. A checkout is **abandoned** when an hour passes without a purchase in that session. Buyers whose browser blocks the script aren't counted, so your payment provider's total can be higher.
+An order id (letters, digits, `-` and `_`) counts once per site, however often it's sent. Retry on any answer but 204; a 400 means the event isn't valid. A checkout is **abandoned** when an hour passes without a purchase in that session. Buyers whose browser blocks the script aren't counted, so your payment provider's total can be higher.
 
-Clicking an event searches for the visits that had it: `event:checkout_started -event:checkout_completed` lists abandoned checkouts, page by page. `engaged:>=30` and `session:` search by seconds on the page and by visit. Events aren't in the CSV export or webhooks.
+Clicking an event searches for the visits that had it: `event:checkout_started -event:checkout_completed` lists checkouts without a purchase, including ones still in progress. `engaged:>=30` and `session:` search by seconds on the page and by visit. Events aren't in the CSV export or webhooks, and a webhook can't filter by them.
 
 ## Webhooks
 

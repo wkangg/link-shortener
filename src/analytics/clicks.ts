@@ -252,10 +252,15 @@ export class ClickBuffer implements ClickSink {
                 engaged_ms = MAX(COALESCE(engaged_ms, 0), MIN(?2, MAX(?3 - ts, 0)))
              WHERE id = ?4`
         );
+        // An order counts once per site, even when it's reported for two of its views.
         this.#insertEvent = db.query(
             `INSERT OR IGNORE INTO events (click_id, event_id, ts, name, label, value, currency, props)
              SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
-             WHERE ?9 OR (SELECT COUNT(*) FROM events WHERE click_id = ?1) < ${MAX_EVENTS_PER_VIEW}`
+             WHERE (?9 OR (SELECT COUNT(*) FROM events WHERE click_id = ?1) < ${MAX_EVENTS_PER_VIEW})
+               AND (?4 <> 'checkout_completed' OR NOT EXISTS (
+                   SELECT 1 FROM events e JOIN clicks c ON c.id = e.click_id
+                   WHERE e.name = 'checkout_completed' AND e.event_id = ?2
+                     AND c.link_id = (SELECT link_id FROM clicks WHERE id = ?1)))`
         );
         this.#expireTokens = db.query<{ id: number }, [number]>(
             'UPDATE clicks SET token = NULL WHERE token IS NOT NULL AND ts < ? RETURNING id'
@@ -278,12 +283,13 @@ export class ClickBuffer implements ClickSink {
         this.#signals.push({ token, body, ts });
     }
 
-    pushEvents(batch: EventBatch): void {
+    pushEvents(batch: EventBatch): boolean {
         if (this.#events.length >= this.#opts.maxBuffered) {
             this.#dropped++;
-            return;
+            return false;
         }
         this.#events.push(batch);
+        return true;
     }
 
     start(): void {

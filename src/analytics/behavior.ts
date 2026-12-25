@@ -102,9 +102,11 @@ export function behavior(
     now: number
 ): BehaviorResponse {
     const totals = sessionTotals(db, where);
+    const before = previous && sessionTotals(db, previous);
     return {
         totals,
-        previous: previous && sessionTotals(db, previous),
+        // No sessions at all: most likely from before they were tracked.
+        previous: before && before.sessions > 0 ? before : null,
         funnel: checkoutFunnel(db, where, totals.sessions, now),
         pages: db
             .query<BehaviorResponse['pages'][number], (string | number)[]>(
@@ -117,6 +119,7 @@ export function behavior(
         events: eventRows(db, where),
         links: eventRows(db, where, 'link_click'),
         searches: eventRows(db, where, 'search_submitted'),
-        cart: eventRows(db, where, 'product_added_to_cart')
+        cart: eventRows(db, where, 'product_added_to_cart'),
+        buttons: eventRows(db, where, 'button_click')
     };
 }

@@ -320,6 +320,7 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
                     <Total
                         label="Time per session"
                         value={b && Math.round(b.totals.avgEngagedMs / 1000)}
+                        exact={b && b.totals.avgEngagedMs / 1000}
                         previous={b?.previous ? b.previous.avgEngagedMs / 1000 : undefined}
                         format={formatSeconds}
                         {...sessionTotal}
@@ -328,6 +329,7 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
                         label="Pages per session"
                         // In tenths, since totals count up in whole numbers.
                         value={b && Math.round(b.totals.pagesPerSession * 10)}
+                        exact={b && b.totals.pagesPerSession * 10}
                         previous={b?.previous ? b.previous.pagesPerSession * 10 : undefined}
                         format={n => (n / 10).toFixed(1)}
                         {...sessionTotal}
@@ -335,6 +337,7 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
                     <Total
                         label="Bounce rate"
                         value={b && Math.round(b.totals.bounceRate * 100)}
+                        exact={b && b.totals.bounceRate * 100}
                         previous={b?.previous ? b.previous.bounceRate * 100 : undefined}
                         format={n => `${n}%`}
                         lowerIsBetter
@@ -399,6 +402,8 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
 interface TotalProps {
     label: string;
     value?: number;
+    /** The value before rounding, to compare with the previous one. */
+    exact?: number;
     previous?: number;
     /** Show a dash rather than a 0 that would look like real data. */
     failed: boolean;
@@ -410,6 +415,7 @@ interface TotalProps {
 function Total({
     label,
     value,
+    exact = value,
     previous,
     failed,
     format = formatCount,
@@ -418,7 +424,7 @@ function Total({
     // Counts up from 0 while the first load is in flight.
     const shown = useCountUp(value ?? 0);
     const loaded = value !== undefined && previous !== undefined;
-    const pct = loaded ? percentChange(value, previous) : null;
+    const pct = loaded ? percentChange(exact ?? value, previous) : null;
     // Counts to the new change alongside the total, colored by the sign it shows.
     const shownPct = useCountUp(pct ?? 0);
     const isNew = loaded && previous === 0 && value > 0;
