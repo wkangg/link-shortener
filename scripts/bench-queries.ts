@@ -209,8 +209,7 @@ function fill(db: Database): void {
             NOW - 100 * DAY,
             NOW - 100 * DAY
         );
-        // The oldest due event is a test: the deliverer then reads the whole batch of due
-        // events but builds no click payloads, which would hide the selection's own time.
+        // At least one due event each, however few clicks there are.
         event.run(id, 'webhook.test', null, `test-${id}`, 'pending', NOW - DAY, NOW - DAY, null);
     }
     // Mostly finished history, then events waiting for a retry, then a due backlog.
@@ -218,10 +217,14 @@ function fill(db: Database): void {
         const roll = random();
         const age = 1 + below(6 * DAY);
         const pending = roll < 0.25;
+        const id = 1 + below(endpoints);
+        // Discord's due events are tests: the deliverer builds no click payloads for those,
+        // which would hide the selection's own time.
+        const test = roll < 0.05 && id > STANDARD_ENDPOINTS;
         event.run(
-            1 + below(endpoints),
-            'link.clicked',
-            clicks - i,
+            id,
+            test ? 'webhook.test' : 'link.clicked',
+            test ? null : clicks - i,
             `event-${i}`,
             pending ? 'pending' : roll < 0.9 ? 'delivered' : 'skipped',
             roll < 0.05 ? NOW - below(DAY) : pending ? NOW + DAY + age : NOW - age,
@@ -277,6 +280,7 @@ async function openSide(root: string, file: string) {
     const webhooks = async (stepMs: number) => {
         let now = NOW;
         let posts = 0;
+        let status = 204;
         const deliverer = new WebhookDeliverer(db, {
             shortOrigin: 'https://s.example',
             dashOrigin: 'https://dash.example',
@@ -285,23 +289,29 @@ async function openSide(root: string, file: string) {
             now: () => now,
             // Past its cap the deliverer drops the oldest events, the tests among them.
             maxPending: clicks * 2,
-            // Rate limited: the batch stays pending, so every tick selects the same events.
             fetch: () => {
                 posts++;
-                return Promise.resolve(new Response(null, { status: 429 }));
+                return Promise.resolve(
+                    new Response(null, { status, headers: { 'retry-after': '1' } })
+                );
             }
         });
         // Once stopped, standard endpoints are selected but not sent to.
         await deliverer.stop();
-        const tick = async () => {
+        // The first tick, before any timing, delivers one batch to every Discord endpoint.
+        // Comparing what it marked shows whether both versions select the same events.
+        await deliverer.tick();
+        if (posts !== DISCORD_ENDPOINTS) throw new Error('Webhook delivery failed');
+        const tests = "type = 'webhook.test' AND status = 'delivered'";
+        const selected = db.query(`SELECT event_id FROM webhook_events WHERE ${tests}`).all();
+        db.run(`UPDATE webhook_events SET status = 'pending', finished_at = NULL WHERE ${tests}`);
+        // From here on it is rate limited, so every tick selects the same events.
+        status = 429;
+        return async () => {
             now += stepMs;
-            posts = 0;
             await deliverer.tick();
-            return posts;
+            return selected;
         };
-        // The first tick sends to every Discord endpoint.
-        if ((await tick()) !== DISCORD_ENDPOINTS) throw new Error('Webhook delivery failed');
-        return tick;
     };
 
     const month: StatsQuery = { from: NOW - 30 * DAY, to: NOW, tz: 0, filters: [] };
@@ -325,7 +335,7 @@ async function openSide(root: string, file: string) {
         // The clock stands still, so Discord endpoints stay paced after the first tick.
         'webhooks: due endpoints': await webhooks(0),
         // Each tick is past the last one's pacing, so it also reads every Discord batch.
-        'webhooks: due + pending events': await webhooks(5001)
+        'webhooks: due + pending events': await webhooks(2001)
     };
     return cases;
 }
@@ -365,7 +375,7 @@ const modules = path.join(dir, 'node_modules');
 symlinkSync(path.join(repo, 'node_modules'), modules, 'junction');
 // Ctrl-C ends the current round, so the temp folder is still deleted.
 const stop = new AbortController();
-process.on('SIGINT', () => stop.abort());
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => stop.abort());
 try {
     console.log(`base:   ${commit.slice(0, 7)} (where this branch left ${args.base})`);
     console.log(
@@ -403,7 +413,7 @@ try {
         c.same = Bun.deepEquals(await c.a(), await c.b());
         for (let i = 0; i < 5; i++) {
             await time(c.b, 1);
-            c.times = Math.max(1, Math.ceil(SAMPLE_MS / (await time(c.a, 1))));
+            c.times = Math.max(c.times, Math.ceil(SAMPLE_MS / (await time(c.a, 1))));
         }
         await time(c.a, c.times);
         await time(c.b, c.times);
@@ -420,13 +430,15 @@ try {
         await Bun.sleep(0); // Lets Ctrl-C in.
     }
 
-    if (!stop.signal.aborted) {
+    if (stop.signal.aborted) process.exitCode = 130;
+    else {
         row('median ms (middle half)', 'base', 'branch', 'change (80% of rounds)', 'verdict');
         for (const c of cases) {
             const ratios = c.branch.map((value, i) => value / (c.base[i] ?? value));
             const change = quantile(ratios, 0.5);
             const [low, high] = [quantile(ratios, 0.1), quantile(ratios, 0.9)];
-            const agree = low > 1 || high < 1;
+            const agreeing = ratios.filter(ratio => (change > 1 ? ratio > 1 : ratio < 1));
+            const agree = agreeing.length >= 0.9 * ratios.length;
             const crossed = change >= 1 + THRESHOLD || change <= 1 - THRESHOLD;
             const speed =
                 crossed && agree
@@ -451,6 +463,8 @@ try {
     }
 } finally {
     for (const db of open) db.close();
+    // Closes a connection whose migration failed, which nothing else can reach.
+    Bun.gc(true);
     // First, so that deleting the folder can never reach the real packages.
     unlinkSync(modules);
     rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
