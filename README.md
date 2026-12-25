@@ -381,6 +381,9 @@ You're responsible for meeting the privacy laws that apply to you (GDPR and simi
 | `bun run seed [--clicks 5000]` | Fill the database with sample data                                |
 | `bun run backup`               | Consistent copy of the database, keeping the newest `BACKUP_KEEP` |
 | `bun run bench`                | Measure redirect latency and throughput                           |
+| `bun run bench:queries`        | Compare database query times with `master`                        |
+
+`bench:queries` takes about a minute. It builds a temporary database (the same one every time), then runs this working tree's queries, uncommitted changes included, in turns with those of the commit where the branch left `origin/master`. Pick another starting point with `--base <ref>`, a bigger database with `--clicks`, or more samples with `--rounds`. Compare the two columns of one run, not times from separate runs, and keep the machine otherwise idle.
 
 ### Database migrations
 
