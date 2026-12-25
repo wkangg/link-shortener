@@ -7,7 +7,7 @@
 // read, so DB_PATH is never opened, and no network is used.
 // Usage: bun run bench:queries [--base origin/master] [--clicks 300000] [--rounds 30]
 import type { Database } from 'bun:sqlite';
-import { mkdtempSync, rmSync, symlinkSync, unlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, symlinkSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -386,12 +386,12 @@ const commit = git('merge-base', 'HEAD', args.base).toString().trim();
 const dirty = git('status', '--porcelain', '--', 'src').length > 0;
 const dir = mkdtempSync(path.join(tmpdir(), 'shortener-bench-queries-'));
 const modules = path.join(dir, 'node_modules');
-// The old code finds its packages here: both sides use the versions installed now.
-symlinkSync(path.join(repo, 'node_modules'), modules, 'junction');
 // Ctrl-C ends the current round, so the temp folder is still deleted.
 const stop = new AbortController();
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => stop.abort());
 try {
+    // The old code finds its packages here: both sides use the versions installed now.
+    symlinkSync(path.join(repo, 'node_modules'), modules, 'junction');
     console.log(`base:   ${commit.slice(0, 7)} (where this branch left ${args.base})`);
     console.log(
         `branch: ${git('rev-parse', '--short', 'HEAD').toString().trim()}${dirty ? ' + uncommitted changes' : ''}`
@@ -481,6 +481,6 @@ try {
     // Closes a connection whose migration failed, which nothing else can reach.
     Bun.gc(true);
     // First, so that deleting the folder can never reach the real packages.
-    unlinkSync(modules);
+    if (existsSync(modules)) unlinkSync(modules);
     rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
 }
