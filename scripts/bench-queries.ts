@@ -24,8 +24,9 @@ const { values: args } = parseArgs({
 });
 const clicks = Number(args.clicks);
 const rounds = Number(args.rounds);
-if (!(Number.isInteger(clicks) && clicks >= 1000 && Number.isInteger(rounds) && rounds >= 10)) {
-    throw new Error('--clicks must be a whole number from 1000, and --rounds from 10');
+// With fewer rounds, 90% of them often agree by chance.
+if (!(Number.isInteger(clicks) && clicks >= 1000 && Number.isInteger(rounds) && rounds >= 20)) {
+    throw new Error('--clicks must be a whole number from 1000, and --rounds from 20');
 }
 
 const NOW = Date.UTC(2026, 0, 15, 12);
