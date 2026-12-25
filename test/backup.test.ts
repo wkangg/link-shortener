@@ -38,12 +38,12 @@ function setup(name: string) {
         source,
         dir,
         files: () => readdirSync(dir).toSorted(),
-        run: (keep: number | string = 14) =>
+        run: (keep: number | string = 14, backupDir = dir) =>
             Bun.spawnSync([process.execPath, '--no-env-file', SCRIPT], {
                 env: {
                     ...process.env,
                     DB_PATH: source,
-                    BACKUP_DIR: dir,
+                    BACKUP_DIR: backupDir,
                     BACKUP_KEEP: String(keep)
                 }
             })
@@ -116,6 +116,13 @@ describe('backup script', () => {
         expect(files).toHaveLength(others.length + 3);
         expect(files).not.toContain(oldest);
         expect(files).not.toContain(older);
+    });
+
+    test('empty settings count as unset', () => {
+        const t = setup('empty');
+        // The default folder is `backups` beside the database, which is t.dir.
+        expect(t.run('', '').exitCode).toBe(0);
+        expect(t.files()).toHaveLength(1);
     });
 
     test.each(['0', '-1', '1.5', 'all'])('BACKUP_KEEP=%s is refused before any work', keep => {
