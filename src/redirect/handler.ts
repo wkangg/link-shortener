@@ -124,12 +124,20 @@ export function takeQrFlag(query: string): [rest: string, qr: boolean] {
     return [kept.join('&'), qr];
 }
 
-/** Merges the short URL's query params onto the destination (short URL wins). */
+/**
+ * Merges the short URL's query params onto the destination. A key in both takes the short
+ * URL's values, all of them when it repeats (`tag=a&tag=b`).
+ */
 export function mergeQuery(destination: string, query: string): string {
     if (query === '') return destination;
     try {
         const url = new URL(destination);
-        for (const [key, value] of new URLSearchParams(query)) url.searchParams.set(key, value);
+        const replaced = new Set<string>();
+        for (const [key, value] of new URLSearchParams(query)) {
+            if (replaced.has(key)) url.searchParams.append(key, value);
+            else url.searchParams.set(key, value);
+            replaced.add(key);
+        }
         return url.href;
     } catch {
         return destination;

@@ -91,6 +91,12 @@ describe('url helpers', () => {
         );
         expect(mergeQuery('https://x.com/p', '')).toBe('https://x.com/p');
     });
+
+    test('mergeQuery: a repeated param keeps all its values', () => {
+        expect(mergeQuery('https://x.com/p?tag=old&tag=older&a=1', 'tag=red&b=2&tag=blue')).toBe(
+            'https://x.com/p?tag=red&a=1&b=2&tag=blue'
+        );
+    });
 });
 
 describe('redirect handler', () => {

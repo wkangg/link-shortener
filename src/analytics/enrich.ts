@@ -316,10 +316,9 @@ export interface EnrichOptions {
 }
 
 export function enrichClick(click: RawClick, opts: EnrichOptions): ClickRow {
-    const rawParams = new URLSearchParams(click.query);
-    // Redirects apply each incoming entry with searchParams.set(), so the last
-    // value wins. Pixel views record the page's query as supplied.
-    const params = click.page === undefined ? new Map(rawParams) : rawParams;
+    // A repeated key is recorded with its first value, which is also what the destination
+    // reads from it with `searchParams.get`.
+    const params = new URLSearchParams(click.query);
     const destinationParams = URL.parse(click.url)?.searchParams;
     const utm = {} as Record<UtmKey, string | null>;
     for (const key of UTM_KEYS) {
