@@ -525,9 +525,9 @@ export interface ClickSink {
     pushSignals(token: string, body: string, ts: number): void;
     /**
      * What a visitor did on a site's page. False when there's no room for it, or when a
-     * server's report couldn't be saved: those are written before this returns.
+     * server's report couldn't be saved: those are written before this returns or resolves.
      */
-    pushEvents(batch: EventBatch): boolean;
+    pushEvents(batch: EventBatch): boolean | Promise<boolean>;
 }
 
 export type WebhookKind = 'standard' | 'discord';

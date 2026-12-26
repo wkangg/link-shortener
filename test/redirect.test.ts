@@ -12,6 +12,7 @@ import {
     takeQrFlag
 } from '../src/redirect/handler.ts';
 import { isSecretParam } from '../src/redirect/scrub.ts';
+import { startRedirectServer } from '../src/redirect/server.ts';
 import type { EventBatch } from '../src/shared/events.ts';
 import type { RawClick } from '../src/shared/types.ts';
 
@@ -196,6 +197,13 @@ describe('url helpers', () => {
             'https://x.com/p?tag=red&a=1&b=2&tag=blue'
         );
     });
+
+    test('mergeQuery: a new query is form-encoded before the destination fragment', () => {
+        expect(mergeQuery('https://x.com#top', 'a=b%20c&tag=~&a=%23&flag')).toBe(
+            'https://x.com/?a=b+c&tag=%7E&a=%23&flag=#top'
+        );
+        expect(mergeQuery('https://x.com/path?#top', '&&')).toBe('https://x.com/path?#top');
+    });
 });
 
 describe('redirect handler', () => {
@@ -285,6 +293,38 @@ describe('redirect handler', () => {
         expect(recorded).toHaveLength(0);
     });
 
+    test('only successful GETs wait when the writer queue is nearly full', async () => {
+        const captured = Promise.withResolvers<void>();
+        const writable = Promise.withResolvers<void>();
+        const server = startRedirectServer({
+            port: 0,
+            cache: new LinkCache(),
+            lookup: slug => (slug === 'abc' ? LINK : null),
+            clicks: {
+                push: () => captured.resolve(),
+                pushSignals: noop,
+                pushEvents: () => true
+            },
+            backpressure: () => writable.promise
+        });
+        try {
+            const url = new URL('/abc', server.url);
+            const response = fetch(url, { redirect: 'manual' });
+            await captured.promise;
+            const head = await fetch(url, { method: 'HEAD', redirect: 'manual' });
+            const missing = await fetch(new URL('/missing', server.url));
+            expect(head.status).toBe(302);
+            expect(missing.status).toBe(404);
+            expect(Bun.peek(response)).toBe(response);
+            writable.resolve();
+            const redirected = await response;
+            expect(redirected.headers.get('location')).toBe(LINK.url);
+        } finally {
+            writable.resolve();
+            await server.stop(true);
+        }
+    });
+
     test('unknown and invalid slugs 404; unknown ones are negatively cached', async () => {
         const { get, lookups } = setup({ abc: LINK });
         const res = get('/nope');
@@ -307,6 +347,19 @@ describe('redirect handler', () => {
         get('/abc');
         get('/abc');
         expect(lookups).toEqual(['abc']);
+    });
+
+    test('cached redirects isolate response headers, QR scans and visitor queries', () => {
+        const { get, recorded } = setup({ x: LINK });
+        get('/x').headers.set('Location', 'https://other.example/');
+        expect(get('/x?visitor=one').headers.get('location')).toBe(`${LINK.url}&visitor=one`);
+        expect(get('/x?qr').headers.get('location')).toBe(LINK.url);
+        expect(get('/x', { method: 'HEAD' }).headers.get('location')).toBe(LINK.url);
+        expect(recorded.map(c => [c.query, c.qr])).toEqual([
+            ['', false],
+            ['visitor=one', false],
+            ['', true]
+        ]);
     });
 
     test('slugs match regardless of case and share one cache entry', () => {
@@ -363,6 +416,9 @@ describe('device tracking', () => {
         expect(html).toContain(JSON.stringify(token));
         // The destination can't break out of the script or the attribute.
         expect(html).not.toContain('</script><b>');
+        expect(html).toContain(
+            '<noscript><meta http-equiv="refresh" content="0;url=https://example.com/a?x=&lt;/script&gt;&lt;b&gt;&quot;"></noscript>'
+        );
         expect(html).toContain(
             'content="3;url=https://example.com/a?x=&lt;/script&gt;&lt;b&gt;&quot;"'
         );

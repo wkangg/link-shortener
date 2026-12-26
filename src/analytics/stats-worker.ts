@@ -1,6 +1,5 @@
 // Answers the dashboard's stats queries on its own read-only connection, off the
-// server's thread: SQLite calls block the thread they run on, and that thread also
-// serves redirects. With WAL the reads never block the click writer.
+// dashboard thread. With WAL the reads never block the click writer.
 import { Database } from 'bun:sqlite';
 
 import { LinkOrderChangedError, LinkRepo, type ListOptions } from '../dashboard/links.ts';

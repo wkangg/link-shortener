@@ -6,6 +6,7 @@ import { openDatabase } from './db/client.ts';
 const config = loadConfig();
 const db = openDatabase(config.dbPath, { log: true });
 const app = startApp({ config, db, version: pkg.version });
+await app.short.ready;
 
 console.log(`[shortener] ${config.env} v${pkg.version}`);
 console.log(`  short links → ${app.short.url}  (public: ${config.shortOrigin})`);

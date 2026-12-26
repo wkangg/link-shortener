@@ -152,6 +152,11 @@ interface PendingSignals {
     ts: number;
 }
 
+export type ClickRecord = RawClick | PendingSignals | EventBatch;
+/** Start writing before the next tick under load. Leave space for retries
+ * while keeping transactions large enough to amortize WAL checkpoints. */
+const FLUSH_AT = 32_768;
+
 interface ClickBufferOptions extends EnrichOptions {
     intervalMs?: number;
     /** Clicks held in memory before new ones are dropped (if SQLite is stuck). */
@@ -167,8 +172,8 @@ interface ClickBufferOptions extends EnrichOptions {
 }
 
 /**
- * Collects raw clicks in memory and writes them in one transaction per tick.
- * `push()` is the only thing the redirect path calls: an array push, nothing else.
+ * Collects raw clicks in memory and writes them in one transaction per batch.
+ * Direct pushes only queue records. The worker receiver can also trigger a flush.
  */
 export class ClickBuffer implements ClickSink {
     #pending: RawClick[] = [];
@@ -203,11 +208,12 @@ export class ClickBuffer implements ClickSink {
             ...opts
         };
         this.#classifier = opts.classifier ?? new ClickClassifier(db);
-        this.#insert = db.query<{ id: number }, (string | number | null)[]>(
+        this.#insert = db.query<never, (string | number | null)[]>(
             // Only while the link exists: it may be deleted while the click waits
-            // here, and its id is then free for the next link. (?1 is link_id.)
-            `INSERT INTO clicks (${COLUMNS.join(', ')}) SELECT ${COLUMNS.map(() => '?').join(', ')}
-             WHERE EXISTS (SELECT 1 FROM links WHERE id = ?1) RETURNING id`
+            // here. (?1 is link_id.)
+            `INSERT INTO clicks (${COLUMNS.join(', ')}, vpn, scraper)
+             SELECT ${COLUMNS.map(() => '?').join(', ')}, ?, ?
+             WHERE EXISTS (SELECT 1 FROM links WHERE id = ?1)`
         );
         // The user agent and headers of the click a token belongs to, so its
         // fingerprint can be recomputed with the browser signals folded in (and
@@ -296,6 +302,18 @@ export class ClickBuffer implements ClickSink {
         return !this.#events.includes(batch);
     }
 
+    /** On the writer thread, never in the request handler. Only try an early
+     * flush on crossing the threshold, so failures retry at the usual interval. */
+    accept(batch: ClickRecord[]): void {
+        const before = this.#pending.length + this.#signals.length + this.#events.length;
+        for (const record of batch) {
+            if ('body' in record) this.pushSignals(record.token, record.body, record.ts);
+            else if ('events' in record) this.pushEvents(record);
+            else this.push(record);
+        }
+        if (before < FLUSH_AT && before + batch.length >= FLUSH_AT) this.flush();
+    }
+
     start(): void {
         if (this.#timer) return;
         this.#timer = setInterval(() => this.flush(), this.#opts.intervalMs);
@@ -349,23 +367,32 @@ export class ClickBuffer implements ClickSink {
         let written = 0;
         try {
             this.#db.transaction(() => {
+                const classify = this.#classifier.forInsert();
                 for (const click of batch) {
                     const row = enrichClick(click, this.#opts);
-                    const id = this.#insert.get(...COLUMNS.map(column => row[column]))?.id;
-                    if (id !== undefined) {
-                        written++;
+                    // A reputation lookup may add facts before commit. In that case
+                    // classify just once, below, with all the other updated rows.
+                    const reputation = row.ip ? this.#opts.reputation : null;
+                    const verdict = reputation ? null : classify(row);
+                    const result = this.#insert.run(
+                        ...COLUMNS.map(column => row[column]),
+                        verdict?.vpn ?? null,
+                        verdict?.scraper ?? null
+                    );
+                    if (!result.changes) continue;
+                    const id = Number(result.lastInsertRowid);
+                    written++;
+                    this.#opts.webhooks?.enqueue(
+                        id,
+                        row.link_id,
+                        row.is_bot,
+                        now,
+                        row.token !== null
+                    );
+                    if (row.ip && this.#opts.reverseDns) inserted.push({ id, ip: row.ip });
+                    if (row.ip && reputation) {
+                        reputation.annotate(id, row.ip);
                         touched.push(id);
-                        this.#opts.webhooks?.enqueue(
-                            id,
-                            row.link_id,
-                            row.is_bot,
-                            now,
-                            row.token !== null
-                        );
-                    }
-                    if (id !== undefined && row.ip) {
-                        inserted.push({ id, ip: row.ip });
-                        this.#opts.reputation?.annotate(id, row.ip);
                     }
                 }
                 // After the inserts: a click and its signals can land in the same batch.

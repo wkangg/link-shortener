@@ -3,7 +3,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 
 import { ROOT_SLUG, SLUG_RE } from '../shared/slug.ts';
-import type { ClickSink, PixelVia } from '../shared/types.ts';
+import type { ClickSink, PixelVia, RawClick } from '../shared/types.ts';
 import type { CachedLink, LinkCache } from './cache.ts';
 import { collectorJs, EVENTS_PATH, parseEvents } from './events.ts';
 import { interstitialHtml, SIGNALS_PATH, trackerJs } from './interstitial.ts';
@@ -91,7 +91,9 @@ export function pathOf(url: string): string {
  * whether the flag was present.
  */
 export function takeQrFlag(query: string): [rest: string, qr: boolean] {
-    if (query === '') return ['', false];
+    if (!query.includes('&')) {
+        return query === 'qr' || query.startsWith('qr=') ? ['', true] : [query, false];
+    }
     let qr = false;
     const kept: string[] = [];
     for (const part of query.split('&')) {
@@ -109,11 +111,17 @@ export function mergeQuery(destination: string, query: string): string {
     if (query === '') return destination;
     try {
         const url = new URL(destination);
-        const replaced = new Set<string>();
-        for (const [key, value] of new URLSearchParams(query)) {
-            if (replaced.has(key)) url.searchParams.append(key, value);
-            else url.searchParams.set(key, value);
-            replaced.add(key);
+        const params = new URLSearchParams(query);
+        if (!url.search) {
+            if (params.size > 0) url.search = params.toString();
+            return url.href;
+        }
+        // Only the first occurrence of an existing key needs a scan to replace
+        // its old values in place. Append everything else, including repeats.
+        const existing = new Set(url.searchParams.keys());
+        for (const [key, value] of params) {
+            if (existing.delete(key)) url.searchParams.set(key, value);
+            else url.searchParams.append(key, value);
         }
         return url.href;
     } catch {
@@ -125,6 +133,9 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
     const { cache, lookup, clicks } = opts;
     const now = opts.now ?? Date.now;
     const isBot = opts.isBot ?? (() => false);
+    // Only the unmodified redirect is reusable. Never cache a visitor's query
+    // or tracking token. Eviction or a dashboard edit releases the template.
+    const redirects = new WeakMap<CachedLink, Response>();
     const signalsUrl = opts.signalsUrl ?? SIGNALS_PATH;
     const signalsProtocol = URL.canParse(signalsUrl) ? new URL(signalsUrl).protocol : null;
 
@@ -146,7 +157,7 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         }
         const batch = parseEvents(await req.text(), now(), auth !== null);
         if (!batch) return text('Not an event batch', 400);
-        if (!clicks.pushEvents(batch)) return text('Busy, try again later', 503);
+        if (!(await clicks.pushEvents(batch))) return text('Busy, try again later', 503);
         return new Response(null, { status: 204, headers: { 'Cache-Control': NO_STORE } });
     }
 
@@ -173,7 +184,6 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         via: PixelVia | null
     ): string | null {
         const withToken = via === 'script';
-        const ua = req.headers.get('user-agent') ?? '';
         // The script's loader sends the page's URL and referrer; a script tag without them
         // falls back to the Referer header (often only the site's origin). The pixel's
         // Referer is the mail app's page, not the site's, so it has a page only from `u`.
@@ -186,22 +196,17 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         const from = parseUrl(params.get('r') ?? '', true);
         // Moving between the site's own pages isn't a referral.
         const referrer = from && from.host !== page?.host ? scrub(from).href : '';
-        const token = withToken && !isBot(ua) ? crypto.randomUUID() : null;
-        clicks.push({
-            ...headerFacts(req, server, ua),
-            linkId: site.id,
-            ts: t,
-            // Only the page's own UTM tags, never the site address's (an email open has no page).
-            url: page?.href ?? '',
-            referrer,
-            qr: false,
-            query: page?.search.slice(1) ?? '',
-            token,
-            page: page?.pathname ?? '',
-            view: token,
-            via
-        });
-        return token;
+        const view = capture(req, server, site, t);
+        // Only the page's own UTM tags, never the site address's (an email open has no page).
+        view.url = page?.href ?? '';
+        view.referrer = referrer;
+        view.query = page?.search.slice(1) ?? '';
+        view.page = page?.pathname ?? '';
+        view.via = via;
+        if (withToken && !isBot(view.ua)) view.token = crypto.randomUUID();
+        view.view = view.token;
+        clicks.push(view);
+        return view.token;
     }
 
     /** The script tag and pixel of a tracked site, or null if `path` is neither. */
@@ -270,22 +275,23 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
 
         // HEAD is what link-preview bots and uptime checks send; don't count it.
         if (!isHead) {
-            const ua = req.headers.get('user-agent') ?? '';
-            const token = link.track && !isBot(ua) ? crypto.randomUUID() : null;
-            clicks.push({
-                ...headerFacts(req, server, ua),
-                linkId: link.id,
-                ts: t,
-                url: link.url,
-                referrer: req.headers.get('referer') ?? '',
-                qr,
-                query,
-                token
-            });
-            if (token) return interstitial(destination, token, link.complete, link.blank);
+            const click = capture(req, server, link, t);
+            click.referrer = req.headers.get('referer') ?? '';
+            click.qr = qr;
+            click.query = query;
+            if (link.track && !isBot(click.ua)) click.token = crypto.randomUUID();
+            clicks.push(click);
+            if (click.token)
+                return interstitial(destination, click.token, link.complete, link.blank);
         }
 
-        return redirect(destination, link.status);
+        if (query) return redirect(destination, link.status);
+        let template = redirects.get(link);
+        if (!template) {
+            template = redirect(destination, link.status);
+            redirects.set(link, template);
+        }
+        return template.clone();
     };
 }
 
@@ -296,12 +302,24 @@ function sameText(a: string, b: string): boolean {
     return timingSafeEqual(digest(a), digest(b));
 }
 
-/** What a click or page view records from the request's headers. */
-function headerFacts(req: Request, server: PeerInfo | undefined, ua: string) {
+/** Build the queued record directly, without an intermediate object of headers. */
+function capture(
+    req: Request,
+    server: PeerInfo | undefined,
+    link: CachedLink,
+    ts: number
+): RawClick {
     const h = req.headers;
     return {
+        linkId: link.id,
+        ts,
+        url: link.url,
+        referrer: '',
+        qr: false,
+        query: '',
+        token: null,
         ip: h.get('cf-connecting-ip') ?? server?.requestIP(req)?.address ?? '',
-        ua,
+        ua: h.get('user-agent') ?? '',
         country: h.get('cf-ipcountry') ?? '',
         region: h.get('cf-region') ?? '',
         city: h.get('cf-ipcity') ?? '',

@@ -54,6 +54,7 @@ export class LinkCache {
     readonly #misses = new CacheMap<number>();
     readonly #maxHits: number;
     readonly #maxMisses: number;
+    #newest?: string;
 
     constructor(maxHits = 50_000, maxMisses = 10_000) {
         this.#maxHits = maxHits;
@@ -64,9 +65,12 @@ export class LinkCache {
     get(slug: string, now: number): CachedLink | null | undefined {
         const hit = this.#hits.get(slug);
         if (hit) {
+            // Repeated visits to the same link are already in LRU order.
+            if (slug === this.#newest) return hit;
             // Re-insert to mark as most recently used (Map keeps insertion order).
             this.#hits.delete(slug);
             this.#hits.set(slug, hit);
+            this.#newest = slug;
             return hit;
         }
         const missUntil = this.#misses.get(slug);
@@ -79,7 +83,9 @@ export class LinkCache {
     set(slug: string, link: CachedLink | null, now: number): void {
         if (link) {
             this.#misses.delete(slug);
+            this.#hits.delete(slug);
             this.#hits.set(slug, link);
+            this.#newest = slug;
             if (this.#hits.size > this.#maxHits) this.#hits.evictOldest();
         } else {
             this.#misses.set(slug, now + MISS_TTL_MS);
@@ -97,6 +103,7 @@ export class LinkCache {
     clear(): void {
         this.#hits.clear();
         this.#misses.clear();
+        this.#newest = undefined;
     }
 
     get size(): number {

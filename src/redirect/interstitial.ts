@@ -2,8 +2,8 @@
 // what only the browser knows and posts it to SIGNALS_PATH with the click's token.
 // By default (track_mode 'speed') it starts the navigation to the destination first
 // and probes while that loads, so tracking costs the visitor almost no time. In
-// 'complete' mode it probes and reports first, then forwards. A meta refresh
-// forwards anyway if the script fails or JS is off.
+// 'complete' mode it probes and reports first, then forwards. With JS off
+// refresh immediately. Keep the delayed fallback for a script that stalls.
 //
 // The same script runs on tracked sites' own pages (trackerJs), with no destination:
 // it probes once the page has painted and reports, and the visitor stays put.
@@ -553,6 +553,7 @@ export function interstitialHtml(
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer-when-downgrade">
 <meta name="viewport" content="width=device-width">
+<noscript><meta http-equiv="refresh" content="0;url=${href}"></noscript>
 <meta http-equiv="refresh" content="3;url=${href}">
 ${visible}
 <script>var D=${jsString(destination)},T=${jsString(token)},P=${jsString(SIGNALS_PATH)},C=${complete ? 1 : 0};${CLOAKED_SCRIPT}</script>
