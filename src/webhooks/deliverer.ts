@@ -312,13 +312,16 @@ export class WebhookDeliverer {
         const event = this.#build(row, now);
         if ('reason' in event) return { kind: 'skipped', reason: event.reason };
         if ('dueAt' in event) return { kind: 'deferred', dueAt: event.dueAt };
-        const target = await checkWebhookUrl(row.url, this.#opts);
+        const target = await checkWebhookUrl(row.url, this.#opts).catch((error: unknown) => ({
+            error
+        }));
         // DNS can outlast an edit or a deletion, so read everything again, with no further
         // await before the POST. Deferring leaves an event that isn't pending as it is.
         const current = this.#dueQuery('ev.id = ?').get(now, row.id, 1);
         if (current?.event_id !== row.event_id || current.url !== row.url) {
             return { kind: 'deferred', dueAt: now };
         }
+        if ('error' in target) throw target.error;
         const fresh = this.#build(current, now);
         if ('reason' in fresh) return { kind: 'skipped', reason: fresh.reason };
         if ('dueAt' in fresh) return { kind: 'deferred', dueAt: fresh.dueAt };

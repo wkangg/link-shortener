@@ -2202,6 +2202,19 @@ describe('site event webhooks', () => {
         expect(p.bodies()[0]?.data.event.label).toBe('half an emoji \uFFFD');
     });
 
+    test('a failed lookup of a URL replaced meanwhile is not held against the new one', async () => {
+        const dns = Promise.withResolvers<string[]>();
+        const p = sitePipeline({ allowPrivate: false, resolve: () => dns.promise });
+        p.addEndpoint({ clicks: false, siteEvents: ['signed_up'] });
+        p.report('v1', [p.event('signed_up')]);
+        const sending = p.send();
+        p.db.run("UPDATE webhook_endpoints SET url = 'https://93.184.215.14/new'");
+        dns.reject(new Error('ENOTFOUND'));
+        await sending;
+        expect(p.requests.map(r => r.url)).toEqual(['https://93.184.215.14/new']);
+        expect(p.events()).toMatchObject([{ status: 'delivered', attempts: 1 }]);
+    });
+
     test('a site deleted during the DNS lookup sends nothing', async () => {
         const dns = Promise.withResolvers<string[]>();
         const p = sitePipeline({ allowPrivate: false, resolve: () => dns.promise });

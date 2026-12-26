@@ -286,7 +286,7 @@ Add endpoints under **Settings → Webhooks**, or from a link's page with **Webh
 1. In Discord, open the channel's settings and go to **Integrations → Webhooks → New Webhook**. Copy its URL.
 2. Paste the URL into **Add webhook**. It's recognized as Discord automatically.
 
-Each click becomes an embed with location, source, device, UTM tags and any traffic flags. Each site event becomes one titled like "Completed checkout · $49.98 · Shop · Toronto, CA · from Instagram". What arrives together is batched into one message (10 embeds at most, with a summary for the rest; purchases are shown first), and Discord's rate limits are respected. If the webhook is deleted in Discord, the endpoint turns itself off.
+Each click becomes an embed with location, source, device, UTM tags and any traffic flags. Each site event becomes one titled like "Completed checkout · $49.98 · Shop · Toronto, CA · from Instagram". What arrives together is batched into one message (10 embeds at most, with a summary for the rest; purchases are summarized last), and Discord's rate limits are respected. If the webhook is deleted in Discord, the endpoint turns itself off.
 
 ### Any other URL
 
@@ -384,7 +384,7 @@ A site event is a `site.event`, with the same `link` and `click` (the page view 
 ### Delivery
 
 - **At least once.** A webhook is stored in the same transaction as its click or site event, so it survives restarts. Use `webhook-id` to drop duplicates. A site event reported twice is stored, and sent, once.
-- **Limits on pages.** A page view can send each endpoint 50 site events, and each site can have 1,000 waiting for their first try per endpoint (10,000 with retries); more are stored but not sent, so nobody can flood it with made-up events. Events sent with `EVENTS_KEY` don't have these limits.
+- **Limits on pages.** A page view can send each endpoint 50 site events, and each site can have 1,000 waiting for their first try per endpoint (3,000 with retries); more are stored but not sent, so nobody can flood it with made-up events. Events sent with `EVENTS_KEY` don't have these limits.
 - **A short delay.** Endpoints with a filter get each click or site event about 10 s late (longer while an IP lookup or device report it reads is still to come), because verdicts arrive after the click. Endpoints without a filter get it within about a second.
 - **Retries.** A non-2xx response or a timeout (10 s) is retried after 1 min, 5 min, 30 min, 2 h, 6 h and 12 h. After that the event is marked failed. An endpoint that has failed for 3 days straight is turned off.
 - **Private networks are refused.** In production, URLs that resolve to loopback, private or link-local addresses are rejected when saved and again before every send.

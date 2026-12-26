@@ -22,8 +22,11 @@ export const SIGNALS_DELAY_MS = 5000;
 export const MAX_PER_VIEW = 50;
 /** Events of one site waiting for their first try at one endpoint. */
 export const MAX_NEW_PER_SITE = 1000;
-/** The same with those waiting for a retry, so a failing endpoint doesn't stop new events soon. */
-export const MAX_PENDING_PER_SITE = 10_000;
+/**
+ * The same with those waiting for a retry: enough for hours of a failing endpoint, and far
+ * from the deliverer's MAX_PENDING, past which purchases are dropped too.
+ */
+export const MAX_PENDING_PER_SITE = 3000;
 const FULL_LOG_INTERVAL_MS = 60_000;
 
 /** When an event queued now is due. `waiting`: SQL for whether a device report may still come. */
