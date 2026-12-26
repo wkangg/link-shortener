@@ -22,7 +22,7 @@ One process, one SQLite file, no external services required.
 
 ### ⚡ Fast redirects
 
-A redirect is an in-memory lookup and a `302`, with no other I/O on the request path. Clicks are queued in memory and written to the database in batches. A cached redirect takes a few microseconds of server time.
+The short domain runs on its own Bun Worker, so a slow click write or dashboard query doesn't stall redirects. A cached redirect takes an in-memory lookup and a copy of the response headers. Clicks are queued in memory and written to SQLite in batches.
 
 ### 📊 Analytics
 
@@ -62,7 +62,7 @@ Each category has its own toggle, and a search like `is:bot` overrides the defau
 
 ### 📱 Detailed device tracking (opt-in, per link)
 
-When a link has tracking turned on, visitors see a short page instead of a bare redirect. The page reads what only the browser knows, and a `<meta refresh>` covers browsers with JavaScript off. Each link picks a tracking priority:
+When a link has tracking turned on, visitors see a short page instead of a bare redirect. The page reads what only the browser knows. Browsers with JavaScript off get an immediate meta refresh. Each link picks a tracking priority:
 
 - **Speed** (default): visitors are sent on right away and the page records while the destination loads, so tracking adds almost no delay. A fast destination can cut the slowest checks short; those clicks are marked `partial` (search `is:partial`).
 - **Complete data**: the page sends the report before forwarding. It normally waits up to 0.5 s after the synchronous checks for other results. Bluetooth is included if ready but never delays forwarding on its own. Any unfinished check marks the click `partial`.
@@ -367,25 +367,27 @@ A `link.clicked` event looks like this:
 
 ```text
              ┌─────────────────────── one Bun process ───────────────────────┐
- visitor ──> │ :3000 redirect ─> LRU cache ─> SQLite ─> 302 / tracking page  │
+ visitor ──> │ :3000 redirect Worker ─> LRU / SQLite ─> 302 / tracking page  │
              │        │                                                      │
              │        └─> in-memory click queue ─> enrich ─> batch write     │
-             │                                                 (1 s)         │
+             │                                                               │
  you ──────> │ :3001 dashboard ─> Cloudflare Access JWT ─> JSON API + SPA    │
              └───────────────────────────────────────────────────────────────┘
 ```
 
-| Module                             | Responsibility                                                                                                                                                                                          |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`src/redirect`](./src/redirect)   | Slug lookup (LRU cache, then one prepared statement), the device-tracking page, site script tags and pixels, and click capture. `HEAD` requests redirect without counting; expired links return `410`.  |
-| [`src/analytics`](./src/analytics) | Once a second, enriches queued clicks (UA parsing, bot, VPN and datacenter detection, referrer → source, UTM tags, visitor hash) and writes them in one transaction. Also stats, search and reputation. |
-| [`src/dashboard`](./src/dashboard) | JSON API on `Bun.serve` routes, Cloudflare Access auth and a React SPA. Editing a link clears its cache entry immediately.                                                                              |
-| [`src/webhooks`](./src/webhooks)   | Webhook endpoints, the outbox written with each click batch, and the deliverer: signed JSON, Discord embeds, retries and rate limits.                                                                   |
-| [`src/db`](./src/db)               | SQLite client and numbered SQL migrations                                                                                                                                                               |
+| Module                             | Responsibility                                                                                                                                                                                         |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [`src/redirect`](./src/redirect)   | Slug lookup (LRU cache, then one prepared statement), the device-tracking page, site script tags and pixels, and click capture. `HEAD` requests redirect without counting; expired links return `410`. |
+| [`src/analytics`](./src/analytics) | Enriches queued clicks and writes them in one transaction per batch. Also stats, search and reputation.                                                                                                |
+| [`src/dashboard`](./src/dashboard) | JSON API on `Bun.serve` routes, Cloudflare Access auth and a React SPA. Editing a link clears its cache entry immediately.                                                                             |
+| [`src/webhooks`](./src/webhooks)   | Webhook endpoints, the outbox written with each click batch, and the deliverer: signed JSON, Discord embeds, retries and rate limits.                                                                  |
+| [`src/db`](./src/db)               | SQLite client and numbered SQL migrations                                                                                                                                                              |
 
 A few more behaviors worth knowing:
 
-- **Charts and top lists don't slow redirects.** SQLite blocks the thread it runs on, so the dashboard's stats queries run in up to 4 Workers (one per spare core, or `STATS_WORKERS`), each with its own read-only connection, and a refresh's panels load side by side. Workers start when the dashboard asks for stats and stop after a minute with nothing to do. The links list still counts on the main thread.
+- **The redirect Worker** has its own read-only SQLite connection for cache misses. The dashboard waits for it to invalidate edited slugs before confirming a change. An in-memory database stays on one thread because it can't be shared across connections.
+- **Click writes** run on the dashboard thread every second or when a batch reaches 32,768 clicks and reports. Export, deletion and shutdown drain the redirect queue first. At 90,000 records in transit the Worker gives the writer up to 25 ms to catch up before sending a successful GET response. If the queues fill despite this, the server logs dropped analytics and keeps redirecting. A purchase sent with `EVENTS_KEY` waits for the write, so a success answer means it's on disk.
+- **Charts and top lists** load side by side in up to 4 Workers (one per spare core, or `STATS_WORKERS`), each with its own read-only connection. Workers start when the dashboard asks for stats and stop after a minute with nothing to do. The links list still counts on the main thread.
 - **Slugs are case-insensitive.** `/GitHub`, `/github` and `/GITHUB` are the same link, so two links can't differ only by case. A slug keeps the casing you gave it for display, and random slugs use lowercase letters and digits.
 - **Query parameters pass through.** `/abc?utm_source=newsletter` arrives at the destination with the tag, and the dashboard reports it. A repeated parameter (`?tag=red&tag=blue`) arrives with every value, and the dashboard reports each different one, up to 20 values per click. A repeated UTM tag is reported by its first value.
 - **QR codes** encode `https://<short-domain>/<slug>?qr`. The `?qr` is removed before redirecting and recorded, so scans show up as their own source.
@@ -423,6 +425,8 @@ You're responsible for meeting the privacy laws that apply to you (GDPR and simi
 | `bun run backup`               | Consistent copy of the database, keeping the newest `BACKUP_KEEP` |
 | `bun run bench`                | Measure redirect latency and throughput                           |
 | `bun run bench:queries`        | Compare database query times with `master`                        |
+
+`bun run bench` times cached handlers and then sends HTTP requests to a separate process with a temporary database and external lookups disabled. The default measures throughput with 64 requests in flight. Use `bun run bench --rate 25000 --seconds 6` to measure latency at a fixed arrival rate. This includes time waiting to send during a stall. The benchmark checks the redirect destination and verifies that the saved click count matches the successful requests after shutdown. Client and server share the same machine.
 
 `bench:queries` takes about a minute. It builds a temporary database (the same one every time), then runs this working tree's queries, uncommitted changes included, in turns with those of the commit where the branch left `origin/master`. Pick another starting point with `--base <ref>`, a bigger database with `--clicks`, or more samples with `--rounds`. Compare the two columns of one run, not times from separate runs, and keep the machine otherwise idle.
 

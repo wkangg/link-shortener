@@ -260,7 +260,6 @@ const MAX_TRAIT_TEXT = 120;
 const MAX_LIST = 100;
 
 const UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'] as const;
-type UtmKey = (typeof UTM_KEYS)[number];
 const UTM_SET = new Set<string>(UTM_KEYS);
 
 const MAX_PARAMS = 20;
@@ -320,13 +319,12 @@ export interface EnrichOptions {
 export function enrichClick(click: RawClick, opts: EnrichOptions): ClickRow {
     // A repeated UTM tag is recorded with its first value, which is also what the destination
     // reads from it with `searchParams.get`. Other parameters keep them all.
-    const params = new URLSearchParams(click.query);
-    const destinationParams = URL.parse(click.url)?.searchParams;
-    const utm = {} as Record<UtmKey, string | null>;
-    for (const key of UTM_KEYS) {
-        const value = params.get(key) ?? destinationParams?.get(key) ?? '';
-        utm[key] = clean(value.slice(0, MAX_VALUE));
-    }
+    const params = click.query ? new URLSearchParams(click.query) : null;
+    const destinationParams = click.url.includes('?') ? URL.parse(click.url)?.searchParams : null;
+    const utm = (key: (typeof UTM_KEYS)[number]) => {
+        const value = params?.get(key) ?? destinationParams?.get(key);
+        return value ? clean(value.slice(0, MAX_VALUE)) : null;
+    };
 
     let host = referrerHost(click.referrer);
     // A click referred by the short domain itself is Direct. A site's page view isn't: it
@@ -349,7 +347,7 @@ export function enrichClick(click: RawClick, opts: EnrichOptions): ClickRow {
         referrer: host ? click.referrer.slice(0, MAX_REFERRER) : null,
         source: deriveSource({
             qr: click.qr,
-            utmSource: clean(params.get('utm_source')?.slice(0, MAX_VALUE) ?? ''),
+            utmSource: clean(params?.get('utm_source')?.slice(0, MAX_VALUE) ?? ''),
             host
         }),
         via_qr: click.qr ? 1 : 0,
@@ -359,8 +357,12 @@ export function enrichClick(click: RawClick, opts: EnrichOptions): ClickRow {
         os_version: ua.osVersion,
         is_bot: ua.isBot ? 1 : 0,
         visitor_hash: visitorHash(ip, userAgent, opts.salt),
-        ...utm,
-        query: otherParams(params),
+        utm_source: utm('utm_source'),
+        utm_medium: utm('utm_medium'),
+        utm_campaign: utm('utm_campaign'),
+        utm_term: utm('utm_term'),
+        utm_content: utm('utm_content'),
+        query: params ? otherParams(params) : null,
         ip,
         user_agent: userAgent,
         language: lang,
@@ -571,7 +573,7 @@ function traitValue(v: unknown, kind: TraitKind): string | number | boolean | st
 /** An uppercased letter code of exactly `length` letters (e.g. "NA", "EWR"), or null. */
 function code(value: string, length: number): string | null {
     const upper = value.trim().toUpperCase();
-    return new RegExp(`^[A-Z]{${length}}$`).test(upper) ? upper : null;
+    return upper.length === length && /^[A-Z]+$/.test(upper) ? upper : null;
 }
 
 /** A public ASN (1 … 4294967295), or null. */

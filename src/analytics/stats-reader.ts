@@ -39,11 +39,11 @@ const defaultWorkers = () => Math.max(1, Math.min(4, availableParallelism() - 1)
 
 /**
  * The dashboard's stats, queried in a few Workers (see stats-worker.ts) so a slow query
- * over many clicks doesn't hold up redirects, and a refresh's queries run side by side.
+ * over many clicks doesn't hold up writes, and a refresh's queries run side by side.
  * Workers start as queries need them and stop after a while with none, since each
  * holds a connection with its own cache. An in-memory database (tests) can't be opened
  * from another thread, so it's queried here. The CSV export stays here too: it reads a
- * page at a time and lets redirects run between pages.
+ * page at a time and lets click writes run between pages.
  */
 export class StatsReader {
     readonly #stats: Stats;

@@ -15,6 +15,7 @@
 // a fact arrives late (hostname, ISP, browser signals) or a list changes.
 import type { Database } from 'bun:sqlite';
 
+import type { ClickRow } from './enrich.ts';
 import { LIST_LABELS } from './vpn.ts';
 
 /** Signals must arrive within this long of the click; unused tokens are cleared after it. */
@@ -95,6 +96,7 @@ function hostText(facts: ClickFacts): string {
 }
 
 function vpnHost(facts: ClickFacts): string | null {
+    if (!facts.hostname && !facts.isp) return null;
     const text = hostText(facts);
     return VPN_HOSTS.find(([re]) => re.test(text))?.[1] ?? null;
 }
@@ -145,19 +147,21 @@ function batchLookup(rows: Row[], lookup: VpnLookup): VpnLookup {
     const seen = new Set<string>();
     for (const { ip } of rows.slice(0, VPN_CACHE_LIMIT)) {
         if (!ip) continue;
-        if (seen.has(ip)) {
-            const cached = new Map<string, string | null>();
-            return address => {
-                const result = cached.get(address);
-                if (result !== undefined) return result;
-                const label = lookup(address);
-                if (cached.size < VPN_CACHE_LIMIT) cached.set(address, label);
-                return label;
-            };
-        }
+        if (seen.has(ip)) return cachedLookup(lookup);
         seen.add(ip);
     }
     return lookup;
+}
+
+function cachedLookup(lookup: VpnLookup): VpnLookup {
+    const cached = new Map<string, string | null>();
+    return address => {
+        const result = cached.get(address);
+        if (result !== undefined) return result;
+        const label = lookup(address);
+        if (cached.size < VPN_CACHE_LIMIT) cached.set(address, label);
+        return label;
+    };
 }
 
 interface ClickClassifierOptions {
@@ -187,6 +191,31 @@ export class ClickClassifier {
         this.#update = db.query('UPDATE clicks SET vpn = ?, scraper = ? WHERE id = ?');
     }
 
+    /** Classify a batch before insertion so ordinary clicks need no second read or update. */
+    forInsert() {
+        const lookup = cachedLookup(this.#lookup);
+        const now = this.#now();
+        return (row: ClickRow) =>
+            classify(
+                {
+                    ts: row.ts,
+                    ip: row.ip,
+                    ua: row.user_agent,
+                    is_bot: row.is_bot,
+                    language: row.language,
+                    timezone: row.timezone,
+                    js: row.js,
+                    is_datacenter: row.is_datacenter,
+                    webdriver: null,
+                    gpu: null,
+                    hostname: null,
+                    isp: null
+                },
+                lookup,
+                now
+            );
+    }
+
     /** Classifies these clicks. Returns how many changed. */
     ids(ids: readonly number[]): number {
         if (ids.length === 0) return 0;
@@ -206,8 +235,8 @@ export class ClickClassifier {
     }
 
     /**
-     * Like `all`, but waits a turn between batches: SQLite blocks the thread, and
-     * reclassifying every click while the servers run would hold up redirects.
+     * Like `all`, but yields between batches so dashboard requests and click
+     * writes can run during reclassification.
      */
     async allInTurns(): Promise<number> {
         let changed = 0;

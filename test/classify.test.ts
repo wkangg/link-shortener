@@ -373,6 +373,44 @@ const tokenClick = (token: string, ts: number): RawClick => ({
 });
 
 describe('ClickBuffer classification', () => {
+    test('early batch writes agree with reclassification and skip deleted links', () => {
+        const db = openDatabase(':memory:');
+        try {
+            db.run(
+                "INSERT INTO links (id, slug, url, created_at, updated_at) VALUES (1, 'a', 'https://e.x', 0, 0)"
+            );
+            const classifier = new ClickClassifier(db, { lookup: tor });
+            const buffer = new ClickBuffer(db, {
+                shortHost: 's.example',
+                salt: 'salt',
+                classifier
+            });
+            const visit = { ...tokenClick('x', NOW), token: null };
+            const torVisit = { ...visit, ip: '203.0.113.9', language: '' };
+            const deleted = { ...visit, linkId: 2 };
+            const batch = [visit, torVisit, deleted];
+            const repeats = 11_000;
+            for (let i = 0; i < repeats; i++) buffer.accept(batch);
+            // Passed the high-water mark, even with no timer. A tail is still queued.
+            expect(buffer.unsaved).toBeGreaterThan(0);
+            expect(buffer.unsaved).toBeLessThan(repeats * batch.length);
+            buffer.flush();
+            expect(
+                db
+                    .query(
+                        'SELECT link_id, vpn, scraper, count(*) AS n FROM clicks GROUP BY link_id, vpn, scraper ORDER BY vpn'
+                    )
+                    .all()
+            ).toEqual([
+                { link_id: 1, vpn: null, scraper: null, n: repeats },
+                { link_id: 1, vpn: 'Tor', scraper: 'No Accept-Language header', n: repeats }
+            ]);
+            expect(classifier.all()).toBe(0);
+        } finally {
+            db.close();
+        }
+    });
+
     test('classifies clicks as signals arrive and when the page never reports back', () => {
         const db = openDatabase(':memory:');
         db.run(

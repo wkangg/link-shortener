@@ -6,17 +6,14 @@ import { backfillDatacenterHostnames } from './analytics/datacenter.ts';
 import { createReverseDns } from './analytics/hostname.ts';
 import { type CheckIp, createAbuseIpdb, IpReputation } from './analytics/reputation.ts';
 import { StatsReader } from './analytics/stats-reader.ts';
-import { parseUserAgent } from './analytics/ua.ts';
 import { type FetchText, VpnLists } from './analytics/vpn.ts';
 import type { Config } from './config.ts';
 import { type Authenticate, createAuthenticator } from './dashboard/auth.ts';
 import { LinkRepo } from './dashboard/links.ts';
 import { linkSchemas } from './dashboard/schemas.ts';
 import { startDashboardServer } from './dashboard/server.ts';
-import { LinkCache } from './redirect/cache.ts';
+import { startRedirectService } from './redirect-service.ts';
 import { SIGNALS_PATH } from './redirect/interstitial.ts';
-import { createLinkLookup } from './redirect/lookup.ts';
-import { startRedirectServer } from './redirect/server.ts';
 import { WebhookDeliverer, type WebhookFetch } from './webhooks/deliverer.ts';
 import { EndpointRepo } from './webhooks/endpoints.ts';
 import { WebhookOutbox } from './webhooks/outbox.ts';
@@ -47,12 +44,11 @@ interface AppOptions {
 /** Reputation backfill runs at startup and then this often. */
 const BACKFILL_INTERVAL_MS = 6 * 3_600_000;
 
-/** Wires both servers to one database, one cache and one click buffer. */
+/** Wires both servers to one database. Await short.ready before using its address. */
 export function startApp(opts: AppOptions) {
     const { config, db } = opts;
     const shortHost = new URL(config.shortOrigin).hostname;
 
-    const cache = new LinkCache();
     backfillDatacenterHostnames(db);
 
     const vpnLists = new VpnLists(db, { fetchText: opts.fetchText });
@@ -72,7 +68,7 @@ export function startApp(opts: AppOptions) {
     reputation?.backfill();
     // Catches up on clicks recorded before classification existed or changed.
     classifier.all();
-    // The servers are up by then: reclassify a batch at a time, letting redirects in between.
+    // Reclassify in batches so dashboard requests and click writes can run in between.
     vpnLists.start(() => classifier.allInTurns());
     const backfill = reputation
         ? setInterval(() => {
@@ -111,12 +107,10 @@ export function startApp(opts: AppOptions) {
     });
     clicks.start();
 
-    const short = startRedirectServer({
+    const short = startRedirectService({
         port: config.shortPort,
-        cache,
-        lookup: createLinkLookup(db),
+        db,
         clicks,
-        isBot: ua => parseUserAgent(ua).isBot,
         signalsUrl: new URL(SIGNALS_PATH, config.shortOrigin).href,
         eventsKey: config.eventsKey
     });
@@ -130,7 +124,7 @@ export function startApp(opts: AppOptions) {
         dev: !config.isProd,
         db,
         version: opts.version,
-        links: new LinkRepo(db, cache, Date.now, config.abuseMinScore),
+        links: new LinkRepo(db, short, Date.now, config.abuseMinScore),
         webhooks: new EndpointRepo(db, outbox, {
             allowPrivate: !config.isProd,
             resolve: opts.resolveHost
@@ -142,7 +136,9 @@ export function startApp(opts: AppOptions) {
         shortOrigin: config.shortOrigin,
         reputation: reputation !== null,
         abuseMinScore: config.abuseMinScore,
-        flushClicks: () => {
+        syncRedirects: short.sync,
+        flushClicks: async () => {
+            await short.sync();
             clicks.flush();
             // Hostnames a flush queues for the next one aren't unsaved clicks.
             return clicks.unsaved === 0;
@@ -152,20 +148,24 @@ export function startApp(opts: AppOptions) {
     return {
         short,
         dash,
-        cache,
         clicks,
         reputation,
         vpnLists,
         outbox,
         webhooks,
         async stop() {
-            await Promise.all([short.stop(), dash.stop()]);
+            // Even if a listener fails, finish draining clicks and stop the timers
+            // before reporting the failure to the caller.
+            const servers = await Promise.allSettled([short.stop(), dash.stop()]);
             await stats.stop();
             if (backfill) clearInterval(backfill);
             reputation?.stop();
             vpnLists.stop();
             clicks.stop();
             await webhooks.stop();
+            for (const server of servers) {
+                if (server.status === 'rejected') throw server.reason;
+            }
         }
     };
 }

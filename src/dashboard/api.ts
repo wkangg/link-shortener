@@ -46,7 +46,9 @@ export interface ApiDeps {
     reputation: boolean;
     abuseMinScore: number;
     /** Writes buffered clicks to the database; false if some couldn't be. */
-    flushClicks: () => boolean;
+    flushClicks: () => Promise<boolean>;
+    /** Wait for the redirect server to invalidate any edited slugs. */
+    syncRedirects: () => Promise<void>;
 }
 
 type Handler<Path extends string> = (
@@ -179,7 +181,7 @@ function removeExport(dir: string): void {
  */
 async function exportDatabase(deps: ApiDeps): Promise<Response> {
     // Clicks still buffered in memory belong in the copy; don't hand out one without them.
-    if (!deps.flushClicks()) {
+    if (!(await deps.flushClicks())) {
         return error('Couldn’t save recent clicks before exporting; try again', 503);
     }
     const dir = mkdtempSync(path.join(tmpdir(), 'links-export-'));
@@ -383,7 +385,9 @@ export function apiRoutes(deps: ApiDeps) {
             POST: guard(async req => {
                 const parsed = schemas.create.safeParse(await readJson(req));
                 if (!parsed.success) return error('Invalid link', 400, zodIssues(parsed.error));
-                return json(links.create(parsed.data), 201);
+                const link = links.create(parsed.data);
+                await deps.syncRedirects();
+                return json(link, 201);
             })
         },
 
@@ -410,17 +414,18 @@ export function apiRoutes(deps: ApiDeps) {
                 const parsed = schemas.update.safeParse(await readJson(req));
                 if (!parsed.success) return error('Invalid link', 400, zodIssues(parsed.error));
                 const link = links.update(id, parsed.data);
+                await deps.syncRedirects();
                 return link ? json(link) : error('Link not found', 404);
             }),
-            DELETE: guard<'/api/links/:id'>(req => {
+            DELETE: guard<'/api/links/:id'>(async req => {
                 const id = parseId(req.params.id);
                 // Write its buffered clicks first so they are removed with the link.
-                if (!deps.flushClicks()) {
+                if (!(await deps.flushClicks())) {
                     return error('Couldn’t save recent clicks before deleting; try again', 503);
                 }
-                return id !== null && links.delete(id)
-                    ? new Response(null, { status: 204 })
-                    : error('Link not found', 404);
+                if (id === null || !links.delete(id)) return error('Link not found', 404);
+                await deps.syncRedirects();
+                return new Response(null, { status: 204 });
             })
         },
 
