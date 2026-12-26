@@ -51,8 +51,8 @@ export function LinkPicker({ value, onChange }: LinkPickerProps) {
             <input
                 type="search"
                 value={query}
-                placeholder="Search links to add"
-                aria-label="Search links to add"
+                placeholder="Search links and sites to add"
+                aria-label="Search links and sites to add"
                 onChange={e => updateQuery(e.target.value)}
                 onKeyDown={e => {
                     // Enter picks the first match instead of submitting the whole form.

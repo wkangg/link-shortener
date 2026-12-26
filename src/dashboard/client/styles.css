@@ -2233,6 +2233,20 @@ input[type='color'] {
     margin-top: 0.25rem;
 }
 
+.webhook-events {
+    flex-basis: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    margin-top: 0.25rem;
+}
+
+.webhook-event-names {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    gap: 0.4rem 1rem;
+}
+
 .link-picker {
     display: flex;
     flex-direction: column;

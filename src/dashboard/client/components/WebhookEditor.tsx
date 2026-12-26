@@ -1,6 +1,7 @@
 import { type FormEvent, useId, useMemo, useRef, useState } from 'react';
 
 import { isDiscordWebhookUrl } from '../../../shared/discord.ts';
+import { EVENT_NAMES } from '../../../shared/events.ts';
 import { DEFAULT_WEBHOOK_FILTER, type WebhookEndpoint } from '../../../shared/types.ts';
 import { api, ApiRequestError } from '../api.ts';
 import { Dialog, DialogClose, type DialogHandle } from './Dialog.tsx';
@@ -21,6 +22,13 @@ function capitalize(text: string): string {
 
 export const KIND_LABELS = { standard: 'Signed JSON', discord: 'Discord' } as const;
 
+function commaList(text: string): string[] {
+    return text
+        .split(',')
+        .map(t => t.trim())
+        .filter(t => t !== '');
+}
+
 interface WebhookEditorProps {
     /** null to add a new endpoint. */
     endpoint: WebhookEndpoint | null;
@@ -34,6 +42,14 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
     // A Discord URL comes back masked, so editing starts blank and keeps the old one.
     const [url, setUrl] = useState(endpoint?.kind === 'standard' ? endpoint.url : '');
     const [description, setDescription] = useState(endpoint?.description ?? '');
+    const [clicks, setClicks] = useState(endpoint?.clicks ?? true);
+    const [events, setEvents] = useState(
+        (endpoint?.siteEvents ?? []).filter(n => Object.hasOwn(EVENT_NAMES, n))
+    );
+    const [customEvents, setCustomEvents] = useState(
+        (endpoint?.siteEvents ?? []).filter(n => !Object.hasOwn(EVENT_NAMES, n)).join(', ')
+    );
+    const siteEvents = [...events, ...commaList(customEvents)];
     const [allLinks, setAllLinks] = useState(endpoint ? endpoint.allLinks : !forLink);
     const [links, setLinks] = useState<PickedLink[]>(endpoint?.links ?? (forLink ? [forLink] : []));
     const [tags, setTags] = useState(endpoint?.tags.join(', ') ?? '');
@@ -57,12 +73,11 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
         setErrors({});
         const fields = {
             description: description.trim() || null,
+            clicks,
+            siteEvents,
             allLinks,
             links: links.map(l => l.id),
-            tags: tags
-                .split(',')
-                .map(t => t.trim())
-                .filter(t => t !== ''),
+            tags: commaList(tags),
             includeIp,
             filter: filter.trim() || null
         };
@@ -99,7 +114,7 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
     };
 
     // A field's error shows under it while it's on screen, else at the end of the form.
-    const onScreen = new Set(allLinks ? ['url', 'filter'] : ['url', 'filter', 'tags']);
+    const onScreen = new Set(['url', 'filter', 'siteEvents', ...(allLinks ? [] : ['tags'])]);
     const offScreen = Object.entries(errors).find(([f]) => f !== 'form' && !onScreen.has(f));
     const formError = errors.form ?? (offScreen && `${capitalize(offScreen[0])}: ${offScreen[1]}`);
 
@@ -136,8 +151,8 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
                     ) : (
                         <small className="muted">
                             {kind === 'discord'
-                                ? 'Clicks arrive in the channel as embeds, batched to stay inside Discord’s rate limits.'
-                                : 'Each click is POSTed as JSON, signed with Standard Webhooks. Paste a Discord webhook URL to post to a channel instead.'}
+                                ? 'What you choose below arrives in the channel as embeds, batched to stay inside Discord’s rate limits.'
+                                : 'Each click or event is POSTed as JSON, signed with Standard Webhooks. Paste a Discord webhook URL to post to a channel instead.'}
                         </small>
                     )}
                 </label>
@@ -150,7 +165,64 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
                     />
                 </label>
                 <fieldset className="webhook-scope">
-                    <legend>Send clicks on</legend>
+                    <legend>Send</legend>
+                    <label className="checkbox">
+                        <input
+                            type="checkbox"
+                            checked={clicks}
+                            onChange={e => setClicks(e.target.checked)}
+                        />
+                        Clicks and page views
+                    </label>
+                    <div className="webhook-events">
+                        <span className="muted">
+                            And when a visitor on a tracked site does this:
+                        </span>
+                        <div className="webhook-event-names">
+                            {Object.entries(EVENT_NAMES).map(([name, label]) => (
+                                <label key={name} className="checkbox" title={name}>
+                                    <input
+                                        type="checkbox"
+                                        checked={events.includes(name)}
+                                        onChange={e =>
+                                            setEvents(
+                                                e.target.checked
+                                                    ? [...events, name]
+                                                    : events.filter(n => n !== name)
+                                            )
+                                        }
+                                    />
+                                    {label}
+                                </label>
+                            ))}
+                        </div>
+                        <label className="field">
+                            <span>Your own events</span>
+                            <input
+                                value={customEvents}
+                                placeholder="Optional, e.g. newsletter_signup, video_played"
+                                autoCapitalize="none"
+                                spellCheck={false}
+                                onChange={e => setCustomEvents(e.target.value)}
+                            />
+                            {errors.siteEvents && (
+                                <small className="field-error">{errors.siteEvents}</small>
+                            )}
+                        </label>
+                        {siteEvents.length > 0 && (
+                            <small className="muted">
+                                Anyone can fake the events a page sends. Only{' '}
+                                {EVENT_NAMES.checkout_completed} is safe to act on: it needs your
+                                server’s key.
+                            </small>
+                        )}
+                        {!clicks && siteEvents.length === 0 && (
+                            <small className="warn">Choose at least one thing to send.</small>
+                        )}
+                    </div>
+                </fieldset>
+                <fieldset className="webhook-scope">
+                    <legend>From</legend>
                     <label className="checkbox">
                         <input
                             type="radio"
@@ -158,7 +230,7 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
                             checked={allLinks}
                             onChange={() => setAllLinks(true)}
                         />
-                        Every link
+                        Every link and site
                     </label>
                     <label className="checkbox">
                         <input
@@ -167,13 +239,13 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
                             checked={!allLinks}
                             onChange={() => setAllLinks(false)}
                         />
-                        Only the links I choose
+                        Only the ones I choose
                     </label>
                     {!allLinks && (
                         <div className="webhook-scope-links">
                             <LinkPicker value={links} onChange={setLinks} />
                             <label className="field">
-                                <span>And any link tagged</span>
+                                <span>And any link or site tagged</span>
                                 <input
                                     value={tags}
                                     placeholder="Optional, e.g. promo, launch"
@@ -185,15 +257,15 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
                             </label>
                             {links.length === 0 && !tags.trim() && (
                                 <small className="warn">
-                                    No links chosen yet, so nothing will be sent. You can also turn
-                                    links on from each link’s page.
+                                    None chosen yet, so nothing will be sent. You can also turn them
+                                    on from each link’s or site’s page.
                                 </small>
                             )}
                         </div>
                     )}
                 </fieldset>
                 <div className="field">
-                    <span>Only clicks matching</span>
+                    <span>Only visitors matching</span>
                     <div>
                         <SearchBox
                             value={filter}
@@ -211,10 +283,11 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
                         <small className="muted">
                             Uses the click history’s search. The default leaves out bots, datacenter
                             IPs, scrapers and abusive IPs; add e.g. <code>region:ontario</code> or{' '}
-                            <code>-is:vpn</code>, or clear it to send every click. With a filter,
-                            each click waits 10 seconds so verdicts are in, and longer while one it
-                            reads is still to come: up to 10 minutes for an IP lookup, 11 for a
-                            browser that doesn’t report back.
+                            <code>-is:vpn</code>, or clear it to send everything. A site event is
+                            checked by the page view it happened on. With a filter, each one waits
+                            10 seconds so verdicts are in, and longer while one it reads is still to
+                            come: up to 10 minutes for an IP lookup, 11 for a browser that doesn’t
+                            report back.
                         </small>
                     )}
                 </div>

@@ -305,7 +305,7 @@ const PIXEL_SYNTAX: SearchSyntax = {
 function WebhookMarker({ webhooks }: { webhooks: LinkWithStats['webhooks'] }) {
     if (webhooks.length === 0) return null;
     const on = webhooks.filter(w => w.enabled);
-    const title = `Sends clicks to: ${webhooks
+    const title = `Sends to: ${webhooks
         .map(w => {
             const notes = [w.allLinks ? 'every link' : null, w.enabled ? null : 'off'].filter(
                 Boolean

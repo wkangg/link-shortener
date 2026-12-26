@@ -1,7 +1,8 @@
 import { Fragment, type ReactNode } from 'react';
 
+import { eventName, formatMoney } from '../../../shared/events.ts';
 import type { BehaviorResponse, CheckoutFunnel, EventRow } from '../../../shared/types.ts';
-import { formatCount, formatMoney, formatSeconds, hostOf } from '../format.ts';
+import { formatCount, formatSeconds, hostOf } from '../format.ts';
 import { exactTerm } from './SearchBox.tsx';
 
 /** What the page's search does with a term, and whether it's already in it. */
@@ -73,24 +74,6 @@ function Panel({
             {children}
         </section>
     );
-}
-
-/** How the events the dashboard knows read; others show their name with spaces. */
-const EVENT_NAMES: Record<string, string> = {
-    link_click: 'Link pressed',
-    button_click: 'Button pressed',
-    search_submitted: 'Searched',
-    product_added_to_cart: 'Added to cart',
-    product_removed_from_cart: 'Removed from cart',
-    checkout_started: 'Started checkout',
-    checkout_completed: 'Completed checkout'
-};
-
-function eventName(name: string): string {
-    const words = name.replaceAll('_', ' ');
-    // A site can name an event `constructor`.
-    const known = Object.hasOwn(EVENT_NAMES, name) ? EVENT_NAMES[name] : undefined;
-    return known ?? words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 function eventRows(rows: EventRow[], label: (row: EventRow) => string, filter = false): Row[] {

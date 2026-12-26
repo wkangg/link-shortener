@@ -582,7 +582,7 @@ export function savedFilter(q: string): string {
     if (unfinished && !('op' in unfinished)) {
         throw new BadQueryError(`${unfinished.value} needs a value, e.g. region:ontario`);
     }
-    // It's checked seconds after the page opened, before the visitor has done much.
+    // A click is checked seconds after the page opened, before the visitor has done much.
     const tooEarly = tokenize(q).some(
         t =>
             !('op' in t) &&

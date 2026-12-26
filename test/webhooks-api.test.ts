@@ -508,6 +508,70 @@ describe('webhook endpoints API', () => {
     });
 });
 
+describe('choosing what to send', () => {
+    test('clicks only by default; site events by name; never nothing', async () => {
+        const plain = await create({ url: 'https://hooks.example/in' });
+        expect(plain.body).toMatchObject({ clicks: true, siteEvents: [] });
+        const path = `/api/webhooks/${plain.body.id}`;
+
+        const both = await send<WebhookEndpoint>('PATCH', path, {
+            siteEvents: ['checkout_completed', 'signed_up', 'signed_up']
+        });
+        expect(both.body).toMatchObject({
+            clicks: true,
+            siteEvents: ['checkout_completed', 'signed_up']
+        });
+        expect(await statusOf('PATCH', path, { clicks: false })).toBe(200);
+        expect(await statusOf('PATCH', path, { siteEvents: [] })).toBe(400);
+        expect(
+            await statusOf('POST', '/api/webhooks', {
+                url: 'https://hooks.example/in',
+                clicks: false
+            })
+        ).toBe(400);
+
+        const bad = await send<ApiError>('PATCH', path, { siteEvents: ['Signed Up'] });
+        expect(bad.status).toBe(400);
+        expect(bad.body.issues?.[0]?.path).toBe('siteEvents.0');
+    });
+
+    test('the log names the event; events-only webhooks are not listed on short links', async () => {
+        const endpoint = await create({
+            url: 'https://hooks.example/in',
+            description: 'Signups',
+            clicks: false,
+            siteEvents: ['signed_up'],
+            filter: null
+        });
+        await send('POST', '/api/links', { kind: 'pixel', title: 'Site', slug: 'evsite' });
+        await send('POST', '/api/links', { url: 'https://example.com/ev', slug: 'evlink' });
+        const page = await t.click('/_/t/evsite.js?u=https%3A%2F%2Fshop.example%2F', {
+            'user-agent': 'Mozilla/5.0 (X11; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/132.0'
+        });
+        const view = /\}\)\("([\w-]+)",/.exec(await page.text())?.[1];
+        await fetch(new URL('/_/events', t.app.short.url), {
+            method: 'POST',
+            body: JSON.stringify({ v: view, e: [{ i: 'a', n: 'signed_up' }] })
+        });
+        t.app.clicks.flush();
+        const log = await send<WebhookEventRow[]>(
+            'GET',
+            `/api/webhooks/${endpoint.body.id}/events`
+        );
+        expect(log.body).toMatchObject([{ type: 'site.event', siteEvent: 'signed_up' }]);
+
+        const found = async (kind: string) => {
+            const { body } = await send<LinkListResponse>(
+                'GET',
+                `/api/links?kind=${kind}&q=has:webhook`
+            );
+            return body.links.map(l => [l.slug, l.webhooks.map(w => w.name)]);
+        };
+        expect(await found('link')).toEqual([]);
+        expect(await found('pixel')).toEqual([['evsite', ['Signups']]]);
+    });
+});
+
 /** The WebhookUrlError message a promise rejects with, or null if it resolves. */
 const refusal = (pending: Promise<unknown>) =>
     pending.then(

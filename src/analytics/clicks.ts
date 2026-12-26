@@ -167,7 +167,7 @@ interface ClickBufferOptions extends EnrichOptions {
     reputation?: ClickAnnotator | null;
     /** Sets `vpn` and `scraper` as a click's facts arrive. */
     classifier?: ClickClassifier;
-    /** Queues webhook events for new clicks, in the same transaction. Off when null. */
+    /** Queues webhooks for new clicks and site events, in the same transaction. Off when null. */
     webhooks?: WebhookOutbox | null;
 }
 
@@ -248,8 +248,13 @@ export class ClickBuffer implements ClickSink {
             // belong to another visitor's click.
             'UPDATE clicks SET hostname = ?, is_datacenter = MAX(is_datacenter, ?) WHERE id = ? AND ip = ?'
         );
-        this.#clickForView = db.query<{ id: number }, [string, number]>(
-            'SELECT id FROM clicks WHERE view = ? AND ts >= ? LIMIT 1'
+        this.#clickForView = db.query<
+            { id: number; link_id: number; is_bot: 0 | 1; waiting: 0 | 1 },
+            [string, number]
+        >(
+            // `waiting`: its device report may still come.
+            `SELECT id, link_id, is_bot, token IS NOT NULL AS waiting
+             FROM clicks WHERE view = ? AND ts >= ? LIMIT 1`
         );
         // Reports carry the time so far and can arrive out of order, so the longest wins.
         // No page has been in view for longer than it's been open.
@@ -260,14 +265,15 @@ export class ClickBuffer implements ClickSink {
         );
         // An order counts once per site, even when it's reported for two of its views.
         // CROSS JOIN: looks the order up first, instead of reading the site's every view.
-        this.#insertEvent = db.query(
+        this.#insertEvent = db.query<{ id: number }, (string | number | null)[]>(
             `INSERT OR IGNORE INTO events (click_id, event_id, ts, name, label, value, currency, props)
              SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
              WHERE (?9 OR (SELECT COUNT(*) FROM events WHERE click_id = ?1) < ${MAX_EVENTS_PER_VIEW})
                AND (?4 <> 'checkout_completed' OR NOT EXISTS (
                    SELECT 1 FROM events e CROSS JOIN clicks c ON c.id = e.click_id
                    WHERE e.name = 'checkout_completed' AND e.event_id = ?2
-                     AND c.link_id = (SELECT link_id FROM clicks WHERE id = ?1)))`
+                     AND c.link_id = (SELECT link_id FROM clicks WHERE id = ?1)))
+             RETURNING id`
         );
         this.#expireTokens = db.query<{ id: number }, [number]>(
             'UPDATE clicks SET token = NULL WHERE token IS NOT NULL AND ts < ? RETURNING id'
@@ -445,7 +451,7 @@ export class ClickBuffer implements ClickSink {
                         since
                     );
                 }
-                for (const batch of events) this.#writeEvents(batch);
+                for (const batch of events) this.#writeEvents(batch, now);
                 for (const h of hostnames) {
                     this.#setHostname.run(h.hostname, h.datacenter, h.id, h.ip);
                     touched.push(h.id);
@@ -474,7 +480,7 @@ export class ClickBuffer implements ClickSink {
     }
 
     /** Stores what a page reported; nothing when its view isn't known (or was deleted). */
-    #writeEvents(batch: EventBatch): void {
+    #writeEvents(batch: EventBatch, now: number): void {
         // A site's server can report a purchase days after the page was open.
         const since = batch.trusted ? 0 : batch.ts - EVENTS_WINDOW_MS;
         const click = this.#clickForView.get(batch.view, since);
@@ -483,7 +489,7 @@ export class ClickBuffer implements ClickSink {
             this.#applyEngagement.run(batch.session, batch.engagedMs, batch.ts, click.id);
         }
         for (const e of batch.events) {
-            this.#insertEvent.run(
+            const stored = this.#insertEvent.get(
                 click.id,
                 e.id,
                 e.ts,
@@ -494,6 +500,14 @@ export class ClickBuffer implements ClickSink {
                 e.props,
                 batch.trusted ? 1 : 0
             );
+            // Nothing for one that was stored before (a retry) or refused.
+            if (stored) {
+                this.#opts.webhooks?.enqueueEvent(
+                    { id: stored.id, name: e.name, trusted: batch.trusted },
+                    click,
+                    now
+                );
+            }
         }
     }
 

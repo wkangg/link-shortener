@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { eventName } from '../../../shared/events.ts';
 import type { WebhookEndpoint, WebhookEventRow } from '../../../shared/types.ts';
 import { api, ApiRequestError } from '../api.ts';
 import { formatDateTime, formatRelative } from '../format.ts';
@@ -13,6 +14,14 @@ const STATUS_LABELS: Record<WebhookEventRow['status'], string> = {
     skipped: 'Skipped',
     failed: 'Failed'
 };
+
+function what(event: WebhookEventRow): string {
+    if (event.type === 'webhook.test') return 'Test';
+    if (event.type === 'link.clicked') return `Click #${event.clickId ?? '?'}`;
+    return event.siteEvent === null
+        ? 'Site event'
+        : `${eventName(event.siteEvent)}, view #${event.clickId ?? '?'}`;
+}
 
 function result(event: WebhookEventRow): string {
     const parts = [
@@ -90,11 +99,7 @@ export function WebhookLog({
                                     <td className="nowrap" title={formatDateTime(event.createdAt)}>
                                         {formatRelative(event.createdAt)}
                                     </td>
-                                    <td className="nowrap">
-                                        {event.type === 'webhook.test'
-                                            ? 'Test'
-                                            : `Click #${event.clickId ?? '?'}`}
-                                    </td>
+                                    <td className="nowrap">{what(event)}</td>
                                     <td>
                                         <span className={`badge webhook-status-${event.status}`}>
                                             {STATUS_LABELS[event.status]}

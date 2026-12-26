@@ -5,16 +5,18 @@ import type { Database } from 'bun:sqlite';
 import { compileSearch, type Condition } from '../analytics/search.ts';
 import { discordWebhookKey } from '../shared/discord.ts';
 import type { WebhookKind } from '../shared/types.ts';
-import { clicksMessage, DISCORD_INTERVAL_MS, discordWaitMs, testMessage } from './discord.ts';
+import { activityMessage, DISCORD_INTERVAL_MS, discordWaitMs, testMessage } from './discord.ts';
 import { endpointGetsLink, SETTLE_DELAY_MS } from './outbox.ts';
 import {
+    type ActivityEvent,
     type ClickReader,
     createClickReader,
-    type LinkClickedEvent,
+    type EventSnapshot,
     linkClickedEvent,
     lookupVerdictAt,
     REPORT_RECHECK_MS,
     scraperVerdictAt,
+    siteEventEvent,
     testEvent,
     type WebhookEvent
 } from './payload.ts';
@@ -72,6 +74,7 @@ interface DueRow {
     id: number;
     type: string;
     click_id: number | null;
+    site_event_id: number | null;
     event_id: string;
     attempts: number;
     endpoint_id: number;
@@ -79,6 +82,7 @@ interface DueRow {
     url: string;
     secret: string | null;
     include_ip: number;
+    clicks: number;
     filter: string | null;
     created_at: number;
     failure_streak_revision: number;
@@ -263,8 +267,8 @@ export class WebhookDeliverer {
 
     #dueQuery(where: string) {
         return this.#db.query<DueRow, number[]>(
-            `SELECT ev.id, ev.type, ev.click_id, ev.event_id, ev.attempts, ev.endpoint_id,
-                    e.kind, e.url, e.secret, e.include_ip, e.filter, ev.created_at,
+            `SELECT ev.id, ev.type, ev.click_id, ev.site_event_id, ev.event_id, ev.attempts, ev.endpoint_id,
+                    e.kind, e.url, e.secret, e.include_ip, e.clicks, e.filter, ev.created_at,
                     e.failure_streak_revision
              FROM webhook_events ev JOIN webhook_endpoints e ON e.id = ev.endpoint_id
              WHERE ev.status = 'pending' AND ev.due_at <= ? AND e.enabled = 1 AND ${where}
@@ -308,12 +312,25 @@ export class WebhookDeliverer {
         const event = this.#build(row, now);
         if ('reason' in event) return { kind: 'skipped', reason: event.reason };
         if ('dueAt' in event) return { kind: 'deferred', dueAt: event.dueAt };
-        return this.#sendStandard(row, event, now);
+        const target = await checkWebhookUrl(row.url, this.#opts).catch((error: unknown) => ({
+            error
+        }));
+        // DNS can outlast an edit or a deletion, so read everything again, with no further
+        // await before the POST. Deferring leaves an event that isn't pending as it is.
+        const current = this.#dueQuery('ev.id = ?').get(now, row.id, 1);
+        if (current?.event_id !== row.event_id || current.url !== row.url) {
+            return { kind: 'deferred', dueAt: now };
+        }
+        const fresh = this.#build(current, now);
+        if ('reason' in fresh) return { kind: 'skipped', reason: fresh.reason };
+        if ('dueAt' in fresh) return { kind: 'deferred', dueAt: fresh.dueAt };
+        if ('error' in target) throw target.error;
+        return this.#sendStandard(current, target, fresh, now);
     }
 
     /**
      * Sends a Discord endpoint's due events as one message: test events on their
-     * own, clicks batched (summarized past 10). Paced by DISCORD_INTERVAL_MS and
+     * own, clicks and site events batched (summarized past 10). Paced by DISCORD_INTERVAL_MS and
      * Discord's rate-limit headers; a 429 waits without counting as an attempt.
      */
     async #discordBatch(endpointId: number, url: string): Promise<void> {
@@ -327,23 +344,23 @@ export class WebhookDeliverer {
         const first = rows[0];
         if (!first || first.kind !== 'discord' || first.url !== url) return;
         const tests = rows.filter(row => row.type === 'webhook.test');
-        const clicks: { row: DueRow; event: LinkClickedEvent }[] = [];
+        const activity: { row: DueRow; event: ActivityEvent }[] = [];
         if (tests.length === 0) {
             for (const row of rows) {
                 const event = this.#build(row, now);
                 if ('reason' in event) this.#record(row, { kind: 'skipped', reason: event.reason });
                 else if ('dueAt' in event)
                     this.#record(row, { kind: 'deferred', dueAt: event.dueAt });
-                else if (event.type === 'link.clicked') clicks.push({ row, event });
+                else if (event.type !== 'webhook.test') activity.push({ row, event });
             }
         }
-        const batch = tests.length > 0 ? tests : clicks.map(c => c.row);
+        const batch = tests.length > 0 ? tests : activity.map(a => a.row);
         if (batch.length === 0) return;
         const message =
             tests.length > 0
-                ? testMessage()
-                : clicksMessage(
-                      clicks.map(c => c.event),
+                ? testMessage(first.clicks === 1)
+                : activityMessage(
+                      activity.map(a => a.event),
                       this.#opts.dashOrigin
                   );
 
@@ -357,11 +374,7 @@ export class WebhookDeliverer {
         let res: Response;
         try {
             if ('error' in target) throw target.error;
-            res = await this.#post(
-                target,
-                { 'Content-Type': 'application/json' },
-                JSON.stringify(message)
-            );
+            res = await this.#post(target, { 'Content-Type': 'application/json' }, toJson(message));
         } catch (error) {
             recordBatch({ kind: 'failed', status: null, error: errorMessage(error) });
             return;
@@ -404,21 +417,35 @@ export class WebhookDeliverer {
 
     /** The event to send, why not to send it, or when it will be ready. */
     #build(row: DueRow, now: number): WebhookEvent | { reason: string } | { dueAt: number } {
-        if (row.type === 'webhook.test') return testEvent(now);
+        if (row.type === 'webhook.test') return testEvent(now, row.clicks === 1);
         if (row.click_id === null) return { reason: 'No click' };
         const click = this.#readClick(row.click_id);
         if (!click) return { reason: 'Click was deleted' };
         if (click.slug === null || click.url === null) return { reason: 'Link was deleted' };
-        // A queued batch may now target a different channel with narrower subscriptions.
+        // An endpoint edited to send something else, or for other links, mustn't get what
+        // was queued before.
+        const unwanted = { reason: 'No longer chosen for this webhook' };
         if (
-            row.kind === 'discord' &&
             !this.#db
                 .query(
                     `SELECT 1 FROM webhook_endpoints e WHERE e.id = ? AND ${endpointGetsLink('?2')}`
                 )
                 .get(row.endpoint_id, click.link_id)
         ) {
-            return { reason: 'Link no longer matches the Discord subscription' };
+            return unwanted;
+        }
+        let siteEvent: EventSnapshot | null = null;
+        if (row.type === 'site.event') {
+            siteEvent = this.#db
+                .query<EventSnapshot, [number | null, number]>(
+                    `SELECT event_id, ts, name, label, value, currency, props
+                     FROM events WHERE id = ? AND click_id = ?`
+                )
+                .get(row.site_event_id, row.click_id);
+            if (!siteEvent) return { reason: 'Event was deleted' };
+        }
+        if (siteEvent ? !this.#wantsEvent(row, siteEvent.name) : row.clicks === 0) {
+            return unwanted;
         }
         if (row.filter !== null) {
             const filter = this.#filter(row.filter);
@@ -441,9 +468,24 @@ export class WebhookDeliverer {
                 return { reason: 'Skipped: didn’t match the filter' };
             }
         }
-        return linkClickedEvent(
-            { ...click, slug: click.slug, url: click.url },
-            { shortOrigin: this.#opts.shortOrigin, includeIp: row.include_ip === 1, now }
+        const view = { ...click, slug: click.slug, url: click.url };
+        const opts = {
+            shortOrigin: this.#opts.shortOrigin,
+            includeIp: row.include_ip === 1,
+            now
+        };
+        return siteEvent ? siteEventEvent(siteEvent, view, opts) : linkClickedEvent(view, opts);
+    }
+
+    /** Whether the endpoint is (still) for site events with this name. */
+    #wantsEvent(row: DueRow, name: string): boolean {
+        return (
+            this.#db
+                .query(
+                    `SELECT 1 FROM webhook_endpoints e, json_each(e.site_events) n
+                     WHERE e.id = ?1 AND n.value = ?2`
+                )
+                .get(row.endpoint_id, name) !== null
         );
     }
 
@@ -487,11 +529,16 @@ export class WebhookDeliverer {
         );
     }
 
-    async #sendStandard(row: DueRow, event: WebhookEvent, now: number): Promise<Outcome> {
+    async #sendStandard(
+        row: DueRow,
+        target: WebhookTarget,
+        event: WebhookEvent,
+        now: number
+    ): Promise<Outcome> {
         if (!row.secret) return { kind: 'failed', status: null, error: 'Endpoint has no secret' };
-        const body = JSON.stringify(event);
+        const body = toJson(event);
         const res = await this.#post(
-            await checkWebhookUrl(row.url, this.#opts),
+            target,
             signedHeaders(row.secret, row.event_id, Math.floor(now / 1000), body),
             body
         );
@@ -635,6 +682,13 @@ export function skipPending(db: Database, endpointId: number, reason: string, no
         `UPDATE webhook_events SET status = 'skipped', last_error = ?, finished_at = ?
          WHERE endpoint_id = ? AND status = 'pending'`
     ).run(reason, now, endpointId);
+}
+
+/** JSON without halves of a cut emoji, which strict parsers refuse along with the whole body. */
+function toJson(body: object): string {
+    return JSON.stringify(body, (_, value: unknown) =>
+        typeof value === 'string' ? value.toWellFormed() : value
+    );
 }
 
 function errorMessage(error: unknown): string {

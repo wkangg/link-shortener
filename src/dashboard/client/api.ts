@@ -103,6 +103,10 @@ interface WebhookInput {
     kind?: WebhookKind;
     description?: string | null;
     enabled?: boolean;
+    /** Send clicks and page views. */
+    clicks?: boolean;
+    /** Names of the site events to send. */
+    siteEvents?: string[];
     allLinks?: boolean;
     /** Link ids. */
     links?: number[];

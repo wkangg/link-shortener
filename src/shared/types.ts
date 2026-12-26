@@ -95,7 +95,7 @@ export interface LinkWithStats extends Link {
     visitors: number;
     /** Clicks per day for the last 7 days, oldest first. */
     spark: number[];
-    /** Webhooks that get this link's clicks: for every link, chosen for it, or by tag. */
+    /** Webhooks that send something for this link: for every link, chosen for it, or by tag. */
     webhooks: LinkWebhookRef[];
 }
 
@@ -553,7 +553,11 @@ export interface WebhookEndpoint {
     url: string;
     description: string | null;
     enabled: boolean;
-    /** Clicks on every link; when false, only `links` and links tagged with one of `tags`. */
+    /** Send clicks and page views. */
+    clicks: boolean;
+    /** Names of the site events to send. */
+    siteEvents: string[];
+    /** Every link and site; when false, only `links` and links tagged with one of `tags`. */
     allLinks: boolean;
     /** Links chosen for this endpoint (used when `allLinks` is false). */
     links: { id: number; slug: string }[];
@@ -587,8 +591,10 @@ export interface WebhookEndpointCreated extends WebhookEndpoint {
 
 export interface WebhookEventRow {
     id: number;
-    type: 'link.clicked' | 'webhook.test';
+    type: 'link.clicked' | 'site.event' | 'webhook.test';
     clickId: number | null;
+    /** The site event's name; null for other types, or once it's deleted. */
+    siteEvent: string | null;
     /** The webhook-id header. */
     eventId: string;
     status: 'pending' | 'delivered' | 'skipped' | 'failed';

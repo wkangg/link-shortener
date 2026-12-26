@@ -363,9 +363,10 @@ export class LinkRepo {
 
                 if (link.has_clicks) {
                     // Click ids can be reused once deleted, so events must stop pointing at them.
+                    // The same goes for the ids of site events.
                     this.#db
                         .query(
-                            `UPDATE webhook_events SET click_id = NULL,
+                            `UPDATE webhook_events SET click_id = NULL, site_event_id = NULL,
                                 status = CASE status WHEN 'pending' THEN 'skipped' ELSE status END,
                                 last_error = CASE status WHEN 'pending' THEN 'Link was deleted' ELSE last_error END,
                                 finished_at = CASE status WHEN 'pending' THEN ? ELSE finished_at END
@@ -410,7 +411,7 @@ export class LinkRepo {
         return out;
     }
 
-    /** The webhooks that get each link's clicks: for every link, chosen for it, or by tag. */
+    /** The webhooks that send something for each link: for every link, chosen for it, or by tag. */
     #webhooksFor(ids: number[]): Map<number, LinkWebhookRef[]> {
         const out = new Map<number, LinkWebhookRef[]>();
         if (ids.length === 0) return out;
@@ -428,7 +429,7 @@ export class LinkRepo {
                 number[]
             >(
                 `SELECT l.id AS link_id, e.id, e.kind, e.url, e.description, e.enabled, e.all_links
-                 FROM links l JOIN webhook_endpoints e ON ${endpointGetsLink('l.id')}
+                 FROM links l JOIN webhook_endpoints e ON ${SENDS_FOR_LINK}
                  WHERE l.id IN (${placeholders(ids)})
                  ORDER BY l.id, e.id`
             )
@@ -477,8 +478,12 @@ export class LinkRepo {
     }
 }
 
-/** Webhooks that get link `l`'s clicks: for every link, chosen for it, or by tag. */
-const LINK_WEBHOOKS = `SELECT 1 FROM webhook_endpoints e WHERE ${endpointGetsLink('l.id')}`;
+/**
+ * Whether webhook `e` sends anything for link `l`: it's for every link, chosen for it, or by
+ * tag. One that sends only site events has nothing to send for a short link.
+ */
+const SENDS_FOR_LINK = `(e.clicks = 1 OR l.kind = 'pixel') AND ${endpointGetsLink('l.id')}`;
+const LINK_WEBHOOKS = `SELECT 1 FROM webhook_endpoints e WHERE ${SENDS_FOR_LINK}`;
 
 const LIKE = String.raw`LIKE ? ESCAPE '\'`;
 
