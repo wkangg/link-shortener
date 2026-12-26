@@ -30,7 +30,7 @@ import {
 } from '../src/webhooks/discord.ts';
 import { EndpointRepo } from '../src/webhooks/endpoints.ts';
 import {
-    MAX_PENDING_SITE_EVENTS,
+    MAX_PENDING_PER_SITE,
     MAX_PER_VIEW,
     SETTLE_DELAY_MS,
     SIGNALS_DELAY_MS,
@@ -2081,7 +2081,7 @@ describe('site event webhooks', () => {
         );
         expect(p.events()).toHaveLength(MAX_PER_VIEW);
 
-        const views = MAX_PENDING_SITE_EVENTS / MAX_PER_VIEW + 5;
+        const views = MAX_PENDING_PER_SITE / MAX_PER_VIEW + 5;
         for (let i = 0; i < views; i++) {
             const view = `flood${i}`;
             p.buffer.push(raw(p.site.id, { view }));
@@ -2095,9 +2095,15 @@ describe('site event webhooks', () => {
             });
         }
         p.buffer.flush();
-        expect(p.events()).toHaveLength(MAX_PENDING_SITE_EVENTS);
+        expect(p.events()).toHaveLength(MAX_PENDING_PER_SITE);
         p.report('v1', [p.event('checkout_completed', ORDER)], true);
-        expect(p.events()).toHaveLength(MAX_PENDING_SITE_EVENTS + 1);
+        expect(p.events()).toHaveLength(MAX_PENDING_PER_SITE + 1);
+
+        // Another site still gets through.
+        const other = p.links.create({ kind: 'pixel', title: 'Blog', slug: 'blog' });
+        p.click(raw(other.id, { view: 'other' }));
+        p.report('other', [p.event('spam')]);
+        expect(p.events()).toHaveLength(MAX_PENDING_PER_SITE + 2);
     });
 
     test('deleting the site skips waiting events, which never send a reused id', async () => {
@@ -2140,6 +2146,8 @@ describe('site event webhooks', () => {
         expect(p.requests).toHaveLength(1);
         const embeds = embedsOf(p.requests[0]?.body);
         expect(embeds).toHaveLength(10);
+        // Discord hides all but the first embed with the same URL.
+        expect(new Set(embeds.map(e => e.url)).size).toBe(10);
         expect(embeds[0]).toMatchObject({
             title: '+22 more events',
             description: 'pixel shop · Link pressed: 22'
@@ -2157,21 +2165,29 @@ describe('site event webhooks', () => {
         });
     });
 
-    test('an event no longer chosen is not posted to Discord', async () => {
+    test('an event or site no longer chosen is not sent', async () => {
         const p = sitePipeline();
-        p.addEndpoint({
-            kind: 'discord',
-            url: DISCORD_URL,
-            secret: null,
-            siteEvents: ['signed_up']
-        });
+        p.addEndpoint({ siteEvents: ['signed_up'], links: [p.site.id] });
+        p.addEndpoint({ siteEvents: ['signed_up'] });
         p.report('v1', [p.event('signed_up')]);
-        p.db.run("UPDATE webhook_endpoints SET site_events = '[]'");
+        p.db.run('DELETE FROM webhook_endpoint_links');
+        p.db.run("UPDATE webhook_endpoints SET site_events = '[]' WHERE all_links = 1");
         await p.send();
         expect(p.requests).toHaveLength(0);
-        expect(p.events()[0]).toMatchObject({
-            status: 'skipped',
-            last_error: 'No longer chosen for this webhook'
-        });
+        const skipped = { status: 'skipped', last_error: 'No longer chosen for this webhook' };
+        expect(p.events()).toMatchObject([skipped, skipped]);
+    });
+
+    test('a site deleted during the DNS lookup sends nothing', async () => {
+        const dns = Promise.withResolvers<string[]>();
+        const p = sitePipeline({ allowPrivate: false, resolve: () => dns.promise });
+        p.addEndpoint({ siteEvents: ['signed_up'] });
+        p.report('v1', [p.event('signed_up')]);
+        const sending = p.send();
+        p.links.delete(p.site.id);
+        dns.resolve(['93.184.215.14']);
+        await sending;
+        expect(p.requests).toHaveLength(0);
+        expect(p.events()).toMatchObject([{ status: 'skipped', last_error: 'Link was deleted' }]);
     });
 });

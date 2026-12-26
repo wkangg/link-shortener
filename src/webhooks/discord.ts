@@ -168,7 +168,8 @@ export function siteEventEmbed(event: SiteEventEvent, dashOrigin: string): Disco
     if (click.userAgent) field('User agent', plain(click.userAgent), false);
     return {
         title: clip(plain(title ?? ''), TITLE_MAX),
-        url: `${dashOrigin}${linkPath(link)}`,
+        // Of the embeds with the same URL, Discord shows only the first.
+        url: `${dashOrigin}${linkPath(link)}#${click.id}-${e.name}-${e.id}`,
         color: flags ? COLOR_FLAGGED : COLOR,
         timestamp: e.ts,
         fields

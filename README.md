@@ -384,7 +384,7 @@ A site event is a `site.event`, with the same `link` and `click` (the page view 
 ### Delivery
 
 - **At least once.** A webhook is stored in the same transaction as its click or site event, so it survives restarts. Use `webhook-id` to drop duplicates. A site event reported twice is stored, and sent, once.
-- **Limits on pages.** A page view can send each endpoint 50 site events, and an endpoint can have 5,000 waiting; more are stored but not sent, so nobody can flood it with made-up events. Events sent with `EVENTS_KEY` don't have these limits.
+- **Limits on pages.** A page view can send each endpoint 50 site events, and each site can have 1,000 waiting per endpoint; more are stored but not sent, so nobody can flood it with made-up events. Events sent with `EVENTS_KEY` don't have these limits.
 - **A short delay.** Endpoints with a filter get each click or site event about 10 s late (longer while an IP lookup or device report it reads is still to come), because verdicts arrive after the click. Endpoints without a filter get it within about a second.
 - **Retries.** A non-2xx response or a timeout (10 s) is retried after 1 min, 5 min, 30 min, 2 h, 6 h and 12 h. After that the event is marked failed. An endpoint that has failed for 3 days straight is turned off.
 - **Private networks are refused.** In production, URLs that resolve to loopback, private or link-local addresses are rejected when saved and again before every send.

@@ -434,7 +434,13 @@ export class WebhookDeliverer {
                 .get(row.site_event_id, row.click_id);
             if (!siteEvent) return { reason: 'Event was deleted' };
         }
-        if (row.kind === 'discord' && !this.#wants(row, siteEvent?.name ?? null)) {
+        // Site events are checked for every endpoint: one edited to send something else,
+        // or somewhere else, mustn't get what was queued before.
+        if (
+            siteEvent
+                ? !this.#wantsEvent(row, siteEvent.name, click.link_id)
+                : row.kind === 'discord' && row.clicks === 0
+        ) {
             return { reason: 'No longer chosen for this webhook' };
         }
         if (row.filter !== null) {
@@ -467,16 +473,15 @@ export class WebhookDeliverer {
         return siteEvent ? siteEventEvent(siteEvent, view, opts) : linkClickedEvent(view, opts);
     }
 
-    /** Whether the endpoint is (still) sent clicks, or site events with this name. */
-    #wants(row: DueRow, eventName: string | null): boolean {
-        if (eventName === null) return row.clicks === 1;
+    /** Whether the endpoint is (still) for this site's events with this name. */
+    #wantsEvent(row: DueRow, name: string, siteId: number): boolean {
         return (
             this.#db
                 .query(
-                    `SELECT 1 FROM webhook_endpoints e, json_each(e.site_events) j
-                     WHERE e.id = ? AND j.value = ?`
+                    `SELECT 1 FROM webhook_endpoints e, json_each(e.site_events) n
+                     WHERE e.id = ?1 AND n.value = ?2 AND ${endpointGetsLink('?3')}`
                 )
-                .get(row.endpoint_id, eventName) !== null
+                .get(row.endpoint_id, name, siteId) !== null
         );
     }
 
@@ -523,8 +528,16 @@ export class WebhookDeliverer {
     async #sendStandard(row: DueRow, event: WebhookEvent, now: number): Promise<Outcome> {
         if (!row.secret) return { kind: 'failed', status: null, error: 'Endpoint has no secret' };
         const body = JSON.stringify(event);
+        const target = await checkWebhookUrl(row.url, this.#opts);
+        // DNS can outlast the event: its link was deleted, or its endpoint turned off.
+        const waiting = this.#db
+            .query(
+                "SELECT 1 FROM webhook_events WHERE id = ? AND event_id = ? AND status = 'pending'"
+            )
+            .get(row.id, row.event_id);
+        if (!waiting) return { kind: 'deferred', dueAt: now }; // Changes only pending events.
         const res = await this.#post(
-            await checkWebhookUrl(row.url, this.#opts),
+            target,
             signedHeaders(row.secret, row.event_id, Math.floor(now / 1000), body),
             body
         );
