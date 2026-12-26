@@ -359,6 +359,7 @@ describe('tracking page', () => {
             const filtered = page.waitForResponse(r => /behavior.*product_added/.test(r.url()));
             await panel('Events').getByRole('button', { name: 'Added to cart' }).click();
             const response = await filtered;
+            expect(response.ok()).toBe(true);
             expect(await response.json()).toMatchObject({
                 pages: expect.arrayContaining([expect.objectContaining({ page: '/cart' })])
             });
