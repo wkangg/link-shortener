@@ -154,9 +154,10 @@ function add(name,props){
   try{
     // A copy, since the page may change its object before this is sent.
     var json=JSON.stringify(props||{});
-    if(typeof name!=='string'||json.length>2000)return;
+    if(typeof name!=='string'||name.length>64||json.length>2000)return;
     q.push({i:id(),n:name,p:JSON.parse(json),t:Date.now()});
-    size+=json.length;
+    // In bytes, with room for the event's id and time: the server refuses a body over 16 KB.
+    size+=new TextEncoder().encode(name+json).length+100;
     touch();
     if(q.length>=20||size>3000)flush();
     else if(!timer)timer=setTimeout(flush,1000);

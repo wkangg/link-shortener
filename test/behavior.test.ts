@@ -187,6 +187,27 @@ describe('site behavior', () => {
         });
     });
 
+    test("a server's report is saved before it's answered, or refused", async () => {
+        const v = await view('/paid');
+        const send = async (i: string) => {
+            const res = await fetch(new URL('/_/events', t.app.short.url), {
+                method: 'POST',
+                headers: { authorization: `Bearer ${KEY}` },
+                body: JSON.stringify({ v, e: [{ i, n: 'refund_sent' }] })
+            });
+            const saved = t.db.query('SELECT 1 FROM events WHERE event_id = ?').all(i).length;
+            return [res.status, saved];
+        };
+        expect(await send('r1')).toEqual([204, 1]);
+        t.db.run(
+            `CREATE TRIGGER full BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'disk full'); END`
+        );
+        expect(await send('r2')).toEqual([503, 0]);
+        t.db.run('DROP TRIGGER full');
+        // It's still queued, and sending it again stores it once.
+        expect(await send('r2')).toEqual([204, 1]);
+    });
+
     test('deleting the pixel deletes its events', async () => {
         expect(await t.status(`/api/links/${pixel.id}`, { method: 'DELETE' })).toBe(204);
         expect(

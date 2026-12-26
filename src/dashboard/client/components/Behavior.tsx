@@ -88,7 +88,9 @@ const EVENT_NAMES: Record<string, string> = {
 
 function eventName(name: string): string {
     const words = name.replaceAll('_', ' ');
-    return EVENT_NAMES[name] ?? words.charAt(0).toUpperCase() + words.slice(1);
+    // A site can name an event `constructor`.
+    const known = Object.hasOwn(EVENT_NAMES, name) ? EVENT_NAMES[name] : undefined;
+    return known ?? words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 function eventRows(rows: EventRow[], label: (row: EventRow) => string, filter = false): Row[] {

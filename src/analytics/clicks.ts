@@ -290,7 +290,10 @@ export class ClickBuffer implements ClickSink {
             return false;
         }
         this.#events.push(batch);
-        return true;
+        if (!batch.trusted) return true;
+        // A purchase is saved before its sender is told so. A failed flush puts it back.
+        this.flush();
+        return !this.#events.includes(batch);
     }
 
     start(): void {

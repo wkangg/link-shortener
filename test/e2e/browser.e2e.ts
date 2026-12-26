@@ -358,7 +358,10 @@ describe('tracking page', () => {
             // Filtering by an event keeps the whole visit, not only the page it was on.
             const filtered = page.waitForResponse(r => /behavior.*product_added/.test(r.url()));
             await panel('Events').getByRole('button', { name: 'Added to cart' }).click();
-            await filtered;
+            const response = await filtered;
+            expect(await response.json()).toMatchObject({
+                pages: expect.arrayContaining([expect.objectContaining({ page: '/cart' })])
+            });
             await panel('Time on page').getByText('/cart').waitFor();
         }));
 
@@ -406,7 +409,8 @@ describe('tracking page', () => {
             while (reported().filter(Boolean).length < 3 && Date.now() < deadline) {
                 await Bun.sleep(50);
             }
-            expect(reported().map(id => id === first)).toEqual([true, true, false]);
+            expect(reported()).toEqual([first, first, expect.any(String)]);
+            expect(reported()[2]).not.toBe(first);
             siteHtml = '';
         }));
 });
