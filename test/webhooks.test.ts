@@ -1328,7 +1328,7 @@ describe('discord formatting', () => {
         const embed = clickEmbed(sampleEvent(), DASH);
         expect(embed).toMatchObject({
             title: 'Click on s.example/gh',
-            url: 'https://dash.example/links/gh',
+            url: `https://dash.example/links/gh#${sampleEvent().data.click.id}`,
             timestamp: '2026-10-17T12:00:00.000Z',
             footer: { text: '→ https://github.com/wkangg' }
         });
@@ -1342,7 +1342,9 @@ describe('discord formatting', () => {
         const root = sampleEvent();
         root.data.link.slug = '';
         root.data.link.shortUrl = 'https://s.example/';
-        expect(clickEmbed(root, DASH).url).toBe('https://dash.example/links/~');
+        expect(clickEmbed(root, DASH).url).toBe(
+            `https://dash.example/links/~#${root.data.click.id}`
+        );
     });
 
     test("a pixel's view names its label and the page, without a description or footer", () => {
@@ -1358,7 +1360,7 @@ describe('discord formatting', () => {
         const embed = clickEmbed(event, DASH);
         expect(embed).toMatchObject({
             title: 'View of Blog · /pricing',
-            url: 'https://dash.example/pixels/blog'
+            url: `https://dash.example/pixels/blog#${event.data.click.id}`
         });
         expect(embed).not.toHaveProperty('description');
         expect(embed).not.toHaveProperty('footer');
@@ -1591,7 +1593,10 @@ describe('discord delivery', () => {
         expect(p.requests).toHaveLength(1);
         expect(p.requests[0]?.url).toBe(DISCORD_URL);
         expect(p.requests[0]?.headers).toEqual({ 'Content-Type': 'application/json' });
-        expect(embedsOf(p.requests[0]?.body)).toHaveLength(3);
+        const embeds = embedsOf(p.requests[0]?.body);
+        expect(embeds).toHaveLength(3);
+        // Discord shows only the first embed with a given URL.
+        expect(new Set(embeds.map(e => e.url)).size).toBe(3);
         expect(p.events().map(e => e.status)).toEqual(['delivered', 'delivered', 'delivered']);
     });
 

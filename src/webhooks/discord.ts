@@ -107,7 +107,8 @@ export function clickEmbed(event: LinkClickedEvent, dashOrigin: string): Discord
                 : `Click on ${labelOf(link)}`,
             TITLE_MAX
         ),
-        url: `${dashOrigin}${linkPath(link)}`,
+        // Of the embeds with the same URL, Discord shows only the first.
+        url: `${dashOrigin}${linkPath(link)}#${click.id}`,
         // A pixel's title is its label, already in the embed's title.
         ...(!site && link.title && { description: clip(plain(link.title), FIELD_MAX) }),
         color: flags ? COLOR_FLAGGED : COLOR,
@@ -168,7 +169,6 @@ export function siteEventEmbed(event: SiteEventEvent, dashOrigin: string): Disco
     if (click.userAgent) field('User agent', plain(click.userAgent), false);
     return {
         title: clip(plain(title ?? ''), TITLE_MAX),
-        // Of the embeds with the same URL, Discord shows only the first.
         url: `${dashOrigin}${linkPath(link)}#${click.id}-${e.name}-${e.id}`,
         color: flags ? COLOR_FLAGGED : COLOR,
         timestamp: e.ts,
