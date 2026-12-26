@@ -422,16 +422,17 @@ export class WebhookDeliverer {
         const click = this.#readClick(row.click_id);
         if (!click) return { reason: 'Click was deleted' };
         if (click.slug === null || click.url === null) return { reason: 'Link was deleted' };
-        // A queued batch may now target a different channel with narrower subscriptions.
+        // An endpoint edited to send something else, or for other links, mustn't get what
+        // was queued before.
+        const unwanted = { reason: 'No longer chosen for this webhook' };
         if (
-            row.kind === 'discord' &&
             !this.#db
                 .query(
                     `SELECT 1 FROM webhook_endpoints e WHERE e.id = ? AND ${endpointGetsLink('?2')}`
                 )
                 .get(row.endpoint_id, click.link_id)
         ) {
-            return { reason: 'Link no longer matches the Discord subscription' };
+            return unwanted;
         }
         let siteEvent: EventSnapshot | null = null;
         if (row.type === 'site.event') {
@@ -443,10 +444,8 @@ export class WebhookDeliverer {
                 .get(row.site_event_id, row.click_id);
             if (!siteEvent) return { reason: 'Event was deleted' };
         }
-        // An endpoint edited to send something else, or somewhere else, mustn't get what
-        // was queued before.
-        if (siteEvent ? !this.#wantsEvent(row, siteEvent.name, click.link_id) : row.clicks === 0) {
-            return { reason: 'No longer chosen for this webhook' };
+        if (siteEvent ? !this.#wantsEvent(row, siteEvent.name) : row.clicks === 0) {
+            return unwanted;
         }
         if (row.filter !== null) {
             const filter = this.#filter(row.filter);
@@ -478,15 +477,15 @@ export class WebhookDeliverer {
         return siteEvent ? siteEventEvent(siteEvent, view, opts) : linkClickedEvent(view, opts);
     }
 
-    /** Whether the endpoint is (still) for this site's events with this name. */
-    #wantsEvent(row: DueRow, name: string, siteId: number): boolean {
+    /** Whether the endpoint is (still) for site events with this name. */
+    #wantsEvent(row: DueRow, name: string): boolean {
         return (
             this.#db
                 .query(
                     `SELECT 1 FROM webhook_endpoints e, json_each(e.site_events) n
-                     WHERE e.id = ?1 AND n.value = ?2 AND ${endpointGetsLink('?3')}`
+                     WHERE e.id = ?1 AND n.value = ?2`
                 )
-                .get(row.endpoint_id, name, siteId) !== null
+                .get(row.endpoint_id, name) !== null
         );
     }
 

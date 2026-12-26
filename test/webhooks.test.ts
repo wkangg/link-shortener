@@ -725,6 +725,33 @@ describe('delivery', () => {
         ]);
     });
 
+    test.each(['standard', 'discord'] as const)(
+        'clicks queued for links a %s endpoint no longer covers are skipped',
+        async kind => {
+            const p = pipeline();
+            const [kept, removed, untagged] = [
+                p.links.create({ url: 'https://a.example' }),
+                p.links.create({ url: 'https://b.example' }),
+                p.links.create({ url: 'https://c.example', tags: ['promo'] })
+            ];
+            p.addEndpoint({
+                kind,
+                ...(kind === 'discord' && { url: DISCORD_URL, secret: null }),
+                links: [kept.id, removed.id],
+                tags: ['promo'],
+                filter: null
+            });
+            p.click(raw(removed.id), raw(untagged.id), raw(kept.id));
+            p.db.run('DELETE FROM webhook_endpoint_links WHERE link_id = ?', [removed.id]);
+            p.links.update(untagged.id, { tags: [] });
+            p.clock.now = Date.now() + 1000;
+            await p.deliverer.tick();
+            const skipped = { status: 'skipped', last_error: 'No longer chosen for this webhook' };
+            expect(p.events()).toMatchObject([skipped, skipped, { status: 'delivered' }]);
+            expect(p.requests).toHaveLength(1);
+        }
+    );
+
     test('events for a deleted link are skipped', async () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com' });
