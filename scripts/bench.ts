@@ -136,12 +136,14 @@ try {
     pump();
     await done.promise;
     const elapsed = performance.now() - start;
+    // The last request can finish before the paced window does.
+    const measured = rate ? Math.max(elapsed, seconds * 1000) : elapsed;
     server.send('stop');
     const code = await server.exited;
     const drain = performance.now() - start - elapsed;
     const p = percentiles(latencies);
     console.log(
-        `http (${concurrency} concurrent, ${rate ? `${rate}/s` : 'unpaced'}, ${seconds}s): ${Math.round((latencies.length * 1000) / elapsed).toLocaleString()} req/s  ` +
+        `http (${concurrency} concurrent, ${rate ? `${rate}/s` : 'unpaced'}, ${seconds}s): ${Math.round((latencies.length * 1000) / measured).toLocaleString()} req/s  ` +
             `p50 ${p.p50.toFixed(2)} ms  p90 ${p.p90.toFixed(2)} ms  p99 ${p.p99.toFixed(2)} ms  p99.9 ${p.p999.toFixed(2)} ms  max ${p.max.toFixed(2)} ms  errors ${errors}`
     );
     console.log(
