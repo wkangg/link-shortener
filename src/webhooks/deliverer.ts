@@ -321,10 +321,10 @@ export class WebhookDeliverer {
         if (current?.event_id !== row.event_id || current.url !== row.url) {
             return { kind: 'deferred', dueAt: now };
         }
-        if ('error' in target) throw target.error;
         const fresh = this.#build(current, now);
         if ('reason' in fresh) return { kind: 'skipped', reason: fresh.reason };
         if ('dueAt' in fresh) return { kind: 'deferred', dueAt: fresh.dueAt };
+        if ('error' in target) throw target.error;
         return this.#sendStandard(current, target, fresh, now);
     }
 

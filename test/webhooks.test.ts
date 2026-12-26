@@ -2247,6 +2247,19 @@ describe('site event webhooks', () => {
         expect(p.events()).toMatchObject([{ status: 'delivered', attempts: 1 }]);
     });
 
+    test('an event no longer chosen is skipped even when the DNS lookup fails', async () => {
+        const dns = Promise.withResolvers<string[]>();
+        const p = sitePipeline({ allowPrivate: false, resolve: () => dns.promise });
+        const id = p.addEndpoint({ clicks: false, siteEvents: ['signed_up'] });
+        p.report('v1', [p.event('signed_up')]);
+        const sending = p.send();
+        p.db.run("UPDATE webhook_endpoints SET site_events = '[]'");
+        dns.reject(new Error('ENOTFOUND'));
+        await sending;
+        expect(p.events()).toMatchObject([{ status: 'skipped', attempts: 0 }]);
+        expect(p.endpoint(id)?.failing_since).toBeNull();
+    });
+
     test('a site deleted during the DNS lookup sends nothing', async () => {
         const dns = Promise.withResolvers<string[]>();
         const p = sitePipeline({ allowPrivate: false, resolve: () => dns.promise });
