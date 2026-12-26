@@ -38,7 +38,7 @@ Add a pixel under **Pixels** with a label (and, optionally, your own id). Its pa
 
 The script tag also reports what visitors do, shown on the pixel's page. No setup is needed for:
 
-- **Sessions.** A visit ends after 30 minutes without activity; the next page opened after that starts a new one. A random session id is kept in the site's `localStorage` (`pixel:session`); if storage is blocked, each page view is its own session. A bounce is a session with one page view under 10 seconds where the visitor did nothing.
+- **Sessions.** A visit ends after 30 minutes without activity; the next page opened after that starts a new one. A random session id is kept in the site's `localStorage` (`wksessid`); if storage is blocked, each page view is its own session. A bounce is a session with one page view under 10 seconds where the visitor did nothing.
 - **Time on page.** Only while the page is in view, and not after 5 minutes without scrolling, typing or moving the pointer.
 - **Links pressed.** Every link, by its text and address (secrets removed as above; only `mailto:` or `tel:` is kept of an email or phone link's address, but the link's visible text is stored as it is). Add `data-track="Play video"` to count a button or anything else, or to rename a link.
 

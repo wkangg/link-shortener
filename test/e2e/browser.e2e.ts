@@ -384,7 +384,7 @@ describe('tracking page', () => {
             const open = async (path: string) => {
                 await page.goto(`${siteOrigin}${path}`);
                 await page.waitForFunction('window.pixelq && window.pixelq.view');
-                return page.evaluate<string>(`JSON.parse(localStorage['pixel:session']).id`);
+                return page.evaluate<string>(`JSON.parse(localStorage['wksessid']).id`);
             };
             const first = await open('/a');
             for (let i = 1; i <= 4; i++) {

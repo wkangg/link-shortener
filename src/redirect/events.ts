@@ -109,7 +109,7 @@ export function parseEvents(body: string, now: number, trusted: boolean): EventB
 
 // Runs in the visitor's browser. `V` is the view's id, `U` where to report.
 const SCRIPT = String.raw`
-var w=window,d=document,KEY='pixel:session',GAP=18e5,IDLE=3e5,CHECK=3e4;
+var w=window,d=document,KEY='wksessid',GAP=18e5,IDLE=3e5,CHECK=3e4;
 var q=[],size=0,timer=0,total=0,sent=-1,on=false,mark=performance.now(),input=mark,checked=mark,last=Date.now();
 function id(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),function(b){return (b+256).toString(16).slice(1)}).join('')}
 function stored(){
