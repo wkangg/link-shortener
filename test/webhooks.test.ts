@@ -30,7 +30,7 @@ import {
 } from '../src/webhooks/discord.ts';
 import { EndpointRepo } from '../src/webhooks/endpoints.ts';
 import {
-    MAX_PENDING_PER_SITE,
+    MAX_NEW_PER_SITE,
     MAX_PER_VIEW,
     SETTLE_DELAY_MS,
     SIGNALS_DELAY_MS,
@@ -2081,7 +2081,7 @@ describe('site event webhooks', () => {
         );
         expect(p.events()).toHaveLength(MAX_PER_VIEW);
 
-        const views = MAX_PENDING_PER_SITE / MAX_PER_VIEW + 5;
+        const views = MAX_NEW_PER_SITE / MAX_PER_VIEW + 5;
         for (let i = 0; i < views; i++) {
             const view = `flood${i}`;
             p.buffer.push(raw(p.site.id, { view }));
@@ -2095,15 +2095,22 @@ describe('site event webhooks', () => {
             });
         }
         p.buffer.flush();
-        expect(p.events()).toHaveLength(MAX_PENDING_PER_SITE);
+        expect(p.events()).toHaveLength(MAX_NEW_PER_SITE);
         p.report('v1', [p.event('checkout_completed', ORDER)], true);
-        expect(p.events()).toHaveLength(MAX_PENDING_PER_SITE + 1);
+        expect(p.events()).toHaveLength(MAX_NEW_PER_SITE + 1);
+
+        // Those waiting for a retry don't hold back new ones.
+        p.db.run('UPDATE webhook_events SET attempts = 1 WHERE id <= 10');
+        await Bun.sleep(2); // Room is counted once per flush.
+        p.open('v3');
+        p.report('v3', [p.event('spam')]);
+        expect(p.events()).toHaveLength(MAX_NEW_PER_SITE + 2);
 
         // Another site still gets through.
         const other = p.links.create({ kind: 'pixel', title: 'Blog', slug: 'blog' });
         p.click(raw(other.id, { view: 'other' }));
         p.report('other', [p.event('spam')]);
-        expect(p.events()).toHaveLength(MAX_PENDING_PER_SITE + 2);
+        expect(p.events()).toHaveLength(MAX_NEW_PER_SITE + 3);
     });
 
     test('deleting the site skips waiting events, which never send a reused id', async () => {
@@ -2176,6 +2183,23 @@ describe('site event webhooks', () => {
         expect(p.requests).toHaveLength(0);
         const skipped = { status: 'skipped', last_error: 'No longer chosen for this webhook' };
         expect(p.events()).toMatchObject([skipped, skipped]);
+    });
+
+    test('settings changed during the DNS lookup apply', async () => {
+        const dns = Promise.withResolvers<string[]>();
+        const p = sitePipeline({ allowPrivate: false, resolve: () => dns.promise });
+        p.addEndpoint({ includeIp: true, siteEvents: ['signed_up'] });
+        p.open('v2');
+        p.report('v2', [p.event('signed_up', { label: 'half an emoji \uD83D' })]);
+        const sending = p.send();
+        p.db.run('UPDATE webhook_endpoints SET include_ip = 0, clicks = 0');
+        dns.resolve(['93.184.215.14']);
+        await sending;
+        // The click was no longer wanted, and the event goes without its IP.
+        expect(p.events().map(e => e.status)).toEqual(['skipped', 'delivered']);
+        expect(p.bodies()).toHaveLength(1);
+        expect(p.bodies()[0]?.data.click).not.toHaveProperty('ip');
+        expect(p.bodies()[0]?.data.event.label).toBe('half an emoji \uFFFD');
     });
 
     test('a site deleted during the DNS lookup sends nothing', async () => {

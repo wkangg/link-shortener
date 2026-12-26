@@ -19,7 +19,9 @@ export function eventName(name: string): string {
     // A site can name its event `constructor`.
     if (Object.hasOwn(EVENT_NAMES, name)) return EVENT_NAMES[name] ?? name;
     const words = name.replaceAll('_', ' ');
-    return words.charAt(0).toUpperCase() + words.slice(1);
+    const label = words.charAt(0).toUpperCase() + words.slice(1);
+    // `completed_checkout` mustn't pass for the purchase only a site's server can send.
+    return Object.values(EVENT_NAMES).includes(label) ? name : label;
 }
 
 /** An amount in the currency's smallest unit (cents; whole yen) as money. */

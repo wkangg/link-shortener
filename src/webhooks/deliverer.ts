@@ -312,7 +312,17 @@ export class WebhookDeliverer {
         const event = this.#build(row, now);
         if ('reason' in event) return { kind: 'skipped', reason: event.reason };
         if ('dueAt' in event) return { kind: 'deferred', dueAt: event.dueAt };
-        return this.#sendStandard(row, event, now);
+        const target = await checkWebhookUrl(row.url, this.#opts);
+        // DNS can outlast an edit or a deletion, so read everything again, with no further
+        // await before the POST. Deferring leaves an event that isn't pending as it is.
+        const current = this.#dueQuery('ev.id = ?').get(now, row.id, 1);
+        if (current?.event_id !== row.event_id || current.url !== row.url) {
+            return { kind: 'deferred', dueAt: now };
+        }
+        const fresh = this.#build(current, now);
+        if ('reason' in fresh) return { kind: 'skipped', reason: fresh.reason };
+        if ('dueAt' in fresh) return { kind: 'deferred', dueAt: fresh.dueAt };
+        return this.#sendStandard(current, target, fresh, now);
     }
 
     /**
@@ -361,11 +371,7 @@ export class WebhookDeliverer {
         let res: Response;
         try {
             if ('error' in target) throw target.error;
-            res = await this.#post(
-                target,
-                { 'Content-Type': 'application/json' },
-                JSON.stringify(message)
-            );
+            res = await this.#post(target, { 'Content-Type': 'application/json' }, toJson(message));
         } catch (error) {
             recordBatch({ kind: 'failed', status: null, error: errorMessage(error) });
             return;
@@ -434,13 +440,9 @@ export class WebhookDeliverer {
                 .get(row.site_event_id, row.click_id);
             if (!siteEvent) return { reason: 'Event was deleted' };
         }
-        // Site events are checked for every endpoint: one edited to send something else,
-        // or somewhere else, mustn't get what was queued before.
-        if (
-            siteEvent
-                ? !this.#wantsEvent(row, siteEvent.name, click.link_id)
-                : row.kind === 'discord' && row.clicks === 0
-        ) {
+        // An endpoint edited to send something else, or somewhere else, mustn't get what
+        // was queued before.
+        if (siteEvent ? !this.#wantsEvent(row, siteEvent.name, click.link_id) : row.clicks === 0) {
             return { reason: 'No longer chosen for this webhook' };
         }
         if (row.filter !== null) {
@@ -525,17 +527,14 @@ export class WebhookDeliverer {
         );
     }
 
-    async #sendStandard(row: DueRow, event: WebhookEvent, now: number): Promise<Outcome> {
+    async #sendStandard(
+        row: DueRow,
+        target: WebhookTarget,
+        event: WebhookEvent,
+        now: number
+    ): Promise<Outcome> {
         if (!row.secret) return { kind: 'failed', status: null, error: 'Endpoint has no secret' };
-        const body = JSON.stringify(event);
-        const target = await checkWebhookUrl(row.url, this.#opts);
-        // DNS can outlast the event: its link was deleted, or its endpoint turned off.
-        const waiting = this.#db
-            .query(
-                "SELECT 1 FROM webhook_events WHERE id = ? AND event_id = ? AND status = 'pending'"
-            )
-            .get(row.id, row.event_id);
-        if (!waiting) return { kind: 'deferred', dueAt: now }; // Changes only pending events.
+        const body = toJson(event);
         const res = await this.#post(
             target,
             signedHeaders(row.secret, row.event_id, Math.floor(now / 1000), body),
@@ -681,6 +680,13 @@ export function skipPending(db: Database, endpointId: number, reason: string, no
         `UPDATE webhook_events SET status = 'skipped', last_error = ?, finished_at = ?
          WHERE endpoint_id = ? AND status = 'pending'`
     ).run(reason, now, endpointId);
+}
+
+/** JSON without halves of a cut emoji, which strict parsers refuse along with the whole body. */
+function toJson(body: object): string {
+    return JSON.stringify(body, (_, value: unknown) =>
+        typeof value === 'string' ? value.toWellFormed() : value
+    );
 }
 
 function errorMessage(error: unknown): string {

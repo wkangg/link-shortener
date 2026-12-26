@@ -14,5 +14,5 @@ ALTER TABLE webhook_events ADD COLUMN site_id INTEGER;
 -- counts never read the table.
 CREATE INDEX webhook_events_view ON webhook_events (endpoint_id, click_id, site_event_id)
     WHERE site_event_id IS NOT NULL;
-CREATE INDEX webhook_events_site_pending ON webhook_events (endpoint_id, site_id)
+CREATE INDEX webhook_events_site_pending ON webhook_events (endpoint_id, site_id, attempts)
     WHERE status = 'pending' AND site_id IS NOT NULL;

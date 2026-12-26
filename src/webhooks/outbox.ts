@@ -16,12 +16,14 @@ export const SETTLE_DELAY_MS = 10_000;
  */
 export const SIGNALS_DELAY_MS = 5000;
 
-/**
- * Events a page can make one endpoint send per page view, and have waiting there per
- * site: anyone can post events as a page, and a flood on one site mustn't silence the others. A site's server (with EVENTS_KEY) isn't limited.
- */
+// Limits on what pages can queue, since anyone can post events as a page. A site's server
+// (with EVENTS_KEY) has none.
+/** Site events sent to one endpoint per page view. */
 export const MAX_PER_VIEW = 50;
-export const MAX_PENDING_PER_SITE = 1000;
+/** Events of one site waiting for their first try at one endpoint. */
+export const MAX_NEW_PER_SITE = 1000;
+/** The same with those waiting for a retry, so a failing endpoint doesn't stop new events soon. */
+export const MAX_PENDING_PER_SITE = 10_000;
 const FULL_LOG_INTERVAL_MS = 60_000;
 
 /** When an event queued now is due. `waiting`: SQL for whether a device report may still come. */
@@ -48,7 +50,7 @@ export class WebhookOutbox {
     readonly #db: Database;
     readonly #insert;
     readonly #insertEvent;
-    readonly #countPending;
+    readonly #roomLeft;
     #active = false;
     /** JSON array of the enabled endpoints whose filter leaves out bots. */
     #noBots = '[]';
@@ -92,8 +94,10 @@ export class WebhookOutbox {
                                WHERE v.endpoint_id = e.id AND v.click_id = ?2
                                  AND v.site_event_id IS NOT NULL) < ${MAX_PER_VIEW})`
         );
-        this.#countPending = db.query<{ n: number }, [number, number]>(
-            `SELECT COUNT(*) AS n FROM webhook_events
+        this.#roomLeft = db.query<{ room: number }, [number, number]>(
+            `SELECT MIN(${MAX_NEW_PER_SITE} - COUNT(*) FILTER (WHERE attempts = 0),
+                        ${MAX_PENDING_PER_SITE} - COUNT(*)) AS room
+             FROM webhook_events
              WHERE endpoint_id = ? AND site_id = ? AND status = 'pending'`
         );
         this.refresh();
@@ -169,7 +173,7 @@ export class WebhookOutbox {
         const key = `${endpointId}:${siteId}`;
         let room = this.#room.get(key);
         if (room === undefined) {
-            room = MAX_PENDING_PER_SITE - (this.#countPending.get(endpointId, siteId)?.n ?? 0);
+            room = this.#roomLeft.get(endpointId, siteId)?.room ?? 0;
             this.#room.set(key, room);
         }
         if (room <= 0 && now - this.#fullLoggedAt >= FULL_LOG_INTERVAL_MS) {
