@@ -520,7 +520,8 @@ export interface RawClick {
 }
 
 export interface ClickSink {
-    push(click: RawClick): void;
+    /** False when there was no room for it, so it won't be saved. */
+    push(click: RawClick): boolean;
     /** Browser-side signals for the click with this token (raw, unvalidated JSON body). */
     pushSignals(token: string, body: string, ts: number): void;
     /**

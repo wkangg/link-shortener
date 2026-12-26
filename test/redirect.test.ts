@@ -51,7 +51,7 @@ function setup(links: Record<string, CachedLink>, now = 1_000_000) {
             return links[slug] ?? null;
         },
         clicks: {
-            push: c => recorded.push(c),
+            push: c => recorded.push(c) > 0,
             pushSignals: (token, body, ts) => signals.push({ token, body, ts }),
             pushEvents: batch => events.push(batch) > 0
         },
@@ -75,6 +75,16 @@ const batch = (events: unknown[]) =>
     JSON.stringify({ v: 'view-1', s: 'sess-1', d: 1234.4, e: events });
 
 describe('site events', () => {
+    test("a view there was no room for doesn't get an id to report purchases with", async () => {
+        const handle = createRedirectHandler({
+            cache: new LinkCache(),
+            lookup: () => ({ ...LINK, pixel: true }),
+            clicks: { push: () => false, pushSignals: noop, pushEvents: () => true }
+        });
+        const res = await handle(new Request('https://s.example/_/t.js?id=blog'));
+        expect([res.status, await res.text()]).toEqual([200, '']);
+    });
+
     test('keeps what it can use from a page and drops secrets', async () => {
         const { post, events } = setup({});
         const body = batch([
@@ -301,7 +311,10 @@ describe('redirect handler', () => {
             cache: new LinkCache(),
             lookup: slug => (slug === 'abc' ? LINK : null),
             clicks: {
-                push: () => captured.resolve(),
+                push: () => {
+                    captured.resolve();
+                    return true;
+                },
                 pushSignals: noop,
                 pushEvents: () => true
             },

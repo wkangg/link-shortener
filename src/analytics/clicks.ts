@@ -274,12 +274,13 @@ export class ClickBuffer implements ClickSink {
         );
     }
 
-    push(click: RawClick): void {
+    push(click: RawClick): boolean {
         if (this.#pending.length >= this.#opts.maxBuffered) {
             this.#dropped++;
-            return;
+            return false;
         }
         this.#pending.push(click);
+        return true;
     }
 
     pushSignals(token: string, body: string, ts: number): void {

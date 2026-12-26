@@ -205,8 +205,8 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         view.via = via;
         if (withToken && !isBot(view.ua)) view.token = crypto.randomUUID();
         view.view = view.token;
-        clicks.push(view);
-        return view.token;
+        // A page that got the id of a view that isn't saved would report purchases to nothing.
+        return clicks.push(view) ? view.token : null;
     }
 
     /** The script tag and pixel of a tracked site, or null if `path` is neither. */
