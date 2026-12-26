@@ -21,6 +21,7 @@ const schema = z.object({
     ABUSEIPDB_API_KEY: z.string().min(1).optional(),
     ABUSEIPDB_MIN_SCORE: z.coerce.number().int().min(1).max(100).default(25),
     ABUSEIPDB_DAILY_LIMIT: z.coerce.number().int().min(1).default(1000),
+    EVENTS_KEY: z.string().min(16).optional(),
     STATS_WORKERS: z.coerce.number().int().min(1).max(64).optional()
 });
 
@@ -41,6 +42,8 @@ export interface Config {
     abuseIpdb: { apiKey: string; dailyLimit: number } | null;
     /** Clicks from IPs with an abuse confidence score at or above this are hidden by default. */
     abuseMinScore: number;
+    /** What tracked sites' servers send with purchases; null refuses them. */
+    eventsKey: string | null;
     /** Most stats workers to run at once; null picks one per spare core, up to 4. */
     statsWorkers: number | null;
 }
@@ -95,6 +98,7 @@ export function loadConfig(env: Env = process.env): Config {
             ? { apiKey: e.ABUSEIPDB_API_KEY, dailyLimit: e.ABUSEIPDB_DAILY_LIMIT }
             : null,
         abuseMinScore: e.ABUSEIPDB_MIN_SCORE,
+        eventsKey: e.EVENTS_KEY ?? null,
         statsWorkers: e.STATS_WORKERS ?? null
     };
 }

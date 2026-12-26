@@ -1006,6 +1006,15 @@ button.tag {
     margin: 0.5rem 0 1.5rem;
 }
 
+.session-totals {
+    grid-template-columns: repeat(auto-fit, minmax(9.5rem, 11.5rem));
+    gap: 1.25rem 3.5rem;
+}
+
+.session-totals .total-value {
+    font-size: clamp(1.75rem, 4vw, 2.25rem);
+}
+
 .total {
     display: flex;
     flex-direction: column;
@@ -1217,6 +1226,48 @@ button.tag {
 
 .top-row:hover .top-label {
     text-decoration: underline;
+}
+
+/* Rows that only show a number. */
+.top-row.static {
+    cursor: default;
+}
+
+.top-row.static:hover .top-label {
+    text-decoration: none;
+}
+
+.behavior {
+    margin-bottom: 1.25rem;
+}
+
+/* None of these panels has tabs, so there's no tab row to line up with. */
+.behavior .panel-header {
+    min-height: 0;
+}
+
+.funnel-facts {
+    margin: 0.75rem 0 0;
+    padding-top: 0.6rem;
+    border-top: 1px solid var(--line);
+    font-size: 0.9rem;
+}
+
+.funnel-facts div {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.2rem 0.4rem;
+}
+
+.funnel-facts dt {
+    color: var(--text-secondary);
+}
+
+.funnel-facts dd {
+    margin: 0;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
 }
 
 /* A row whose filter is on: a much stronger bar on a tinted, outlined row, so it stands

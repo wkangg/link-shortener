@@ -49,6 +49,7 @@ const TEXT_FIELDS: Record<string, readonly string[]> = {
     referrer: ['c.referrer', 'c.referrer_host'],
     page: ['c.page'],
     via: ['c.via'],
+    session: ['c.session'],
     source: ['c.source'],
     os: ['c.os', 'c.os_version'],
     browser: ['c.browser'],
@@ -82,7 +83,8 @@ const NUMBER_FIELDS: Record<string, string> = {
     abuse: 'c.abuse_score',
     touch: 'c.touch_points',
     lat: 'c.latitude',
-    lon: 'c.longitude'
+    lon: 'c.longitude',
+    engaged: 'c.engaged_ms / 1000.0'
 };
 
 /** Other names for click search fields and flags. */
@@ -111,8 +113,10 @@ const FIELD = String.raw`(?:query|param)\.[\w.~-]+|[a-z_]+`;
 const UNFINISHED_RE = new RegExp(String.raw`^(?:${FIELD}):=?$`, 'i');
 const MAX_PARAM_KEY = 64;
 
-/** Every column free text is matched against. `via` is a code (script, email), not text. */
-const ALL_TEXT = [...new Set(Object.values(TEXT_FIELDS).flat())].filter(c => c !== 'c.via');
+/** Every column free text is matched against. `via` is a code (script, email) and `session` a random id, not text. */
+const ALL_TEXT = [...new Set(Object.values(TEXT_FIELDS).flat())].filter(
+    c => c !== 'c.via' && c !== 'c.session'
+);
 const SLUG_LIKE = String.raw`c.link_id IN (SELECT id FROM links WHERE slug LIKE ? ESCAPE '\')`;
 const SLUG_IS = 'c.link_id IN (SELECT id FROM links WHERE slug = ? COLLATE NOCASE)';
 
@@ -482,6 +486,22 @@ function paramCondition(key: string, value: string): Condition {
     };
 }
 
+/**
+ * `event:name`: every page view of the sessions where it happened, so a search for
+ * `event:checkout_started -event:checkout_completed` shows whole visits. A view that never
+ * reported a session is a visit of its own. `matches` tests `e.name`.
+ */
+function eventCondition(matches: string, params: Param[]): Condition {
+    return {
+        // CROSS JOIN: from the visit's few views to their events, never the other way around,
+        // which would read every such event ever stored for each row.
+        sql: `(EXISTS (SELECT 1 FROM events e WHERE e.click_id = c.id AND ${matches})
+               OR EXISTS (SELECT 1 FROM clicks s CROSS JOIN events e ON e.click_id = s.id
+                          WHERE s.link_id = c.link_id AND s.session = c.session AND ${matches}))`,
+        params: [...params, ...params]
+    };
+}
+
 function termCondition(
     term: Term,
     abuseMinScore: number,
@@ -501,6 +521,7 @@ function termCondition(
     const value = ALIASES[term.value.toLowerCase()] ?? term.value.toLowerCase();
 
     if (name === 'is') return flagCondition(value, abuseMinScore, overrides);
+    if (name === 'has' && value === 'event') return eventCondition('1', []);
     if (name === 'has') {
         const columns = TEXT_FIELDS[value] ?? (NUMBER_FIELDS[value] && [NUMBER_FIELDS[value]]);
         if (!columns) throw new BadQueryError(`Unknown field has:${term.value}`);
@@ -511,6 +532,11 @@ function termCondition(
         // The root link's slug is empty; it's shown as "/".
         if (exact !== null) return { sql: SLUG_IS, params: [exact === '/' ? '' : exact] };
         return { sql: SLUG_LIKE, params: [likePattern(term.value)] };
+    }
+    if (name === 'event') {
+        return exact === null
+            ? eventCondition(String.raw`e.name LIKE ? ESCAPE '\'`, [likePattern(term.value)])
+            : eventCondition('e.name = ?', [exact.toLowerCase()]);
     }
     // Always exact: `via:script` shouldn't also match noscript.
     if (name === 'via') return equalsAny(['c.via'], exact ?? term.value);
@@ -556,6 +582,15 @@ export function savedFilter(q: string): string {
     if (unfinished && !('op' in unfinished)) {
         throw new BadQueryError(`${unfinished.value} needs a value, e.g. region:ontario`);
     }
+    // It's checked seconds after the page opened, before the visitor has done much.
+    const tooEarly = tokenize(q).some(
+        t =>
+            !('op' in t) &&
+            ['event', 'engaged'].includes(
+                t.field === 'has' ? t.value.toLowerCase() : (t.field ?? '')
+            )
+    );
+    if (tooEarly) throw new BadQueryError('Webhooks can’t filter by event or engaged time');
     // Blank is saved as null by the schema; `||` or `-(` alone would send every click.
     if (!compileSearch(q, 0).condition)
         throw new BadQueryError('The filter has nothing to search for');

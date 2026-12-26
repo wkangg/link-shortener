@@ -1,6 +1,8 @@
 // Types shared between the server and the dashboard client. Must stay free of
 // runtime imports (the client bundle and the redirect hot path both use it).
 
+import type { EventBatch } from './events.ts';
+
 export interface HealthResponse {
     ok: boolean;
     version: string;
@@ -205,6 +207,51 @@ export interface TopResponse {
     rows: TopRow[];
 }
 
+export interface SessionTotals {
+    sessions: number;
+    pagesPerSession: number;
+    /** Average time a session's pages were in view. */
+    avgEngagedMs: number;
+    /** 0-1: sessions with one page view, under 10 s, where the visitor did nothing. */
+    bounceRate: number;
+}
+
+/** Sessions that got to each step. */
+export interface CheckoutFunnel {
+    sessions: number;
+    addedToCart: number;
+    reachedCheckout: number;
+    completed: number;
+    /** Started checkout over an hour ago and never completed it. */
+    abandoned: number;
+    /** Started checkout within the last hour; may still complete it. */
+    inProgress: number;
+    revenue: { currency: string; amount: number; orders: number }[];
+}
+
+export interface EventRow {
+    /** The event's name, or its label when asked about one event; null when it had none. */
+    value: string | null;
+    /** Where a pressed link leads. */
+    url: string | null;
+    count: number;
+    sessions: number;
+}
+
+/** What visitors did on a site. */
+export interface BehaviorResponse {
+    totals: SessionTotals;
+    previous: SessionTotals | null;
+    /** Null on a site that sent no cart or checkout events. */
+    funnel: CheckoutFunnel | null;
+    pages: { page: string; views: number; avgEngagedMs: number }[];
+    events: EventRow[];
+    links: EventRow[];
+    searches: EventRow[];
+    cart: EventRow[];
+    buttons: EventRow[];
+}
+
 /** One click in the per-request history, newest first. */
 export interface ClickHistoryRow {
     id: number;
@@ -238,6 +285,10 @@ export interface ClickHistoryRow {
     page: string | null;
     /** What recorded a pixel's view; null on short links, and when it's unknown. */
     via: PixelVia | null;
+    /** Groups a visitor's page views on a site; null on short links and when it wasn't reported. */
+    session: string | null;
+    /** How long the page was in view, leaving out idle time. */
+    engagedMs: number | null;
     source: string;
     qr: boolean;
     device: string | null;
@@ -464,12 +515,19 @@ export interface RawClick {
     page?: string;
     /** What recorded a pixel's view; absent for short links, null when an image didn't say. */
     via?: PixelVia | null;
+    /** The id a site's page reports its events with. */
+    view?: string | null;
 }
 
 export interface ClickSink {
     push(click: RawClick): void;
     /** Browser-side signals for the click with this token (raw, unvalidated JSON body). */
     pushSignals(token: string, body: string, ts: number): void;
+    /**
+     * What a visitor did on a site's page. False when there's no room for it, or when a
+     * server's report couldn't be saved: those are written before this returns.
+     */
+    pushEvents(batch: EventBatch): boolean;
 }
 
 export type WebhookKind = 'standard' | 'discord';

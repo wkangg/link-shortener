@@ -3,9 +3,10 @@ import { useEffect, useState } from 'react';
 import type { TopRow } from '../../../shared/types.ts';
 import { api, localTime, statsLoading } from '../api.ts';
 import { useConfig } from '../config.tsx';
-import { formatCount, formatPercent, percentChange } from '../format.ts';
+import { formatCount, formatPercent, formatSeconds, percentChange } from '../format.ts';
 import { useApi } from '../useApi.ts';
 import { useCountUp } from '../useCountUp.ts';
+import { BehaviorPanels } from './Behavior.tsx';
 import { Chart } from './Chart.tsx';
 import { ClickHistory, type Toggle } from './ClickHistory.tsx';
 import { FilterChips } from './FilterChips.tsx';
@@ -207,6 +208,12 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
         keep && `${keep}|series`
     );
 
+    const behavior = useApi(
+        pages ? `behavior|${key}` : null,
+        signal => api.behavior(params, signal),
+        keep && `${keep}|behavior`
+    );
+
     const selectRow = (dim: string, row: TopRow, reverse: boolean) => {
         if (dim === 'link' && linkId !== undefined) return;
         // Clicking the row again takes its filter back off.
@@ -225,6 +232,8 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
 
     const exportUrl = `/api/export.csv?${params}`;
     const s = summary.data;
+    const b = behavior.data;
+    const sessionTotal = { failed: behavior.error !== undefined };
 
     return (
         <div className="analytics">
@@ -287,7 +296,7 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
 
             <div className="totals">
                 <Total
-                    label="Clicks"
+                    label={pages ? 'Page views' : 'Clicks'}
                     value={s?.clicks}
                     previous={s?.previous?.clicks}
                     failed={summary.error !== undefined}
@@ -300,8 +309,58 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
                 />
             </div>
             {summary.error && <p className="error">{summary.error.message}</p>}
+            {pages && (
+                <div className="totals session-totals">
+                    <Total
+                        label="Sessions"
+                        value={b?.totals.sessions}
+                        previous={b?.previous?.sessions}
+                        {...sessionTotal}
+                    />
+                    <Total
+                        label="Time per session"
+                        value={b && Math.round(b.totals.avgEngagedMs / 1000)}
+                        exact={b && b.totals.avgEngagedMs / 1000}
+                        previous={b?.previous ? b.previous.avgEngagedMs / 1000 : undefined}
+                        format={formatSeconds}
+                        {...sessionTotal}
+                    />
+                    <Total
+                        label="Pages per session"
+                        // In tenths, since totals count up in whole numbers.
+                        value={b && Math.round(b.totals.pagesPerSession * 10)}
+                        exact={b && b.totals.pagesPerSession * 10}
+                        previous={b?.previous ? b.previous.pagesPerSession * 10 : undefined}
+                        format={n => (n / 10).toFixed(1)}
+                        {...sessionTotal}
+                    />
+                    <Total
+                        label="Bounce rate"
+                        value={b && Math.round(b.totals.bounceRate * 100)}
+                        exact={b && b.totals.bounceRate * 100}
+                        previous={b?.previous ? b.previous.bounceRate * 100 : undefined}
+                        format={n => `${n}%`}
+                        lowerIsBetter
+                        {...sessionTotal}
+                    />
+                </div>
+            )}
+            {behavior.error && <p className="error">{behavior.error.message}</p>}
 
-            <Chart data={series.data} error={series.error} range={preset} stale={series.loading} />
+            <Chart
+                data={series.data}
+                error={series.error}
+                range={preset}
+                unit={pages ? 'Page views' : 'Clicks'}
+                stale={series.loading}
+            />
+
+            {b && (
+                <BehaviorPanels
+                    data={b}
+                    search={{ toggle: addTerm, has: term => hasTerm(text, term) }}
+                />
+            )}
 
             <div className="panels">
                 {[
@@ -343,16 +402,29 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
 interface TotalProps {
     label: string;
     value?: number;
+    /** The value before rounding, to compare with the previous one. */
+    exact?: number;
     previous?: number;
     /** Show a dash rather than a 0 that would look like real data. */
     failed: boolean;
+    format?: (value: number) => string;
+    /** A rise is shown as bad news. */
+    lowerIsBetter?: boolean;
 }
 
-function Total({ label, value, previous, failed }: TotalProps) {
+function Total({
+    label,
+    value,
+    exact = value,
+    previous,
+    failed,
+    format = formatCount,
+    lowerIsBetter = false
+}: TotalProps) {
     // Counts up from 0 while the first load is in flight.
     const shown = useCountUp(value ?? 0);
     const loaded = value !== undefined && previous !== undefined;
-    const pct = loaded ? percentChange(value, previous) : null;
+    const pct = loaded ? percentChange(exact ?? value, previous) : null;
     // Counts to the new change alongside the total, colored by the sign it shows.
     const shownPct = useCountUp(pct ?? 0);
     const isNew = loaded && previous === 0 && value > 0;
@@ -363,12 +435,13 @@ function Total({ label, value, previous, failed }: TotalProps) {
           : pct === 0 && shownPct === 0
             ? 'no change'
             : formatPercent(shownPct);
-    const trend = isNew || shownPct > 0 ? 'up' : shownPct < 0 ? 'down' : undefined;
+    const rose = isNew || shownPct > 0;
+    const trend = !rose && shownPct === 0 ? undefined : rose === lowerIsBetter ? 'down' : 'up';
     return (
         <div className="total">
             <span className="total-label">{label}</span>
             <span className="total-value">
-                {failed && value === undefined ? '–' : formatCount(shown)}
+                {failed && value === undefined ? '–' : format(shown)}
             </span>
             <span className="total-delta">
                 {delta && (

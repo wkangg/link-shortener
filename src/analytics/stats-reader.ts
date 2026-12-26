@@ -74,6 +74,7 @@ export class StatsReader {
     }
 
     summary: Run<'summary'> = (...args) => this.#run('summary', args);
+    behavior: Run<'behavior'> = (...args) => this.#run('behavior', args);
     timeseries: Run<'timeseries'> = (...args) => this.#run('timeseries', args);
     top: Run<'top'> = (...args) => this.#run('top', args);
     suggest: Run<'suggest'> = (...args) => this.#run('suggest', args);
@@ -116,6 +117,7 @@ export class StatsReader {
     for(signal: AbortSignal): StatsQueries {
         return {
             summary: (...args) => this.#run('summary', args, signal),
+            behavior: (...args) => this.#run('behavior', args, signal),
             timeseries: (...args) => this.#run('timeseries', args, signal),
             top: (...args) => this.#run('top', args, signal),
             suggest: (...args) => this.#run('suggest', args, signal),

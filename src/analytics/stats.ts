@@ -2,6 +2,7 @@ import { Database } from 'bun:sqlite';
 
 import { codecNames, fontNames, settingNames } from '../shared/probes.ts';
 import {
+    type BehaviorResponse,
     type ClickHistoryResponse,
     type ClickHistoryRow,
     type Dimension,
@@ -14,6 +15,7 @@ import {
     type TopResponse,
     type TopRow
 } from '../shared/types.ts';
+import { behavior } from './behavior.ts';
 import { BadQueryError } from './errors.ts';
 import { compileSearch, likePattern, suggestColumn } from './search.ts';
 import { LocalClock } from './timezone.ts';
@@ -183,6 +185,17 @@ export class Stats {
 
     #where(query: StatsQuery, from = query.from, to = query.to): Condition {
         return whereClause(query, from, to, this.#abuseMinScore);
+    }
+
+    /** What visitors did on a site: sessions, events and the checkout funnel. */
+    behavior(query: StatsQuery): BehaviorResponse {
+        const earlier = this.#trackedSince(query) < query.from;
+        return behavior(
+            this.#db,
+            this.#where(query),
+            earlier ? this.#where(query, 2 * query.from - query.to, query.from) : null,
+            Date.now()
+        );
     }
 
     summary(query: StatsQuery): SummaryResponse {
@@ -405,7 +418,8 @@ export class Stats {
                 Param[]
             >(
                 `SELECT c.id, c.ts, c.link_id AS linkId, l.slug, COALESCE(l.kind, 'link') AS kind, c.ip, c.user_agent AS userAgent,
-                        c.country, c.region, c.city, c.referrer, c.page, c.via, c.source, c.via_qr AS qr,
+                        c.country, c.region, c.city, c.referrer, c.page, c.via, c.session,
+                        c.engaged_ms AS engagedMs, c.source, c.via_qr AS qr,
                         c.device, c.browser, c.os, c.os_version AS osVersion, c.is_bot AS bot, c.bot_name AS botName,
                         c.is_datacenter AS isDatacenter, c.vpn, c.scraper, c.fingerprint,
                         c.abuse_score AS abuseScore, c.isp,

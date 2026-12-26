@@ -117,7 +117,8 @@ export function startApp(opts: AppOptions) {
         lookup: createLinkLookup(db),
         clicks,
         isBot: ua => parseUserAgent(ua).isBot,
-        signalsUrl: new URL(SIGNALS_PATH, config.shortOrigin).href
+        signalsUrl: new URL(SIGNALS_PATH, config.shortOrigin).href,
+        eventsKey: config.eventsKey
     });
 
     const stats = new StatsReader(db, {

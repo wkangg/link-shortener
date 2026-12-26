@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite';
 
+import type { EventBatch } from '../shared/events.ts';
 import type { ClickSink, RawClick } from '../shared/types.ts';
 import type { WebhookOutbox } from '../webhooks/outbox.ts';
 import { refineApple } from './apple.ts';
@@ -58,7 +59,8 @@ const COLUMNS = [
     'asn',
     'as_org',
     'page',
-    'via'
+    'via',
+    'view'
 ] as const satisfies readonly (keyof ClickRow)[];
 
 const SIGNAL_COLUMNS = [
@@ -131,6 +133,10 @@ export const EXPIRE_INTERVAL_MS = 60_000;
 /** Reverse DNS lookups in flight at once; clicks beyond it just get no hostname. */
 const MAX_LOOKUPS = 32;
 const MAX_HOSTNAMES = 5000;
+/** A page may report events for this long after it was opened (a tab left open). */
+const EVENTS_WINDOW_MS = 24 * 3_600_000;
+/** Events kept per page view, so one page can't fill the database. */
+const MAX_EVENTS_PER_VIEW = 500;
 
 /** Fills reputation columns on a click after insert (see analytics/reputation.ts). */
 export interface ClickAnnotator {
@@ -167,6 +173,7 @@ interface ClickBufferOptions extends EnrichOptions {
 export class ClickBuffer implements ClickSink {
     #pending: RawClick[] = [];
     #signals: PendingSignals[] = [];
+    #events: EventBatch[] = [];
     #hostnames: { id: number; ip: string; hostname: string; datacenter: 0 | 1 }[] = [];
     readonly #hostnameCache = new Map<string, string | null>();
     #lookups = 0;
@@ -180,6 +187,9 @@ export class ClickBuffer implements ClickSink {
     readonly #rowForToken;
     readonly #applySignals;
     readonly #setHostname;
+    readonly #clickForView;
+    readonly #applyEngagement;
+    readonly #insertEvent;
     readonly #expireTokens;
 
     constructor(db: Database, opts: ClickBufferOptions) {
@@ -232,6 +242,27 @@ export class ClickBuffer implements ClickSink {
             // belong to another visitor's click.
             'UPDATE clicks SET hostname = ?, is_datacenter = MAX(is_datacenter, ?) WHERE id = ? AND ip = ?'
         );
+        this.#clickForView = db.query<{ id: number }, [string, number]>(
+            'SELECT id FROM clicks WHERE view = ? AND ts >= ? LIMIT 1'
+        );
+        // Reports carry the time so far and can arrive out of order, so the longest wins.
+        // No page has been in view for longer than it's been open.
+        this.#applyEngagement = db.query(
+            `UPDATE clicks SET session = COALESCE(session, ?1),
+                engaged_ms = MAX(COALESCE(engaged_ms, 0), MIN(?2, MAX(?3 - ts, 0)))
+             WHERE id = ?4`
+        );
+        // An order counts once per site, even when it's reported for two of its views.
+        // CROSS JOIN: looks the order up first, instead of reading the site's every view.
+        this.#insertEvent = db.query(
+            `INSERT OR IGNORE INTO events (click_id, event_id, ts, name, label, value, currency, props)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
+             WHERE (?9 OR (SELECT COUNT(*) FROM events WHERE click_id = ?1) < ${MAX_EVENTS_PER_VIEW})
+               AND (?4 <> 'checkout_completed' OR NOT EXISTS (
+                   SELECT 1 FROM events e CROSS JOIN clicks c ON c.id = e.click_id
+                   WHERE e.name = 'checkout_completed' AND e.event_id = ?2
+                     AND c.link_id = (SELECT link_id FROM clicks WHERE id = ?1)))`
+        );
         this.#expireTokens = db.query<{ id: number }, [number]>(
             'UPDATE clicks SET token = NULL WHERE token IS NOT NULL AND ts < ? RETURNING id'
         );
@@ -253,25 +284,44 @@ export class ClickBuffer implements ClickSink {
         this.#signals.push({ token, body, ts });
     }
 
+    pushEvents(batch: EventBatch): boolean {
+        if (this.#events.length >= this.#opts.maxBuffered) {
+            this.#dropped++;
+            return false;
+        }
+        this.#events.push(batch);
+        if (!batch.trusted) return true;
+        // A purchase is saved before its sender is told so. A failed flush puts it back.
+        this.flush();
+        return !this.#events.includes(batch);
+    }
+
     start(): void {
         if (this.#timer) return;
         this.#timer = setInterval(() => this.flush(), this.#opts.intervalMs);
     }
 
-    /** Clicks not written yet. Zero after a flush that worked. */
+    /** Clicks and site events not written yet. Zero after a flush that worked. */
     get unsaved(): number {
-        return this.#pending.length;
+        return this.#pending.length + this.#events.length;
     }
 
-    /** Clicks, signals and hostnames waiting for the next flush. */
+    /** Clicks, signals, events and hostnames waiting for the next flush. */
     get pending(): number {
-        return this.#pending.length + this.#signals.length + this.#hostnames.length;
+        return (
+            this.#pending.length +
+            this.#signals.length +
+            this.#events.length +
+            this.#hostnames.length
+        );
     }
 
     /** Writes everything pending. Returns the number of click rows written. */
     flush(): number {
         if (this.#dropped > 0) {
-            console.error(`[clicks] buffer full, dropped ${this.#dropped} clicks or signals`);
+            console.error(
+                `[clicks] buffer full, dropped ${this.#dropped} clicks, signals or events`
+            );
             this.#dropped = 0;
         }
         const now = Date.now();
@@ -279,6 +329,7 @@ export class ClickBuffer implements ClickSink {
         if (
             this.#pending.length === 0 &&
             this.#signals.length === 0 &&
+            this.#events.length === 0 &&
             this.#hostnames.length === 0 &&
             !expire
         ) {
@@ -286,9 +337,11 @@ export class ClickBuffer implements ClickSink {
         }
         const batch = this.#pending;
         const signals = this.#signals;
+        const events = this.#events;
         const hostnames = this.#hostnames;
         this.#pending = [];
         this.#signals = [];
+        this.#events = [];
         this.#hostnames = [];
         const inserted: { id: number; ip: string }[] = [];
         // Clicks whose facts changed, to classify once everything is written.
@@ -364,6 +417,7 @@ export class ClickBuffer implements ClickSink {
                         since
                     );
                 }
+                for (const batch of events) this.#writeEvents(batch);
                 for (const h of hostnames) {
                     this.#setHostname.run(h.hostname, h.datacenter, h.id, h.ip);
                     touched.push(h.id);
@@ -385,8 +439,33 @@ export class ClickBuffer implements ClickSink {
             this.#dropped += Math.max(0, batch.length - room);
             this.#pending = [...batch.slice(0, room), ...this.#pending];
             this.#signals = [...signals, ...this.#signals];
+            this.#events = [...events, ...this.#events];
             this.#hostnames = [...hostnames, ...this.#hostnames];
             return 0;
+        }
+    }
+
+    /** Stores what a page reported; nothing when its view isn't known (or was deleted). */
+    #writeEvents(batch: EventBatch): void {
+        // A site's server can report a purchase days after the page was open.
+        const since = batch.trusted ? 0 : batch.ts - EVENTS_WINDOW_MS;
+        const click = this.#clickForView.get(batch.view, since);
+        if (!click) return;
+        if (batch.engagedMs !== null) {
+            this.#applyEngagement.run(batch.session, batch.engagedMs, batch.ts, click.id);
+        }
+        for (const e of batch.events) {
+            this.#insertEvent.run(
+                click.id,
+                e.id,
+                e.ts,
+                e.name,
+                e.label,
+                e.value,
+                e.currency,
+                e.props,
+                batch.trusted ? 1 : 0
+            );
         }
     }
 

@@ -372,6 +372,11 @@ export class LinkRepo {
                              WHERE click_id IN (SELECT id FROM clicks WHERE link_id = ?)`
                         )
                         .run(this.#now(), id);
+                    this.#db
+                        .query(
+                            'DELETE FROM events WHERE click_id IN (SELECT id FROM clicks WHERE link_id = ?)'
+                        )
+                        .run(id);
                     this.#db.query('DELETE FROM clicks WHERE link_id = ?').run(id);
                 }
                 this.#db.query('DELETE FROM links WHERE id = ?').run(id);

@@ -39,7 +39,7 @@ export interface SearchSyntax {
 }
 
 /** Fields without value suggestions: no single column, or not a column at all. */
-const NO_VALUES = new Set(['utm', 'is', 'has']);
+const NO_VALUES = new Set(['utm', 'is', 'has', 'event']);
 
 /** The click search: every recorded field, with values from the clicks in range. */
 export function clickSyntax(params: URLSearchParams): SearchSyntax {

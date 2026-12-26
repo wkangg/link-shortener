@@ -284,4 +284,134 @@ describe('tracking page', () => {
             expect(page.url()).toBe(`${siteOrigin}/pricing`);
             siteHtml = '';
         }));
+
+    test('a tracked site reports a session: links, time on page, queued events', () =>
+        withPage('site-events', async page => {
+            const pixel = await createLink({ kind: 'pixel', title: 'Shop', slug: 'shop' });
+            // Queued before the script loads, like an event on page load.
+            siteHtml = `${scriptSnippet(shortOrigin, 'shop')}
+                <script>(window.pixelq = window.pixelq || []).push(['product_viewed', { label: 'Jazz' }])</script>
+                <a href="/cart?token=secret#top"><b>View  cart</b></a>
+                <button data-track="Play video"><span>play</span></button>`;
+            const views = () => {
+                t.app.clicks.flush();
+                return t.db
+                    .query<
+                        { page: string; session: string | null; engaged_ms: number | null },
+                        [number]
+                    >('SELECT page, session, engaged_ms FROM clicks WHERE link_id = ? ORDER BY id')
+                    .all(pixel.id);
+            };
+            const until = async (done: () => boolean) => {
+                const deadline = Date.now() + 8000;
+                while (!done()) {
+                    if (Date.now() > deadline) throw new Error(JSON.stringify(views()));
+                    await Bun.sleep(50);
+                }
+            };
+
+            await page.goto(`${siteOrigin}/products/jazz`);
+            await page.waitForFunction('window.pixelq && window.pixelq.view');
+            await page.evaluate(
+                `pixelq.push(['product_added_to_cart', { label: 'Jazz', value: 2499, currency: 'usd' }])`
+            );
+            await page.click('button span');
+            await page.waitForTimeout(400);
+            await page.click('a b');
+            await page.waitForURL(/\/cart/);
+            await until(() => views().length === 2 && views().every(v => v.session !== null));
+
+            const [first, second] = views();
+            expect(first?.page).toBe('/products/jazz');
+            expect(second?.page).toBe('/cart');
+            expect(second?.session).toBe(first?.session as string);
+            expect(first?.engaged_ms).toBeGreaterThanOrEqual(400);
+            const events = t.db
+                .query<
+                    { name: string; label: string; value: number | null; props: string | null },
+                    [number]
+                >(
+                    `SELECT e.name, e.label, e.value, e.props FROM events e
+                     JOIN clicks c ON c.id = e.click_id
+                     WHERE c.link_id = ? AND c.page = '/products/jazz' ORDER BY e.id`
+                )
+                .all(pixel.id);
+            expect(events).toEqual([
+                { name: 'product_viewed', label: 'Jazz', value: null, props: null },
+                { name: 'product_added_to_cart', label: 'Jazz', value: 2499, props: null },
+                { name: 'button_click', label: 'Play video', value: null, props: null },
+                {
+                    name: 'link_click',
+                    label: 'View cart',
+                    value: null,
+                    props: JSON.stringify({ url: `${siteOrigin}/cart` })
+                }
+            ]);
+            siteHtml = '';
+
+            await page.goto(`${dashOrigin}/pixels/shop`);
+            // This browser says it's automated, so its views are hidden by default.
+            await page.getByLabel('Include scrapers').check();
+            const panel = (name: string) => page.getByRole('region', { name, exact: true });
+            await panel('Links pressed').getByText('View cart').waitFor();
+            await panel('Checkout').getByText('1 · 100%').first().waitFor();
+            // Filtering by an event keeps the whole visit, not only the page it was on.
+            const filtered = page.waitForResponse(r => /behavior.*product_added/.test(r.url()));
+            await panel('Events').getByRole('button', { name: 'Added to cart' }).click();
+            const response = await filtered;
+            expect(response.ok()).toBe(true);
+            expect(await response.json()).toMatchObject({
+                pages: expect.arrayContaining([expect.objectContaining({ page: '/cart' })])
+            });
+            await panel('Time on page').getByText('/cart').waitFor();
+        }));
+
+    test('a session lasts while the visitor is active and ends after 30 idle minutes', () =>
+        withPage('site-session', async page => {
+            const pixel = await createLink({ kind: 'pixel', title: 'Idle', slug: 'idle' });
+            siteHtml = `${scriptSnippet(shortOrigin, 'idle')}<p>Hi</p>`;
+            // Moves the time pages read, not their timers. Kept across pages, like a real clock.
+            await page.addInitScript(`(() => {
+                const skew = () => Number(localStorage.getItem('skew')), start = skew();
+                const wall = Date.now, mono = performance.now.bind(performance);
+                Date.now = () => wall() + skew();
+                performance.now = () => mono() + skew() - start;
+            })()`);
+            const later = (minutes: number) =>
+                page.evaluate(
+                    `localStorage.setItem('skew', Number(localStorage.getItem('skew')) + ${minutes * 60_000})`
+                );
+            const open = async (path: string) => {
+                await page.goto(`${siteOrigin}${path}`);
+                await page.waitForFunction('window.pixelq && window.pixelq.view');
+                return page.evaluate<string>(`JSON.parse(localStorage['pixel:session']).id`);
+            };
+            const first = await open('/a');
+            for (let i = 1; i <= 4; i++) {
+                await later(10);
+                await page.mouse.move(i * 10, 10);
+            }
+            expect(await open('/b')).toBe(first);
+            // Coming back to a tab left open doesn't revive the session.
+            await later(180);
+            await page.mouse.move(50, 50);
+            await page.evaluate(`pixelq.push(['back'])`);
+            expect(await open('/c')).not.toBe(first);
+            const reported = () => {
+                t.app.clicks.flush();
+                return t.db
+                    .query<{ session: string | null }, [number]>(
+                        'SELECT session FROM clicks WHERE link_id = ? ORDER BY id'
+                    )
+                    .all(pixel.id)
+                    .map(r => r.session);
+            };
+            const deadline = Date.now() + 8000;
+            while (reported().filter(Boolean).length < 3 && Date.now() < deadline) {
+                await Bun.sleep(50);
+            }
+            expect(reported()).toEqual([first, first, expect.any(String)]);
+            expect(reported()[2]).not.toBe(first);
+            siteHtml = '';
+        }));
 });
