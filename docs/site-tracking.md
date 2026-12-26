@@ -1,0 +1,77 @@
+# Site tracking
+
+Add a pixel under **Pixels** with a label (and, optionally, your own id). Its page has the snippet to paste before `</head>` on every page:
+
+```html
+<script>
+    (function (d) {
+        function load() {
+            var s = d.createElement('script');
+            s.async = true;
+            s.src =
+                'https://s.example/_/t/<id>.js?u=' +
+                encodeURIComponent(location.href.split('#')[0].slice(0, 1500)) +
+                '&r=' +
+                encodeURIComponent(d.referrer.slice(0, 1000));
+            (d.head || d.documentElement).appendChild(s);
+        }
+        if (d.prerendering) d.addEventListener('prerenderingchange', load, { once: true });
+        else load();
+    })(document);
+</script>
+```
+
+- **What's recorded.** Loading the script records the view, from the same headers as a redirect, with the page's URL and referrer. The script then runs the device checks that [detailed device tracking](./analytics.md#detailed-device-tracking) runs, and reports them as the page loads. Nothing on the page waits for it.
+- **Pages.** A pixel's dashboard adds a **Pages** panel, and `page:/pricing` searches by path. Query parameters on the page (UTM tags and others) are reported as they are for links.
+- **Referrers.** Moving between the site's own pages isn't counted as a referral.
+- **Either URL form.** The id can be in the path (`/_/t/<id>.js`, `/_/p/<id>.gif`) or the query (`/_/t.js?id=<id>`, `/_/p.gif?id=<id>`). They behave the same.
+- **Emails.** Emails can't run scripts, so a pixel can also be an image for them, turned on with **Record views with an image** under **Emails** on its page or in its editor (off by default, since anyone with its address can add views; `has:image` finds the pixels that have it on), `<img src="https://s.example/_/p/<id>.gif?v=e">`. Each open is recorded from the image request alone: no referrer, page or device report. Mail apps that load images through their own servers (Gmail) or ahead of time (Apple Mail Privacy Protection) report the provider's location and network, and Apple's can count unopened emails.
+- **Without JavaScript.** The pixel's page can also show an optional `<noscript>` image to paste right after `<body>`, so visitors with JavaScript off are counted too. It's the same image as for emails, so it records only while that's on, and its views have no page, referrer or device report.
+- **What recorded each view.** The **Script tag vs images** panel (in place of QR codes, which pixels don't have) splits views into the script tag, email opens and the `<noscript>` image (their snippets add `?v=e` and `?v=n`; an image without either, such as one in an email sent before, shows as unknown), and `via:email`, `via:script` or `via:noscript` searches by it. Views recorded before this was kept show as unknown, except script-tag views that got a device report token (every visitor but bots), which are backfilled.
+- **Everything else is shared with links:** tags, archiving (an archived pixel stops recording), search, CSV export and webhooks. A pixel's views are sent as `link.clicked` with `link.kind` set to `pixel`, its label in `link.title`, `link.shortUrl` null, `link.url` empty, the path in `click.page` and `click.via` set to `script`, `email`, `noscript` or null when unknown.
+- **Content-Security-Policy.** The script doesn't use `eval` and is served with `Cross-Origin-Resource-Policy: cross-origin`. A site with a CSP must allow the short domain in `script-src` and `connect-src` (and `img-src`, or `default-src` if it has none, for the `<noscript>` image), and also allow the inline loader in `script-src` with a nonce or a hash (or `'unsafe-inline'`). A site that enforces Trusted Types (`require-trusted-types-for 'script'`) needs a `default` policy whose `createScriptURL` allows the short domain's script URL (and `default` allowed by its `trusted-types` directive), since the loader assigns a plain string to `script.src`. A named policy works only if you edit the loader to pass the URL through it.
+- **Privacy.** The page's `#fragment` is never sent, and query parameters whose names look like secrets (`token`, `code`, `password`, `session`, `key`, `email`, …, also as `resetToken` or `user[email]`) aren't stored, on the page or the referrer.
+- **Page speed.** The script waits until the page has loaded and the browser is idle before running its device checks, and a prerendered page counts only once it's opened.
+- One view per page load. Single-page apps that change pages with `history.pushState` count only the first page.
+
+## Sessions and events
+
+The script tag also reports what visitors do, shown on the pixel's page. No setup is needed for:
+
+- **Sessions.** A visit ends after 30 minutes without activity; the next page opened after that starts a new one. A random session id is kept in the site's `localStorage` (`pixel:session`); if storage is blocked, each page view is its own session. A bounce is a session with one page view under 10 seconds where the visitor did nothing.
+- **Time on page.** Only while the page is in view, and not after 5 minutes without scrolling, typing or moving the pointer.
+- **Links pressed.** Every link, by its text and address (secrets removed as above; only `mailto:` or `tel:` is kept of an email or phone link's address, but the link's visible text is stored as it is). Add `data-track="Play video"` to count a button or anything else, or to rename a link.
+
+Send your own events from the page. This works before the script loads, and does nothing if it's blocked:
+
+```js
+(window.pixelq = window.pixelq || []).push([
+    'product_added_to_cart',
+    { label: 'Kind of Blue', value: 2499, currency: 'USD', size: '12x16' }
+]);
+```
+
+`label` is what the event was about, and `value` an amount in the currency's smallest unit (cents). Up to 20 other properties are kept (text up to 200 characters, numbers, true/false), except those whose names look like secrets. An event over 2,000 characters in all is dropped. Names are lowercase letters, digits and `_`. A page can store 500 events, for up to 24 hours after it was opened.
+
+These names, the same as Shopify's, get their own panels:
+
+| Event                                                                                     | Shown as                              |
+| ----------------------------------------------------------------------------------------- | ------------------------------------- |
+| `product_added_to_cart`                                                                   | Added to cart, and the checkout panel |
+| `checkout_started`                                                                        | Checkout panel, abandoned checkouts   |
+| `checkout_completed` (server only)                                                        | Checkout panel, sales                 |
+| `search_submitted`                                                                        | Searches (`label` is the search)      |
+| `page_viewed`-style names ending in `_viewed`, e.g. `product_viewed`, `collection_viewed` | Events, without preventing a bounce   |
+
+**Purchases come from your server**, since anyone can forge what a browser sends. Set [`EVENTS_KEY`](./deployment.md#optional), pass `window.pixelq?.view` to your server when checkout starts (it's missing if the script is blocked; skip the report then), and once it's paid:
+
+```sh
+curl https://s.example/_/events -H "Authorization: Bearer $EVENTS_KEY" \
+  -d '{"v":"<view>","e":[{"i":"<order id>","n":"checkout_completed","p":{"value":4998,"currency":"USD"}}]}'
+```
+
+An order id (letters, digits, `-` and `_`) counts once per site, however often it's sent. Retry after a 5xx answer or a network error; a 400 means the event isn't valid (a purchase needs a whole-number `value` and a `currency`). An event for a view that isn't known, such as a deleted pixel's, is ignored. A checkout is **abandoned** when an hour passes without a purchase in that session. Buyers whose browser blocks the script aren't counted, so your payment provider's total can be higher.
+
+Clicking an event searches for the visits that had it: `event:checkout_started -event:checkout_completed` lists checkouts without a purchase, including ones still in progress. `engaged:>=30` and `session:` search by seconds on the page and by visit. Events aren't in the CSV export. A [webhook](./webhooks.md) can be sent for each one you choose, but its filter can't use `event:` or `engaged:`.
+
+[Back to the README](../README.md)

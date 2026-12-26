@@ -1,0 +1,68 @@
+# Analytics
+
+- Clicks and unique visitors over time.
+- Top links, sources, referrers, countries, regions, cities, browsers, operating systems, devices, UTM tags, query parameters and QR scans.
+- Click any row to filter the whole dashboard. Export up to 256 MiB per CSV. For larger exports, split the date range.
+- Per-click history showing device, browser, location, IP, ISP and abuse score, with relative timestamps.
+
+## QR codes
+
+Every link has a QR code, as PNG or SVG with custom colors and error correction. Scans are tracked as their own source.
+
+## Searchable click history
+
+A small query language over every recorded property, with autocomplete for fields, flags and values:
+
+```text
+firefox                   any text field contains "firefox"
+"san francisco"           quoted phrase
+isp:comcast ip:203.0.     field contains a value
+ip:=203.0.113.5           exact match (case-insensitive)
+ram:>=8 battery:<20       numeric comparisons
+is:vpn is:mobile          flags: bot, datacenter, vpn, scraper, abusive, private, adblock, qr, link, pixel, …
+has:gpu                   field is set
+-os:windows -is:bot       a leading - negates any term
+```
+
+Terms are AND-ed. The search filters the totals, chart, top lists, history and CSV export together.
+
+## Traffic quality
+
+| Category                 | Default | How it's detected                                                                          |
+| ------------------------ | ------- | ------------------------------------------------------------------------------------------ |
+| Bots and crawlers        | Hidden  | User agent                                                                                 |
+| Datacenter / hosting IPs | Hidden  | Reverse DNS, plus AbuseIPDB usage type when it's configured                                |
+| Scrapers                 | Hidden  | Automated behavior without a bot UA: `navigator.webdriver`, software GPU, missing headers… |
+| Abusive IPs              | Hidden  | [AbuseIPDB](https://www.abuseipdb.com/) confidence score (optional)                        |
+| VPN, Tor and relays      | Shown   | Public Tor and iCloud Private Relay lists, Cloudflare WARP ranges, VPN-like behavior       |
+
+Each category has its own toggle, and a search like `is:bot` overrides the default.
+
+## Detailed device tracking
+
+Detailed tracking is opt-in per link. When you turn it on, visitors see a short page instead of a bare redirect. The page reads what only the browser knows. Browsers with JavaScript off get an immediate meta refresh. Each link picks a tracking priority:
+
+- **Speed** (default): visitors are sent on right away and the page records while the destination loads, so tracking adds almost no delay. A fast destination can cut the slowest checks short; those clicks are marked `partial` (search `is:partial`).
+- **Complete data**: the page sends the report before forwarding. It normally waits up to 0.5 s after the synchronous checks for other results. Bluetooth is included if ready but never delays forwarding on its own. Any unfinished check marks the click `partial`.
+
+It records:
+
+- OS version, screen size, orientation, GPU, RAM, CPU cores, touch points, network type and battery
+- Private browsing and ad-blocker detection
+- A **device fingerprint** that groups one device's clicks across days and IP changes, built from the browser version, languages, regional formats, timezone, display, GPU and WebGL details, keyboard layout, media codecs, installed fonts and browser settings
+- Per click: canvas, audio and math hashes, speech voices, emoji version, display features (HDR, color gamut, pointer), cameras and microphones, permissions, multiple monitors, WebGPU adapter and window size
+
+## Privacy
+
+This is an analytics tool, and it records a lot about each click. Know what's stored before you deploy:
+
+- **IP addresses are stored** with each click, along with ISP, reverse DNS hostname and abuse score, for the click history and reputation checks.
+- **Unique visitors** are counted with a hash of your `VISITOR_SALT`, the IP and the user agent. The same IP and browser count as one visitor across any date range.
+- **Location** comes from Cloudflare's headers. There's no GeoIP database.
+- **Device signals and fingerprints** are collected only on links with detailed tracking turned on, and on pages that run the [site tracking script](./site-tracking.md). A fingerprint is a hash of browser properties for grouping clicks, not an identifier for a person.
+- Every click lives in one SQLite file you control. No data goes to third parties, except IP lookups to AbuseIPDB when you configure a key, and the webhooks you add yourself.
+- **Webhooks** send coarse location, device, source and the visitor hash by default. IP addresses, ISPs and user agents go only to endpoints you turn that on for.
+
+You're responsible for meeting the privacy laws that apply to you (GDPR and similar) when you collect this data.
+
+[Back to the README](../README.md)
