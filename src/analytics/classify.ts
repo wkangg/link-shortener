@@ -235,8 +235,8 @@ export class ClickClassifier {
     }
 
     /**
-     * Like `all`, but waits a turn between batches: SQLite blocks the thread, and
-     * reclassifying every click while the servers run would hold up redirects.
+     * Like `all`, but yields between batches so dashboard requests and click
+     * writes can run during reclassification.
      */
     async allInTurns(): Promise<number> {
         let changed = 0;

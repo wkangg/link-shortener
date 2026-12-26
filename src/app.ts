@@ -154,13 +154,18 @@ export function startApp(opts: AppOptions) {
         outbox,
         webhooks,
         async stop() {
-            await Promise.all([short.stop(), dash.stop()]);
+            // Even if a listener fails, finish draining clicks and stop the timers
+            // before reporting the failure to the caller.
+            const servers = await Promise.allSettled([short.stop(), dash.stop()]);
             await stats.stop();
             if (backfill) clearInterval(backfill);
             reputation?.stop();
             vpnLists.stop();
             clicks.stop();
             await webhooks.stop();
+            for (const server of servers) {
+                if (server.status === 'rejected') throw server.reason;
+            }
         }
     };
 }

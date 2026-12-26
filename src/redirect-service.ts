@@ -75,8 +75,12 @@ export function startRedirectService({ db, port, signalsUrl, eventsKey, clicks }
         ready.reject(error);
         for (const pending of waiting) pending.reject(error);
         stopping?.reject(error);
-        // A healthy dashboard alone mustn't leave the container reporting healthy.
-        if (url && !stopping) throw error;
+        // During shutdown app.stop() drains the writer. On an unexpected exit,
+        // save the clicks we already received before failing the process.
+        if (url && !stopping) {
+            clicks.flush();
+            throw error;
+        }
     }
     worker.addEventListener('error', event => {
         failed(new Error(`Redirect worker failed: ${event.message}`));
