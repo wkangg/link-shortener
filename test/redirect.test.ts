@@ -4,6 +4,7 @@ import { runInNewContext } from 'node:vm';
 import { enrichClick } from '../src/analytics/enrich.ts';
 import { emailPixelSnippet, noscriptSnippet } from '../src/dashboard/client/siteSnippet.ts';
 import { type CachedLink, LinkCache } from '../src/redirect/cache.ts';
+import { parseEvents } from '../src/redirect/events.ts';
 import {
     createRedirectHandler,
     mergeQuery,
@@ -74,7 +75,220 @@ function setup(links: Record<string, CachedLink>, now = 1_000_000) {
 const batch = (events: unknown[]) =>
     JSON.stringify({ v: 'view-1', s: 'sess-1', d: 1234.4, e: events });
 
+// Run the scripts served by the redirect handler on one page, without a network.
+function trackedPage(early: unknown[], options: { beaconBudget?: number; blocked?: boolean } = {}) {
+    const storage = new Map<string, string>();
+    const reports: EventBatch[] = [];
+    const hides: (() => void)[] = [];
+    const clicks: ((event: object) => void)[] = [];
+    let now = 1000;
+    let budget = options.beaconBudget ?? Infinity;
+    function receive(url: string, body: string) {
+        const report = parseEvents(body, now, false);
+        if (url !== 'https://s.example/_/events' || !report) throw new Error('Bad report');
+        reports.push(report);
+    }
+    const window = {
+        pixelq: early as unknown,
+        addEventListener(name: string, fn: () => void) {
+            if (name === 'pagehide') hides.push(fn);
+        }
+    };
+    const context = {
+        window,
+        document: {
+            visibilityState: 'visible',
+            readyState: 'loading',
+            addEventListener(name: string, fn: (event: object) => void) {
+                if (name === 'click') clicks.push(fn);
+            }
+        },
+        addEventListener: noop,
+        setTimeout: noop,
+        clearTimeout: noop,
+        crypto,
+        TextEncoder,
+        Date: { now: () => now },
+        performance: { now: () => now },
+        localStorage: options.blocked
+            ? undefined
+            : {
+                  getItem: (key: string) => storage.get(key) ?? null,
+                  setItem: (key: string, value: string) => storage.set(key, value)
+              },
+        navigator: {
+            sendBeacon(url: string, body: string) {
+                const bytes = Buffer.byteLength(body);
+                if (bytes > budget) return false;
+                budget -= bytes;
+                receive(url, body);
+                return true;
+            }
+        },
+        fetch(url: string, request: { body: string; keepalive?: boolean }) {
+            // A keepalive fetch has the same pending byte budget as sendBeacon.
+            if (!request.keepalive) receive(url, request.body);
+            return Promise.resolve();
+        }
+    };
+    return {
+        storage,
+        reports,
+        load(script: string) {
+            runInNewContext(script, context);
+            return window.pixelq as {
+                view?: string;
+                viewFor: (slug: string) => string | undefined;
+                push: (...events: unknown[]) => void;
+            };
+        },
+        flush(elapsed = 1000) {
+            now += elapsed;
+            for (const hide of hides) hide();
+            budget = options.beaconBudget ?? Infinity;
+        },
+        click() {
+            const button = { getAttribute: () => 'Play', querySelector: noop };
+            for (const fn of clicks) fn({ type: 'click', target: { closest: () => button } });
+        }
+    };
+}
+
 describe('site events', () => {
+    for (const reverse of [false, true]) {
+        test(`two pixels share custom events and route checkout by id, shop loads ${reverse ? 'last' : 'first'}`, async () => {
+            const { get, recorded } = setup({ shop: SITE, blog: { ...SITE, id: 12 } });
+            const shop = await get('/_/t/shop.js').text();
+            const blog = await get('/_/t.js?id=blog').text();
+            const page = trackedPage([['early'], ['checkout_started', {}, 'Shop']]);
+            const api = page.load(reverse ? blog : shop);
+            expect(recorded[reverse ? 1 : 0]?.view).toBe(api.view);
+            const props = { label: 'Original' };
+            api.push(['between', props], ['only_blog', {}, 'blog']);
+            props.label = 'Changed';
+            page.flush();
+            expect(page.load(reverse ? shop : blog)).toBe(api);
+            expect(api.view).toBeUndefined();
+            const shopView = api.viewFor('SHOP');
+            const blogView = api.viewFor('blog');
+            expect(recorded[0]?.view).toBe(shopView);
+            expect(recorded[1]?.view).toBe(blogView);
+            expect(api.viewFor('missing')).toBeUndefined();
+            api.push(
+                ['late'],
+                ['only_shop', {}, 'shop'],
+                ['missing', {}, 'absent'],
+                ['invalid', {}, '']
+            );
+            page.click();
+            page.flush();
+
+            const events = (view?: string) =>
+                page.reports.filter(r => r.view === view).flatMap(r => r.events);
+            expect(events(shopView).map(e => e.name)).toEqual([
+                'early',
+                'checkout_started',
+                'between',
+                'late',
+                'only_shop',
+                'button_click'
+            ]);
+            expect(events(blogView).map(e => e.name)).toEqual([
+                'early',
+                'between',
+                'only_blog',
+                'late',
+                'button_click'
+            ]);
+            for (const view of [shopView, blogView]) {
+                expect(events(view).find(e => e.name === 'between')).toMatchObject({
+                    label: 'Original',
+                    ts: 1000
+                });
+            }
+            expect([...page.storage.keys()]).toEqual(['wksessid']);
+            expect(new Set(page.reports.map(r => r.session)).size).toBe(1);
+        });
+    }
+
+    test('a late pixel keeps the page session without reviving it or replacing a newer visit', async () => {
+        const { get } = setup({ shop: SITE, blog: { ...SITE, id: 12 } });
+        const shop = await get('/_/t/shop.js').text();
+        const blog = await get('/_/t/blog.js').text();
+        for (const newerTab of [false, true]) {
+            const page = trackedPage([['early']]);
+            page.load(shop);
+            page.flush(30 * 60_000);
+            if (newerTab)
+                page.storage.set('wksessid', JSON.stringify({ id: 'new', last: 1801000 }));
+            const saved = page.storage.get('wksessid');
+            page.load(blog);
+            page.click();
+            page.flush();
+            expect(page.storage.get('wksessid')).toBe(saved);
+            expect(new Set(page.reports.map(r => r.session)).size).toBe(1);
+            expect(
+                page.reports.flatMap(r => r.events).filter(e => e.name === 'early')
+            ).toHaveLength(2);
+        }
+        const blocked = trackedPage([], { blocked: true });
+        blocked.load(shop);
+        blocked.load(blog);
+        blocked.flush();
+        expect(new Set(blocked.reports.map(r => r.session)).size).toBe(2);
+    });
+
+    test('replay still sends every batch when the beacon budget fills', async () => {
+        const { get } = setup({ shop: SITE, blog: { ...SITE, id: 12 } });
+        const page = trackedPage([], { beaconBudget: 65536 });
+        const api = page.load(await get('/_/t/shop.js').text());
+        const labels = Array.from({ length: 40 }, (_, i) => String(i));
+        for (const label of labels) {
+            api.push(['seen', { label, text: 'x'.repeat(1900) }]);
+            page.flush();
+        }
+        page.load(await get('/_/t/blog.js').text());
+        page.flush();
+        const replay = page.reports
+            .filter(r => r.view === api.viewFor('blog'))
+            .flatMap(r => r.events);
+        expect(replay.map(e => e.label)).toEqual(labels);
+    });
+
+    test('replay is bounded and events already sent to one pixel do not take up space', async () => {
+        const { get } = setup({ shop: SITE, blog: { ...SITE, id: 12 } });
+        const page = trackedPage([]);
+        const api = page.load(await get('/_/t/shop.js').text());
+        api.push(['only_shop', {}, 'shop']);
+        for (let i = 0; i < 501; i++) api.push(['seen', { label: String(i) }]);
+        page.load(await get('/_/t/blog.js').text());
+        page.flush();
+        const blog = page.reports
+            .filter(r => r.view === api.viewFor('blog'))
+            .flatMap(r => r.events);
+        expect(blog).toHaveLength(500);
+        expect(blog[0]?.label).toBe('0');
+        expect(blog.at(-1)?.label).toBe('499');
+    });
+
+    test('loading a pixel twice keeps its first view and one set of event listeners', async () => {
+        const { get, recorded } = setup({ constructor: SITE });
+        const page = trackedPage([['queued']]);
+        const api = page.load(await get('/_/t/constructor.js').text());
+        page.load(await get('/_/t.js?id=CONSTRUCTOR').text());
+        expect(recorded[0]?.view).toBe(api.viewFor('constructor'));
+        expect(recorded[0]?.view).toBe(api.view);
+        api.push(['custom', {}, 'constructor']);
+        page.click();
+        page.flush();
+        expect(page.reports).toHaveLength(1);
+        expect(page.reports[0]?.events.map(e => e.name)).toEqual([
+            'queued',
+            'custom',
+            'button_click'
+        ]);
+    });
+
     test("a view there was no room for doesn't get an id to report purchases with", async () => {
         const handle = createRedirectHandler({
             cache: new LinkCache(),

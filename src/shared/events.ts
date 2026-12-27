@@ -1,6 +1,9 @@
 /** Events only a site's own server may send (with EVENTS_KEY): anyone can forge a browser's. */
 export const SERVER_EVENTS: ReadonlySet<string> = new Set(['checkout_completed']);
 
+/** Browser events kept per page view, also the limit for replay to late pixels. */
+export const MAX_EVENTS_PER_VIEW = 500;
+
 /** What an event can be called. */
 export const EVENT_NAME_RE = /^[a-z][a-z\d_]{0,63}$/;
 

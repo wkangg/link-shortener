@@ -240,7 +240,7 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         if (!token) return javascript('');
         const signals = signalsUrlFor(req);
         const events = signals.slice(0, -SIGNALS_PATH.length) + EVENTS_PATH;
-        return javascript(`${trackerJs(token, signals)}\n${collectorJs(token, events)}`);
+        return javascript(`${trackerJs(token, signals)}\n${collectorJs(token, events, slug)}`);
     }
 
     return function handleRedirect(req: Request, server?: PeerInfo): Response | Promise<Response> {

@@ -63,7 +63,23 @@ These names, the same as Shopify's, get their own panels:
 | `search_submitted`                                                                        | Searches (`label` is the search)      |
 | `page_viewed`-style names ending in `_viewed`, e.g. `product_viewed`, `collection_viewed` | Events, without preventing a bounce   |
 
-**Purchases come from your server**, since anyone can forge what a browser sends. Set [`EVENTS_KEY`](./deployment.md#optional), pass `window.pixelq?.view` to your server when checkout starts (it's missing if the script is blocked; skip the report then), and once it's paid:
+### Multiple pixels on one page
+
+Pixels share the site's `wksessid` in local storage. Each pixel records its own page view, time on page and clicks. By default, **every pixel receives your custom events**, including events queued before its script loads. The page keeps up to 500 custom events in memory for late scripts.
+
+To send an event to just one pixel, put its id third. This works even if another pixel loads first. Pixel ids are case-insensitive.
+
+```js
+(window.pixelq = window.pixelq || []).push(['checkout_started', {}, 'shop']);
+```
+
+Send `checkout_started` only to the pixel that will receive the purchase. Otherwise, the other pixels can count the checkout as abandoned after an hour.
+
+Use `window.pixelq?.viewFor?.('shop')` to get the matching view id. If that pixel hasn't loaded, the result is `undefined`. Never fall back to `window.pixelq?.view` on a multi-pixel page. It refers to the only pixel loaded so far and becomes `undefined` once a second pixel loads.
+
+### Purchases
+
+**Purchases come from your server**, since anyone can forge what a browser sends. Set [`EVENTS_KEY`](./deployment.md#optional). When checkout starts, pass the view id to your server (`window.pixelq?.view` for a single pixel, or `window.pixelq?.viewFor?.('shop')` for a specific pixel). Skip the report if the id is missing. Once the order is paid, send:
 
 ```sh
 curl https://s.example/_/events -H "Authorization: Bearer $EVENTS_KEY" \
