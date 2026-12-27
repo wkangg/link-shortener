@@ -141,6 +141,11 @@ export function whereClause(
     to = query.to,
     abuseMinScore = ABUSE_MIN_SCORE
 ): Condition {
+    return conditions(query, from, to, abuseMinScore).where;
+}
+
+/** Keep the range and traffic exclusions when following a matching session to checkout. */
+function conditions(query: StatsQuery, from: number, to: number, abuseMinScore: number) {
     const parts: string[] = ['c.ts >= ?', 'c.ts < ?'];
     const params: Param[] = [from, to];
     if (query.link !== undefined) {
@@ -155,6 +160,7 @@ export function whereClause(
         params.push(...hidden[key].params);
     }
     if (query.vpn === false && !search.overrides.has('vpn')) parts.push('c.vpn IS NULL');
+    const scope = { sql: parts.join(' AND '), params: [...params] };
 
     const groups = new Map<string, Condition[]>();
     for (const filter of query.filters) {
@@ -171,7 +177,7 @@ export function whereClause(
         parts.push(`(${search.condition.sql})`);
         params.push(...search.condition.params);
     }
-    return { sql: parts.join(' AND '), params };
+    return { where: { sql: parts.join(' AND '), params }, scope };
 }
 
 export class Stats {
@@ -190,9 +196,11 @@ export class Stats {
     /** What visitors did on a site: sessions, events and the checkout funnel. */
     behavior(query: StatsQuery): BehaviorResponse {
         const earlier = this.#trackedSince(query) < query.from;
+        const { where, scope } = conditions(query, query.from, query.to, this.#abuseMinScore);
         return behavior(
             this.#db,
-            this.#where(query),
+            where,
+            scope,
             earlier ? this.#where(query, 2 * query.from - query.to, query.from) : null,
             Date.now()
         );

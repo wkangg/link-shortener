@@ -2,7 +2,13 @@
 // starts from the page views the dashboard's filters keep (`where`, over `clicks c`).
 import type { Database } from 'bun:sqlite';
 
-import type { BehaviorResponse, CheckoutFunnel, EventRow, SessionTotals } from '../shared/types.ts';
+import type {
+    BehaviorResponse,
+    CampaignRow,
+    CheckoutFunnel,
+    EventRow,
+    SessionTotals
+} from '../shared/types.ts';
 
 export interface Where {
     sql: string;
@@ -28,7 +34,7 @@ export function sessionTotals(db: Database, where: Where): SessionTotals {
                           MAX(EXISTS (SELECT 1 FROM events e WHERE e.click_id = c.id
                                       AND e.name NOT LIKE '%\\_viewed' ESCAPE '\\')) AS acted
                    FROM clicks c WHERE ${where.sql} AND c.session IS NOT NULL
-                   GROUP BY c.session)`
+                   GROUP BY c.link_id, c.session)`
         )
         .get(...where.params);
     const sessions = row?.sessions ?? 0;
@@ -86,6 +92,75 @@ function checkoutFunnel(
     return { sessions, ...counts, revenue };
 }
 
+/** Select visits with the dashboard filters, then follow each visit once, even when
+ * several matching pages led to a purchase on a page without the landing tags. */
+function campaigns(db: Database, where: Where, scope: Where): CampaignRow[] {
+    type Result = Omit<CampaignRow, 'conversionRate' | 'revenue'> & {
+        currency: string | null;
+        amount: number | null;
+        priced: number;
+    };
+    // Force the session index for both lookups. With the date index SQLite can
+    // otherwise scan the entire pixel for each visit to find its first page.
+    const rows = db
+        .query<Result, (string | number)[]>(
+            `WITH visits AS (
+                 SELECT DISTINCT c.link_id, c.session FROM clicks c
+                 WHERE ${where.sql} AND c.session IS NOT NULL
+             ), landings AS MATERIALIZED (
+                 SELECT v.*, (SELECT p.id FROM clicks p INDEXED BY clicks_session
+                              WHERE p.link_id = v.link_id AND p.session = v.session
+                              ORDER BY p.ts, p.id LIMIT 1) AS landing
+                 FROM visits v
+             ), activity AS MATERIALIZED (
+                 SELECT l.source, NULLIF(TRIM(l.utm_campaign), '') AS campaign, l.id AS landing,
+                        e.id AS purchase, e.currency, e.value
+                 FROM landings v CROSS JOIN clicks l ON l.id = v.landing
+                 CROSS JOIN clicks c INDEXED BY clicks_session
+                   ON c.link_id = v.link_id AND c.session = v.session
+                 LEFT JOIN events e ON e.click_id = c.id AND e.name = 'checkout_completed'
+                 WHERE ${scope.sql}
+                 UNION ALL
+                 -- Without a session only the order's own page can match.
+                 SELECT NULL, NULL, NULL, e.id, e.currency, e.value
+                 FROM clicks c JOIN events e ON e.click_id = c.id
+                 WHERE ${where.sql} AND c.session IS NULL AND e.name = 'checkout_completed'
+             ), totals AS (
+                 SELECT source, campaign, COUNT(DISTINCT landing) AS sessions,
+                        COUNT(DISTINCT landing) FILTER (WHERE purchase IS NOT NULL) AS buyers,
+                        COUNT(purchase) AS orders
+                 FROM activity GROUP BY source, campaign
+             ), shown AS (
+                 SELECT * FROM totals WHERE source IS NOT NULL
+                 ORDER BY sessions DESC, orders DESC, source, campaign LIMIT ${ROWS}
+             ), report AS (
+                 SELECT * FROM shown UNION ALL SELECT * FROM totals WHERE source IS NULL
+             )
+             SELECT r.*, a.currency, SUM(a.value) AS amount, COUNT(a.value) AS priced
+             FROM report r LEFT JOIN activity a
+               ON a.source IS r.source AND a.campaign IS r.campaign
+                  AND a.currency IS NOT NULL AND a.value IS NOT NULL
+             GROUP BY r.source, r.campaign, a.currency
+             ORDER BY r.sessions DESC, r.orders DESC, r.source, r.campaign, a.currency`
+        )
+        .all(...where.params, ...scope.params, ...where.params);
+    const result: CampaignRow[] = [];
+    for (const { currency, amount, priced, ...counts } of rows) {
+        let row = result.at(-1);
+        if (!row || row.source !== counts.source || row.campaign !== counts.campaign) {
+            row = {
+                ...counts,
+                conversionRate: counts.sessions ? counts.buyers / counts.sessions : null,
+                revenue: []
+            };
+            result.push(row);
+        }
+        if (currency !== null && amount !== null)
+            row.revenue.push({ currency, amount, orders: priced });
+    }
+    return result;
+}
+
 function eventRows(db: Database, where: Where, name?: string): EventRow[] {
     // Two links can read the same ("GitHub"), so links are told apart by address too.
     const url = name === 'link_click' ? `json_extract(e.props, '$.url')` : 'NULL';
@@ -103,6 +178,7 @@ function eventRows(db: Database, where: Where, name?: string): EventRow[] {
 export function behavior(
     db: Database,
     where: Where,
+    scope: Where,
     previous: Where | null,
     now: number
 ): BehaviorResponse {
@@ -113,6 +189,7 @@ export function behavior(
         // No sessions at all: most likely from before they were tracked.
         previous: before && before.sessions > 0 ? before : null,
         funnel: checkoutFunnel(db, where, totals.sessions, now),
+        campaigns: campaigns(db, where, scope),
         pages: db
             .query<BehaviorResponse['pages'][number], (string | number)[]>(
                 `SELECT c.page, COUNT(*) AS views, AVG(c.engaged_ms) AS avgEngagedMs
