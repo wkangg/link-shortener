@@ -159,8 +159,9 @@ function flush(reason){
   q=[];size=0;sent=ms;
   if(navigator.sendBeacon&&navigator.sendBeacon(U,body))return;
   // A refused beacon and a keepalive fetch compete for the same pending bytes.
-  // Use ordinary fetch for overflow, including bursts when a late pixel catches up.
-  var keepalive=!navigator.sendBeacon&&(!!reason||d.visibilityState!=='visible');
+  // A hidden tab can still be loading pixels. Reserve keepalive for an actual
+  // page transition, never for a burst of replayed events.
+  var keepalive=!!reason&&(reason.type==='pagehide'||!navigator.sendBeacon);
   fetch(U,{method:'POST',body:body,mode:'no-cors',keepalive:keepalive}).catch(function(){});
 }
 function prepare(name,props){
@@ -185,7 +186,7 @@ function add(event,replay){
 function shown(change){
   count();
   on=d.visibilityState==='visible';
-  if(on){input=mark;if(change)visit.touch()}else flush();
+  if(on){input=mark;if(change)visit.touch()}else flush(change);
 }
 function pressed(e){
   if(e.type==='auxclick'&&e.button!==1)return;
