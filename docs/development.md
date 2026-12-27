@@ -20,12 +20,15 @@ Without Cloudflare Access, the dashboard accepts only local and private network 
 | `bun run backup`               | Consistent copy of the database, keeping the newest `BACKUP_KEEP` |
 | `bun run bench`                | Measure redirect latency and throughput                           |
 | `bun run bench:queries`        | Compare database query times with `master`                        |
+| `bun run bench:scale`          | Measure query and redirect performance at a larger scale          |
 
 ## Benchmarks
 
 `bun run bench` times cached handlers and then sends HTTP requests to a separate process with a temporary database and external lookups disabled. The default measures throughput with 64 requests in flight. Use `bun run bench --rate 25000 --seconds 6` to measure latency at a fixed arrival rate. This includes time waiting to send during a stall. The benchmark checks the redirect destination and verifies that the saved click count matches the successful requests after shutdown. Client and server share the same machine.
 
 `bench:queries` takes about a minute. It builds a temporary database (the same one every time), then runs this working tree's queries, uncommitted changes included, in turns with those of the commit where the branch left `origin/master`. Pick another starting point with `--base <ref>`, a bigger database with `--clicks`, or more samples with `--rounds`. Compare the two columns of one run, not times from separate runs, and keep the machine otherwise idle.
+
+`bench:scale` builds one local synthetic database and reports query latency, CPU, peak process memory, file size and query plans. It includes recurring visitors and page views, one campaign burst, site behavior reads and redirects while a dashboard stats worker is busy. Run `bun run bench:scale --clicks 100000`, then `--clicks 1000000`; `--clicks 2000000` is capped at 3.5 GB of SQLite pages and 384 MiB of SQLite heap. Use `--plans` to print SQLite's chosen plans, and `--rounds 10` for additional samples. The benchmark removes its temporary database after it completes. It uses no application environment, external services or network. Timings are diagnostic and intentionally are not CI gates.
 
 ## Database migrations
 
