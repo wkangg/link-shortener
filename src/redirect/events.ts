@@ -1,6 +1,13 @@
 // Site events: the script that collects them on a tracked site's pages, and the parser
 // for what it (or the site's server) posts to EVENTS_PATH.
-import { EVENT_NAME_RE, type EventBatch, SERVER_EVENTS, type SiteEvent } from '../shared/events.ts';
+import {
+    EVENT_NAME_RE,
+    type EventBatch,
+    MAX_EVENTS_PER_VIEW,
+    SERVER_EVENTS,
+    type SiteEvent
+} from '../shared/events.ts';
+import { SLUG_RE } from '../shared/slug.ts';
 import { isSecretParam, scrub } from './scrub.ts';
 
 /** Where pages and sites' servers post events. Not a valid slug, so it can't shadow a link. */
@@ -107,7 +114,7 @@ export function parseEvents(body: string, now: number, trusted: boolean): EventB
     };
 }
 
-// Runs in the visitor's browser. `V` is the view's id, `U` where to report.
+// Runs in the visitor's browser. V is the view id, U where to report, P the pixel slug.
 const SCRIPT = String.raw`
 var w=window,d=document,KEY='wksessid',GAP=18e5,IDLE=3e5,CHECK=3e4;
 var q=[],size=0,timer=0,total=0,sent=-1,on=false,mark=performance.now(),input=mark,checked=mark,last=Date.now();
@@ -149,14 +156,20 @@ function flush(){
   q=[];size=0;sent=ms;
   if(!(navigator.sendBeacon&&navigator.sendBeacon(U,body)))fetch(U,{method:'POST',body:body,keepalive:true}).catch(function(){});
 }
-function add(name,props){
+function prepare(name,props){
   try{
-    // A copy, since the page may change its object before this is sent.
+    // Take a snapshot once, including for scripts that load after the page changes props.
     var json=JSON.stringify(props||{});
-    if(typeof name!=='string'||name.length>64||json.length>2000)return;
-    q.push({i:id(),n:name,p:JSON.parse(json),t:Date.now()});
+    if(typeof name!=='string'||!${EVENT_NAME_RE}.test(name)||json.length>2000)return;
     // In bytes, with room for the event's id and time: the server refuses a body over 16 KB.
-    size+=new TextEncoder().encode(name+json).length+100;
+    return {n:name,p:JSON.parse(json),t:Date.now(),bytes:new TextEncoder().encode(name+json).length+100};
+  }catch(e){}
+}
+function add(event){
+  if(!event)return;
+  try{
+    q.push({i:id(),n:event.n,p:event.p,t:event.t});
+    size+=event.bytes;
     touch();
     if(q.length>=20||size>3000)flush();
     else if(!timer)timer=setTimeout(flush,1000);
@@ -173,8 +186,48 @@ function pressed(e){
   if(!el)return;
   var url=typeof el.href==='string'?el.href:'',img=el.querySelector('img[alt]');
   var label=el.getAttribute('data-track')||el.getAttribute('aria-label')||(el.innerText||el.textContent||'').replace(/\s+/g,' ').trim()||(img&&img.alt)||el.title||(/^http/.test(url)?url.replace(/[?#].*/,''):el.protocol)||'';
-  add(url?'link_click':'button_click',{label:label.slice(0,200),url:url.replace(/#.*/,'').slice(0,1000)});
+  add(prepare(url?'link_click':'button_click',{label:label.slice(0,200),url:url.replace(/#.*/,'').slice(0,1000)}));
 }
+// One queue per page. Each pixel has its own view, timers and automatic listeners.
+// Only custom events need replay: scripts are async and can load in either order.
+function makeQueue(){
+  var pixels=new Map(),past=[];
+  function push(entry){
+    if(!entry)return;
+    var target=entry[2];
+    if(entry.length>2){
+      if(typeof target!=='string'||!${SLUG_RE}.test(target))return;
+      target=target.toLowerCase();
+    }
+    var event=prepare(entry[0],entry[1]);
+    if(!event)return;
+    if(target&&pixels.has(target))return pixels.get(target).add(event);
+    // Keep broadcasts and undelivered events for late pixels, up to one view's limit.
+    if(past.length<${MAX_EVENTS_PER_VIEW})past.push({target:target,event:event});
+    if(!target)pixels.forEach(function(pixel){pixel.add(event)});
+  }
+  return {
+    push:function(){for(var i=0;i<arguments.length;i++)push(arguments[i])},
+    viewFor:function(slug){
+      var pixel=typeof slug==='string'&&pixels.get(slug.toLowerCase());
+      if(pixel)return pixel.view;
+    },
+    register:function(slug,view,send){
+      if(pixels.has(slug))return false;
+      pixels.set(slug,{view:view,add:send});
+      // A checkout on a multi-pixel page must pick its pixel explicitly.
+      this.view=pixels.size===1?view:undefined;
+      past=past.filter(function(e){
+        if(!e.target||e.target===slug)send(e.event);
+        return e.target!==slug;
+      });
+      return true;
+    }
+  };
+}
+var early=w.pixelq;
+if(!early||typeof early.register!=='function')w.pixelq=makeQueue();
+if(!w.pixelq.register(P,V,add))return;
 d.addEventListener('visibilitychange',shown);
 w.addEventListener('pageshow',shown);
 w.addEventListener('pagehide',flush);
@@ -183,10 +236,8 @@ d.addEventListener('click',pressed,true);
 d.addEventListener('auxclick',pressed,true);
 shown();
 touch();
-timer=setTimeout(flush,1000);
+if(!timer)timer=setTimeout(flush,1000);
 // Pages queue events in an array until this loads (or forever, if it's blocked).
-var early=w.pixelq;
-w.pixelq={view:V,push:function(){for(var i=0;i<arguments.length;i++){var e=arguments[i];if(e)add(e[0],e[1])}}};
 if(Array.isArray(early))early.forEach(function(e){w.pixelq.push(e)});
 `;
 
@@ -199,6 +250,6 @@ const MIN_SCRIPT = new Bun.Transpiler({ loader: 'js', minifyWhitespace: true }).
  * pressed, time on the page, and what the site queues with `pixelq.push`. A failure
  * (a browser without one of these APIs) never reaches the site's own code.
  */
-export function collectorJs(view: string, eventsUrl: string): string {
-    return `(function(V,U){try{${MIN_SCRIPT}}catch(e){}})(${JSON.stringify(view)},${JSON.stringify(eventsUrl)});`;
+export function collectorJs(view: string, eventsUrl: string, slug: string): string {
+    return `(function(V,U,P){try{${MIN_SCRIPT}}catch(e){}})(${JSON.stringify(view)},${JSON.stringify(eventsUrl)},${JSON.stringify(slug.toLowerCase())});`;
 }

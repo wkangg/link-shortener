@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
 
-import type { EventBatch } from '../shared/events.ts';
+import { type EventBatch, MAX_EVENTS_PER_VIEW } from '../shared/events.ts';
 import type { ClickSink, RawClick } from '../shared/types.ts';
 import type { WebhookOutbox } from '../webhooks/outbox.ts';
 import { refineApple } from './apple.ts';
@@ -135,8 +135,6 @@ const MAX_LOOKUPS = 32;
 const MAX_HOSTNAMES = 5000;
 /** A page may report events for this long after it was opened (a tab left open). */
 const EVENTS_WINDOW_MS = 24 * 3_600_000;
-/** Events kept per page view, so one page can't fill the database. */
-const MAX_EVENTS_PER_VIEW = 500;
 
 /** Fills reputation columns on a click after insert (see analytics/reputation.ts). */
 export interface ClickAnnotator {
