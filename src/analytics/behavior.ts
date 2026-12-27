@@ -28,7 +28,7 @@ export function sessionTotals(db: Database, where: Where): SessionTotals {
                           MAX(EXISTS (SELECT 1 FROM events e WHERE e.click_id = c.id
                                       AND e.name NOT LIKE '%\\_viewed' ESCAPE '\\')) AS acted
                    FROM clicks c WHERE ${where.sql} AND c.session IS NOT NULL
-                   GROUP BY c.session)`
+                   GROUP BY c.link_id, c.session)`
         )
         .get(...where.params);
     const sessions = row?.sessions ?? 0;
@@ -69,7 +69,7 @@ function checkoutFunnel(
                    FROM clicks c JOIN events e ON e.click_id = c.id
                    WHERE ${where.sql} AND e.name IN
                          ('product_added_to_cart', 'checkout_started', 'checkout_completed')
-                   GROUP BY COALESCE(c.session, c.id))`
+                   GROUP BY c.link_id, COALESCE(c.session, c.id))`
         )
         .get(cutoff, cutoff, ...where.params);
     if (!steps || steps.visitors === 0) return null;
@@ -92,7 +92,10 @@ function eventRows(db: Database, where: Where, name?: string): EventRow[] {
     return db
         .query<EventRow, (string | number)[]>(
             `SELECT ${name === undefined ? 'e.name' : 'e.label'} AS value, ${url} AS url,
-                    COUNT(*) AS count, COUNT(DISTINCT COALESCE(c.session, c.id)) AS sessions
+                    COUNT(*) AS count,
+                    -- Pixels on the same origin can share a session id. A view with
+                    -- no session keeps its own globally unique integer click id.
+                    COUNT(DISTINCT COALESCE(c.link_id || ':' || c.session, c.id)) AS sessions
              FROM clicks c JOIN events e ON e.click_id = c.id
              WHERE ${where.sql} ${name === undefined ? '' : 'AND e.name = ?'}
              GROUP BY 1, 2 ORDER BY count DESC, value LIMIT ${ROWS}`
