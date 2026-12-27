@@ -1,16 +1,18 @@
 import type { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
+import { runInNewContext } from 'node:vm';
 
 import { behavior } from '../src/analytics/behavior.ts';
 import { ClickBuffer } from '../src/analytics/clicks.ts';
 import { Stats, whereClause } from '../src/analytics/stats.ts';
 import { openDatabase } from '../src/db/client.ts';
-import { parseEvents } from '../src/redirect/events.ts';
+import { collectorJs, parseEvents } from '../src/redirect/events.ts';
 import type { StatsQuery } from '../src/shared/types.ts';
 
 const HOUR = 3_600_000;
 const NOW = Date.UTC(2026, 10, 1, 9);
 const range: StatsQuery = { from: NOW - 6 * HOUR, to: NOW, filters: [], tz: 0 };
+const noop = () => {};
 
 function sites() {
     const db = openDatabase(':memory:');
@@ -45,6 +47,113 @@ function history(db: Database) {
     }
     return { view, report, visit, buy, stats: new Stats(db) };
 }
+
+test('the collector rolls a visit over at 30 minutes of inactivity, even across a clock change', () => {
+    using db = sites();
+    const { view, report, stats } = history(db);
+    const storage = new Map<string, string>();
+    let nextId = 0;
+    function open(id: string, ts: number, blocked = false) {
+        view(id, ts, 'reader');
+        let now = ts;
+        let hide = noop;
+        runInNewContext(collectorJs(id, '/_/events'), {
+            Date: { now: () => now },
+            performance: { now: () => now - ts },
+            crypto: { getRandomValues: (bytes: Uint8Array) => bytes.fill(++nextId) },
+            localStorage: blocked
+                ? undefined
+                : {
+                      getItem: (key: string) => storage.get(key) ?? null,
+                      setItem: (key: string, value: string) => storage.set(key, value)
+                  },
+            document: { visibilityState: 'visible', addEventListener: noop },
+            window: {
+                addEventListener(name: string, fn: () => void) {
+                    if (name === 'pagehide') hide = fn;
+                }
+            },
+            setTimeout: noop,
+            clearTimeout: noop,
+            navigator: {
+                sendBeacon(_: string, body: string) {
+                    report(body, now);
+                    return true;
+                }
+            }
+        });
+        now += 1000;
+        hide();
+    }
+    const first = Date.parse('2026-11-01T01:45:00-04:00');
+    const second = first + HOUR / 2 - 1;
+    const third = second + HOUR / 2;
+    open('first', first);
+    open('second', second);
+    open('third', third);
+    open('blocked1', third + 2000, true);
+    open('blocked2', third + 4000, true);
+
+    expect(stats.summary(range)).toMatchObject({ clicks: 5, visitors: 1 });
+    expect(stats.behavior(range).totals).toEqual({
+        sessions: 4,
+        pagesPerSession: 5 / 4,
+        avgEngagedMs: 5000 / 4,
+        bounceRate: 3 / 4
+    });
+    const ids = stats.history(range).clicks.map(c => c.session);
+    expect(ids[4]).toBe(ids[3]);
+    expect(new Set(ids.slice(0, 4)).size).toBe(4);
+});
+
+test('only a passive single page below ten seconds bounces, including after stale reports', () => {
+    using db = sites();
+    const { view, visit, stats } = history(db);
+    const ts = NOW - HOUR;
+    for (const id of ['short', 'limit', 'action']) view(id, ts, id);
+    visit('short', 'a', 9999, ts + 9999, 'product_viewed');
+    visit('limit', 'b', 10_000, ts + 10_000);
+    visit('limit', 'b', 5000, ts + 5000);
+    visit('action', 'c', 0, ts, 'button_click');
+    expect(stats.behavior(range).totals).toEqual({
+        sessions: 3,
+        pagesPerSession: 1,
+        avgEngagedMs: 19_999 / 3,
+        bounceRate: 1 / 3
+    });
+    expect(stats.summary({ ...range, q: 'engaged:>=10' }).clicks).toBe(1);
+});
+
+test('the latest checkout start must be over an hour old, even after delayed retries', () => {
+    using db = sites();
+    const { view, report } = history(db);
+    const opened = NOW - 2 * HOUR;
+    for (const [id, age] of [
+        ['left', HOUR + 1],
+        ['limit', HOUR],
+        ['recent', HOUR - 1]
+    ] as const) {
+        view(id, opened, id);
+        const e = [{ i: 'start', n: 'checkout_started', a: age }];
+        // An older start in the same visit must not age the recent checkout.
+        if (id === 'recent') e.push({ i: 'earlier', n: 'checkout_started', a: 2 * HOUR });
+        const body = JSON.stringify({ v: id, s: id, d: 5000, e });
+        report(body, NOW);
+        report(body, NOW + 1000);
+    }
+    const at = (now: number) => behavior(db, whereClause(range), null, now);
+    expect(at(NOW).funnel).toMatchObject({
+        reachedCheckout: 3,
+        completed: 0,
+        abandoned: 1,
+        inProgress: 2
+    });
+    expect(at(NOW + 1).funnel).toMatchObject({ abandoned: 2, inProgress: 1 });
+    expect(at(NOW + 2).funnel).toMatchObject({ abandoned: 3, inProgress: 0 });
+    expect(at(NOW).events).toEqual([
+        { value: 'checkout_started', url: null, count: 4, sessions: 3 }
+    ]);
+});
 
 test('two pixels sharing browser storage have independent visits and checkout outcomes', () => {
     using db = sites();
@@ -89,5 +198,132 @@ test('two pixels sharing browser storage have independent visits and checkout ou
     expect(paid.events.find(e => e.value === 'checkout_completed')).toMatchObject({
         count: 2,
         sessions: 2
+    });
+});
+
+test('orders count once per pixel, revenue splits by currency and completions count visits', () => {
+    using db = sites();
+    const { view, visit, buy, stats } = history(db);
+    const ts = NOW - 3 * HOUR;
+    view('cart', ts, 'alice');
+    view('paid', ts + 60_000, 'alice');
+    view('other', ts, 'bob');
+    visit('cart', 'buyer', 5000, ts + 5000, 'product_added_to_cart', 'checkout_started');
+    visit('paid', 'buyer', 3000, ts + 63_000);
+    visit('other', 'visitor', 5000, ts + 5000, 'checkout_completed');
+    buy('paid', 'order1', 1099, 'usd');
+    buy('paid', 'order1', 1099, 'USD');
+    buy('cart', 'order1', 9999, 'CAD');
+    buy('paid', 'order2', 101, 'USD');
+    buy('paid', 'order3', 800, 'cad');
+
+    // Orders arrive at the exclusive end of the range. Their views are in range.
+    const paid = { ...range, q: 'event:=checkout_completed' };
+    expect(stats.history(paid).clicks.map(c => c.page)).toEqual(['/paid', '/cart']);
+    expect(stats.behavior(range).funnel).toEqual({
+        sessions: 2,
+        addedToCart: 1,
+        reachedCheckout: 1,
+        completed: 1,
+        abandoned: 0,
+        inProgress: 0,
+        revenue: [
+            { currency: 'USD', amount: 1200, orders: 2 },
+            { currency: 'CAD', amount: 800, orders: 1 }
+        ]
+    });
+    // A page selection hides the sale but must not make the visit abandoned.
+    const cart = { ...paid, filters: ['page:/cart'] };
+    expect(behavior(db, whereClause(cart), null, NOW).funnel).toEqual({
+        sessions: 1,
+        addedToCart: 1,
+        reachedCheckout: 1,
+        completed: 0,
+        abandoned: 0,
+        inProgress: 0,
+        revenue: []
+    });
+    expect(
+        stats.summary({ ...range, q: 'event:checkout_started -event:checkout_completed' }).clicks
+    ).toBe(0);
+});
+
+test('orders without a session stay with their own view and never create tracked sessions', () => {
+    using db = sites();
+    const { view, buy, stats } = history(db);
+    for (const id of ['first', 'next', 'unpaid']) view(id, NOW - HOUR, 'same');
+    buy('first', 'a', 0, 'USD');
+    buy('first', 'b', 500, 'USD');
+    buy('next', 'c', 100, 'USD');
+    const result = stats.behavior(range);
+    expect(result.totals.sessions).toBe(0);
+    expect(result.funnel).toMatchObject({
+        completed: 2,
+        revenue: [{ currency: 'USD', amount: 600, orders: 3 }]
+    });
+    expect(result.events).toEqual([
+        { value: 'checkout_completed', url: null, count: 3, sessions: 2 }
+    ]);
+    expect(stats.history({ ...range, q: '-has:event' }).clicks.map(c => c.page)).toEqual([
+        '/unpaid'
+    ]);
+});
+
+test('filters select the same views for totals, charts, top pages, visits, history and CSV', () => {
+    using db = sites();
+    const { view, visit, buy, stats } = history(db);
+    const from = NOW - HOUR - 60_000;
+    const to = NOW - HOUR + 60_000;
+    // Tied timestamps and out-of-order inserts exercise the CSV cursor at page size 1.
+    view('before', from - 1, 'a');
+    view('landing', from, 'a');
+    view('checkout', to - 1, 'a', 1, 'US');
+    view('left', from, 'b', 1, 'US');
+    view('robot', from, 'bot', 1, 'CA', true);
+    view('after', to, 'b');
+    view('elsewhere', from, 'a', 2);
+    visit('before', 'sale', 0, from - 1);
+    visit('landing', 'sale', 3000, from + 3000);
+    visit('checkout', 'sale', 0, to - 1, 'checkout_started');
+    visit('left', 'left', 1000, from + 1000, 'checkout_started');
+    visit('robot', 'robot', 0, from);
+    buy('checkout', 'real', 125, 'CAD');
+    buy('robot', 'fake', 900, 'USD');
+    const base = { ...range, from, to, link: 1 };
+    const cases: [Partial<StatsQuery>, string[], number, number][] = [
+        [{}, ['checkout', 'left', 'landing'], 2, 1],
+        [{ bots: true }, ['checkout', 'robot', 'left', 'landing'], 3, 2],
+        [{ q: 'is:bot' }, ['robot'], 1, 1],
+        [{ q: 'event:=checkout_completed' }, ['checkout', 'landing'], 1, 1],
+        [{ q: 'event:checkout_started -event:checkout_completed' }, ['left'], 1, 0],
+        [{ filters: ['country:CA', 'country:US', 'page:/left'] }, ['left'], 1, 0],
+        [{ filters: ['country:CA'], q: 'event:=checkout_completed' }, ['landing'], 1, 0],
+        [{ filters: ['country:FR'] }, [], 0, 0]
+    ];
+    for (const [opts, names, visitors, completed] of cases) {
+        const query = { ...base, ...opts };
+        const pages = names.map(name => `/${name}`);
+        expect(stats.summary(query)).toMatchObject({ clicks: pages.length, visitors });
+        expect(stats.history(query).clicks.map(c => c.page)).toEqual(pages);
+        expect(stats.top(query, 'page').rows.map(r => r.value)).toEqual(pages.toSorted());
+        const lastHour = Number(names.includes('checkout'));
+        expect(stats.timeseries(query).points.map(p => p.clicks)).toEqual([
+            pages.length - lastHour,
+            lastHour
+        ]);
+        const result = behavior(db, whereClause(query), null, NOW);
+        expect(result.totals.sessions).toBe(visitors);
+        expect(result.funnel?.completed ?? 0).toBe(completed);
+        // These fixture values contain no CSV delimiters. Only views are exported.
+        const [header, ...lines] = [...stats.csvPages(query, 1)];
+        const page = header?.split(',').indexOf('page') ?? -1;
+        expect(lines.map(line => line.split(',')[page])).toEqual(pages);
+    }
+    expect(stats.summary(base).previous).toEqual({ clicks: 1, visitors: 1 });
+    expect(stats.behavior(base).previous).toEqual({
+        sessions: 1,
+        pagesPerSession: 1,
+        avgEngagedMs: 0,
+        bounceRate: 1
     });
 });
