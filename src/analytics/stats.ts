@@ -6,6 +6,7 @@ import {
     type ClickHistoryResponse,
     type ClickHistoryRow,
     type Dimension,
+    type FunnelResponse,
     PIXEL_VIA_LABELS,
     type PixelVia,
     type StatsQuery,
@@ -17,6 +18,7 @@ import {
 } from '../shared/types.ts';
 import { behavior } from './behavior.ts';
 import { BadQueryError } from './errors.ts';
+import { funnel } from './funnel.ts';
 import { compileSearch, likePattern, suggestColumn } from './search.ts';
 import { LocalClock } from './timezone.ts';
 
@@ -210,6 +212,11 @@ export class Stats {
             Date.now(),
             scope
         );
+    }
+
+    /** How many sessions did these events, in this order. */
+    funnel(query: StatsQuery, steps: string[]): FunnelResponse {
+        return funnel(this.#db, this.#where(query), steps);
     }
 
     summary(query: StatsQuery): SummaryResponse {

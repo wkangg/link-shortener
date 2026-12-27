@@ -11,6 +11,7 @@ import { z } from 'zod/v4';
 import type { StatsReader } from '../analytics/stats-reader.ts';
 import { BadQueryError, whereClause } from '../analytics/stats.ts';
 import { copyDatabase, databaseInfo, pingDatabase } from '../db/client.ts';
+import { EVENT_NAME_RE, MAX_FUNNEL_STEPS } from '../shared/events.ts';
 import type {
     AboutResponse,
     ApiError,
@@ -439,6 +440,18 @@ export function apiRoutes(deps: ApiDeps) {
 
         '/api/stats/behavior': {
             GET: guard(async req => json(await stats.for(req.signal).behavior(statsQueryOf(req))))
+        },
+
+        '/api/stats/funnel': {
+            GET: guard(async req => {
+                const url = new URL(req.url);
+                const steps = url.searchParams.getAll('step');
+                if (steps.length > MAX_FUNNEL_STEPS)
+                    throw new BadQueryError(`A funnel has at most ${MAX_FUNNEL_STEPS} steps`);
+                const unknown = steps.find(name => !EVENT_NAME_RE.test(name));
+                if (unknown !== undefined) throw new BadQueryError(`Not an event name: ${unknown}`);
+                return json(await stats.for(req.signal).funnel(parseStatsQuery(url), steps));
+            })
         },
 
         '/api/stats/timeseries': {

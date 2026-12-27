@@ -10,6 +10,7 @@ import { BehaviorPanels } from './Behavior.tsx';
 import { Chart } from './Chart.tsx';
 import { ClickHistory, type Toggle } from './ClickHistory.tsx';
 import { FilterChips } from './FilterChips.tsx';
+import { Funnel } from './Funnel.tsx';
 import { exactTerm, hasTerm, toggleTerm } from './SearchBox.tsx';
 import { type Tab, TopList } from './TopList.tsx';
 
@@ -360,6 +361,10 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
                     data={b}
                     search={{ toggle: addTerm, has: term => hasTerm(text, term) }}
                 />
+            )}
+
+            {pages && (
+                <Funnel params={params} refreshKey={String(tick)} keep={keep && `${keep}|funnel`} />
             )}
 
             <div className="panels">
