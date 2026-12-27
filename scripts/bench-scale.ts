@@ -1,6 +1,6 @@
 // One disposable database, no application config, network, backups or base checkout.
 import type { Database, Statement } from 'bun:sqlite';
-import { statfsSync, unlinkSync, writeFileSync } from 'node:fs';
+import { rmSync, statfsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -17,11 +17,15 @@ const { values } = parseArgs({
     options: {
         clicks: { type: 'string', default: '100000' },
         rounds: { type: 'string', default: '5' },
-        plans: { type: 'boolean' }
+        plans: { type: 'boolean' },
+        // Passed by supervise() to its child process.
+        database: { type: 'string' }
     }
 });
 const clicks = Number(values.clicks);
 const rounds = Number(values.rounds);
+/** Checked after each phase; a normal run stays far below it. */
+const MAX_RSS = 2 ** 30;
 const mib = (bytes: number) => (bytes / 2 ** 20).toFixed(1);
 if (!Number.isInteger(clicks) || clicks < 1000 || clicks > 3_000_000)
     throw new Error('--clicks must be an integer between 1000 and 3000000');
@@ -37,19 +41,23 @@ const month = { from: NOW - 30 * DAY, to: NOW, tz: 0, filters: [] };
 
 function resources(label: string, start: number, cpu: NodeJS.CpuUsage) {
     const { user, system } = process.cpuUsage(cpu);
+    const rss = process.resourceUsage().maxRSS * 1024;
     console.log(
         `${label}: ${((performance.now() - start) / 1000).toFixed(2)}s wall, ` +
-            `${((user + system) / 1e6).toFixed(2)}s CPU, ${mib(process.resourceUsage().maxRSS * 1024)} MiB process peak RSS`
+            `${((user + system) / 1e6).toFixed(2)}s CPU, ${mib(rss)} MiB process peak RSS`
     );
+    if (rss > MAX_RSS) throw new Error(`Stopped: memory use passed ${mib(MAX_RSS)} MiB`);
 }
 
 function build(file: string) {
     const db = openDatabase(file);
     try {
-        // Only during generation, on our exclusively created file. No second copy or
-        // large WAL. Reopen with the application's normal settings for measurements.
-        db.run('PRAGMA journal_mode = OFF');
-        db.run('PRAGMA hard_heap_limit = 402653184');
+        // Only during generation: one big transaction in WAL mode would hold a second copy
+        // of the database. Reopening it restores the application's normal settings.
+        const journal = db
+            .query<{ journal_mode: string }, []>('PRAGMA journal_mode = DELETE')
+            .get();
+        if (journal?.journal_mode !== 'delete') throw new Error('Could not turn off WAL');
         const page = db.query<{ page_size: number }, []>('PRAGMA page_size').get();
         if (!page) throw new Error('Missing SQLite page size');
         db.run(`PRAGMA max_page_count = ${Math.floor(3_500_000_000 / page.page_size)}`);
@@ -196,9 +204,9 @@ async function redirects(db: Database) {
     }
 }
 
-const file = path.join(import.meta.dir, '..', `bench-scale-${crypto.randomUUID()}.db`);
-writeFileSync(file, '', { flag: 'wx' });
-try {
+async function run(file: string) {
+    // Refuses a file that already exists.
+    writeFileSync(file, '', { flag: 'wx' });
     console.log(
         `Bun ${Bun.version} ${process.platform}/${process.arch}, building ${clicks} clicks`
     );
@@ -220,6 +228,37 @@ try {
     } finally {
         db.close();
     }
-} finally {
-    unlinkSync(file);
 }
+
+/** Runs the benchmark in a child, so Ctrl+C can stop a long query and still clean up. */
+async function supervise() {
+    const file = path.join(import.meta.dir, '..', `bench-scale-${crypto.randomUUID()}.db`);
+    let stopped = false;
+    let child: Bun.Subprocess | undefined;
+    for (const signal of ['SIGINT', 'SIGTERM'] as const)
+        process.on(signal, () => {
+            stopped = true;
+            child?.kill();
+        });
+    try {
+        child = Bun.spawn(
+            [
+                process.execPath,
+                '--no-env-file',
+                '--no-install',
+                import.meta.path,
+                ...process.argv.slice(2),
+                '--database',
+                file
+            ],
+            { stdio: ['ignore', 'inherit', 'inherit'] }
+        );
+        const code = await child.exited;
+        process.exitCode = stopped ? 130 : code;
+    } finally {
+        for (const suffix of ['', '-wal', '-shm', '-journal'])
+            rmSync(file + suffix, { force: true, maxRetries: 5 });
+    }
+}
+
+await (values.database ? run(values.database) : supervise());
