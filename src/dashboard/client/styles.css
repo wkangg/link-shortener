@@ -1296,6 +1296,13 @@ button.tag {
     color: var(--ink);
 }
 
+/* Only the numbers: the steps can be changed meanwhile. The delay keeps a quick refresh
+   from flickering. */
+.funnel [data-stale='true'] td {
+    opacity: 0.5;
+    transition: opacity 0s 0.2s;
+}
+
 .funnel-step {
     display: flex;
     align-items: center;

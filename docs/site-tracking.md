@@ -104,7 +104,7 @@ Only recorded views in the same session on the same pixel can be connected. Miss
 
 ## Custom funnels
 
-The **Funnel** panel on a pixel's page counts sessions that did up to 10 events in the order you choose, such as `product_viewed`, `product_added_to_cart`, then `checkout_started`. Each step shows how many sessions reached it, the share of all sessions and of the previous step, and how many dropped off.
+The **Funnel** panel on a pixel's page counts sessions that did up to 10 events in the order you choose, such as `product_viewed`, `product_added_to_cart`, then `checkout_started`. Each step shows how many sessions reached it, the share of all sessions and of the previous step, and how many dropped off. The list offers the 200 most frequent events that match the filters.
 
 - **Order.** Other events can happen in between. Choosing an event twice needs it to happen twice. Events at the same millisecond count in the order they were stored.
 - **Missing steps.** A session that skips a step stops at the one before it, even if it did the later ones.

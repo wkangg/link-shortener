@@ -12,18 +12,31 @@ const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFrac
 const share = (count: number, of: number) => (of === 0 ? '–' : percent.format(count / of));
 
 interface FunnelTableProps {
-    data: FunnelResponse;
+    /** Undefined when it couldn't be loaded: the steps can still be changed. */
+    data: FunnelResponse | undefined;
+    /** Event names to choose from. */
+    names: string[];
     /** The steps picked, which `data` may still be loading for. */
     steps: string[];
+    /** The numbers are for earlier filters or steps. */
+    stale?: boolean;
     onChange: (steps: string[]) => void;
 }
 
-export function FunnelTable({ data, steps, onChange }: FunnelTableProps) {
+export function FunnelTable({
+    data,
+    names: known,
+    steps,
+    stale = false,
+    onChange
+}: FunnelTableProps) {
+    const counts = data?.steps ?? [];
+    const missing = data ? '…' : '–';
     // A step's count depends only on the steps up to it, so those before a change stay right.
-    const changed = steps.findIndex((name, i) => data.steps[i]?.name !== name);
-    const known = data.steps.slice(0, changed === -1 ? steps.length : changed);
+    const changed = steps.findIndex((name, i) => counts[i]?.name !== name);
+    const reached = counts.slice(0, changed === -1 ? steps.length : changed);
     // Names picked before a filter that leaves them out are still picked.
-    const names = [...new Set([...data.names, ...steps])];
+    const names = [...new Set([...known, ...steps])];
     const options = names.map(name => (
         <option key={name} value={name}>
             {eventName(name)}
@@ -39,7 +52,7 @@ export function FunnelTable({ data, steps, onChange }: FunnelTableProps) {
                     role="region"
                     aria-label="Funnel steps"
                 >
-                    <table className="history-table">
+                    <table className="history-table" data-stale={stale}>
                         <thead>
                             <tr>
                                 <th scope="col">Step</th>
@@ -52,15 +65,15 @@ export function FunnelTable({ data, steps, onChange }: FunnelTableProps) {
                         <tbody>
                             <tr>
                                 <th scope="row">All sessions</th>
-                                <td>{formatCount(data.sessions)}</td>
+                                <td>{data ? formatCount(data.sessions) : missing}</td>
                                 <td />
                                 <td />
                                 <td />
                             </tr>
                             {steps.map((name, i) => {
-                                const count = known[i]?.sessions;
-                                const before = i === 0 ? data.sessions : known[i - 1]?.sessions;
-                                const loaded = count !== undefined && before !== undefined;
+                                const count = reached[i]?.sessions;
+                                const before = i === 0 ? data?.sessions : reached[i - 1]?.sessions;
+                                const loaded = data && count !== undefined && before !== undefined;
                                 return (
                                     // eslint-disable-next-line react/no-array-index-key -- a step is its position; names repeat
                                     <tr key={i}>
@@ -86,7 +99,7 @@ export function FunnelTable({ data, steps, onChange }: FunnelTableProps) {
                                                 </button>
                                             </div>
                                         </th>
-                                        <td>{loaded ? formatCount(count) : '…'}</td>
+                                        <td>{loaded ? formatCount(count) : missing}</td>
                                         <td>
                                             {loaded && (
                                                 <div className="funnel-share">
@@ -148,12 +161,15 @@ export function Funnel({ params, refreshKey, keep }: FunnelProps) {
     const [steps, setSteps] = useState<string[]>([]);
     const query = new URLSearchParams(params);
     for (const name of steps) query.append('step', name);
-    const { data, error } = useApi(
+    const { data, error, loading } = useApi(
         `${refreshKey}|${query}`,
         signal => api.funnel(query, signal),
         // The steps reset with the page, so only the list of events is worth keeping.
         steps.length === 0 ? keep : undefined
     );
+    // An error replaces the data, but the steps can still be changed with the names it had.
+    const [names, setNames] = useState(data?.names);
+    if (data && data.names !== names) setNames(data.names);
     return (
         <section className="panel funnel" aria-label="Funnel">
             <header className="panel-header">
@@ -163,8 +179,14 @@ export function Funnel({ params, refreshKey, keep }: FunnelProps) {
                 </span>
             </header>
             {error && <p className="panel-empty">Couldn’t load: {error.message}</p>}
-            {data ? (
-                <FunnelTable data={data} steps={steps} onChange={setSteps} />
+            {names ? (
+                <FunnelTable
+                    data={data}
+                    names={names}
+                    steps={steps}
+                    stale={loading}
+                    onChange={setSteps}
+                />
             ) : (
                 !error && <p className="panel-empty">Loading…</p>
             )}
