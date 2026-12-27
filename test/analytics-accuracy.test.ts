@@ -104,6 +104,88 @@ test('the collector rolls a visit over at 30 minutes of inactivity, even across 
     const ids = stats.history(range).clicks.map(c => c.session);
     expect(ids[4]).toBe(ids[3]);
     expect(new Set(ids.slice(0, 4)).size).toBe(4);
+
+    // Two occurrences of 01:00 in Toronto, one page in the first and four in the second.
+    expect(
+        stats.timeseries({
+            ...range,
+            zone: 'America/Toronto',
+            from: first,
+            to: third + 5000
+        }).points
+    ).toEqual([
+        { t: Date.parse('2026-11-01T01:00:00-04:00'), clicks: 1, visitors: 1 },
+        { t: Date.parse('2026-11-01T01:00:00-05:00'), clicks: 4, visitors: 1 }
+    ]);
+});
+
+// Local midnights expressed independently of the application's time zone conversion.
+for (const [season, dates] of [
+    [
+        'spring',
+        [
+            '2026-03-07T05:00Z',
+            '2026-03-08T05:00Z',
+            '2026-03-09T04:00Z',
+            '2026-03-10T04:00Z',
+            '2026-03-11T04:00Z'
+        ]
+    ],
+    [
+        'fall',
+        [
+            '2026-10-31T04:00Z',
+            '2026-11-01T04:00Z',
+            '2026-11-02T05:00Z',
+            '2026-11-03T05:00Z',
+            '2026-11-04T05:00Z'
+        ]
+    ]
+] as const) {
+    test(`Toronto daily counts across the ${season} clock change`, () => {
+        using db = sites();
+        const { view, stats } = history(db);
+        const [from, start, next, last, to] = dates;
+        view('outside', Date.parse(from) - 1, 'outside');
+        view('opening', Date.parse(from), 'a');
+        view('early', Date.parse(start), 'a');
+        view('late', Date.parse(next) - 1, 'a');
+        view('midnight', Date.parse(next), 'b');
+        view('closing', Date.parse(to) - 1, 'a');
+        view('another', Date.parse(to) - 1, 'b');
+        view('excluded', Date.parse(to), 'outside');
+        const query = {
+            ...range,
+            from: Date.parse(from),
+            to: Date.parse(to),
+            zone: 'America/Toronto'
+        };
+        expect(stats.timeseries(query)).toEqual({
+            interval: 'day',
+            points: [
+                { t: Date.parse(from), clicks: 1, visitors: 1 },
+                { t: Date.parse(start), clicks: 2, visitors: 1 },
+                { t: Date.parse(next), clicks: 1, visitors: 1 },
+                { t: Date.parse(last), clicks: 2, visitors: 2 }
+            ]
+        });
+        expect(stats.summary(query)).toMatchObject({ clicks: 6, visitors: 2 });
+    });
+}
+
+test('a fractional UTC offset aligns hourly buckets to the local hour', () => {
+    using db = sites();
+    const { view, stats } = history(db);
+    const from = Date.parse('2026-03-08T00:00:00+05:45');
+    view('early', from + HOUR - 1, 'a');
+    view('late', from + HOUR, 'a');
+    const query = { ...range, from, to: from + 2 * HOUR };
+    const expected = [
+        { t: from, clicks: 1, visitors: 1 },
+        { t: from + HOUR, clicks: 1, visitors: 1 }
+    ];
+    expect(stats.timeseries({ ...query, zone: 'Asia/Kathmandu' }).points).toEqual(expected);
+    expect(stats.timeseries({ ...query, tz: 345 }).points).toEqual(expected);
 });
 
 test('only a passive single page below ten seconds bounces, including after stale reports', () => {
