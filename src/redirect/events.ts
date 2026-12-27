@@ -117,20 +117,23 @@ export function parseEvents(body: string, now: number, trusted: boolean): EventB
 // Runs in the visitor's browser. V is the view id, U where to report, P the pixel slug.
 const SCRIPT = String.raw`
 var w=window,d=document,KEY='wksessid',GAP=18e5,IDLE=3e5,CHECK=3e4;
-var q=[],size=0,timer=0,total=0,sent=-1,on=false,mark=performance.now(),input=mark,checked=mark,last=Date.now();
+var q=[],size=0,timer=0,total=0,sent=-1,on=false,mark=performance.now(),input=mark,checked=mark,visit;
 function id(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),function(b){return (b+256).toString(16).slice(1)}).join('')}
 function stored(){
   try{var s=JSON.parse(localStorage.getItem(KEY));if(s&&typeof s.id==='string'&&Date.now()-s.last<GAP)return s}catch(e){}
   return null;
 }
-var session=(stored()||{id:id()}).id;
-// The visitor did something, so the session goes on. Not once it has ended, here or because
-// another tab started a newer one: this page stays in its own, and the next page starts anew.
-function touch(){
-  var t=Date.now(),s=stored();
-  if(s?s.id!==session:t-last>=GAP)return;
-  last=t;
-  try{localStorage.setItem(KEY,JSON.stringify({id:session,last:t}))}catch(e){}
+function startVisit(){
+  var session=(stored()||{id:id()}).id,last=Date.now();
+  // All pixels on this page stay in its original visit, even after it ends or
+  // another tab starts a new one. Never overwrite the newer visit.
+  function touch(){
+    var t=Date.now(),s=stored();
+    if(s?s.id!==session:t-last>=GAP)return;
+    last=t;
+    try{localStorage.setItem(KEY,JSON.stringify({id:session,last:t}));return true}catch(e){}
+  }
+  return {id:session,touch:touch};
 }
 // Adds the time since the last count, if the page was in view and the visitor wasn't idle.
 function count(){
@@ -143,18 +146,22 @@ function active(){
   input=mark;
   if(mark-checked<CHECK)return;
   checked=mark;
-  touch();
+  visit.touch();
   // The time so far, so someone still reading doesn't look like a bounce.
   if(!timer)timer=setTimeout(flush,1000);
 }
-function flush(){
+function flush(reason){
   clearTimeout(timer);timer=0;
   count();
   var ms=Math.round(total),now=Date.now();
   if(!q.length&&ms===sent)return;
-  var body=JSON.stringify({v:V,s:session,d:ms,e:q.map(function(e){return {i:e.i,n:e.n,p:e.p,a:now-e.t}})});
+  var body=JSON.stringify({v:V,s:visit.id,d:ms,e:q.map(function(e){return {i:e.i,n:e.n,p:e.p,a:now-e.t}})});
   q=[];size=0;sent=ms;
-  if(!(navigator.sendBeacon&&navigator.sendBeacon(U,body)))fetch(U,{method:'POST',body:body,keepalive:true}).catch(function(){});
+  if(navigator.sendBeacon&&navigator.sendBeacon(U,body))return;
+  // A refused beacon and a keepalive fetch compete for the same pending bytes.
+  // Use ordinary fetch for overflow, including bursts when a late pixel catches up.
+  var keepalive=!navigator.sendBeacon&&(!!reason||d.visibilityState!=='visible');
+  fetch(U,{method:'POST',body:body,mode:'no-cors',keepalive:keepalive}).catch(function(){});
 }
 function prepare(name,props){
   try{
@@ -165,20 +172,20 @@ function prepare(name,props){
     return {n:name,p:JSON.parse(json),t:Date.now(),bytes:new TextEncoder().encode(name+json).length+100};
   }catch(e){}
 }
-function add(event){
+function add(event,replay){
   if(!event)return;
   try{
     q.push({i:id(),n:event.n,p:event.p,t:event.t});
     size+=event.bytes;
-    touch();
+    if(!replay)visit.touch();
     if(q.length>=20||size>3000)flush();
     else if(!timer)timer=setTimeout(flush,1000);
   }catch(e){}
 }
-function shown(){
+function shown(change){
   count();
   on=d.visibilityState==='visible';
-  if(on){input=mark;touch()}else flush();
+  if(on){input=mark;if(change)visit.touch()}else flush();
 }
 function pressed(e){
   if(e.type==='auxclick'&&e.button!==1)return;
@@ -191,7 +198,7 @@ function pressed(e){
 // One queue per page. Each pixel has its own view, timers and automatic listeners.
 // Only custom events need replay: scripts are async and can load in either order.
 function makeQueue(){
-  var pixels=new Map(),past=[];
+  var pixels=new Map(),past=[],shared;
   function push(entry){
     if(!entry)return;
     var target=entry[2];
@@ -212,13 +219,17 @@ function makeQueue(){
       var pixel=typeof slug==='string'&&pixels.get(slug.toLowerCase());
       if(pixel)return pixel.view;
     },
-    register:function(slug,view,send){
+    register:function(slug,view,connect){
       if(pixels.has(slug))return false;
+      // With storage blocked, keep the existing per-view fallback.
+      var current=shared||startVisit();
+      if(!shared&&current.touch())shared=current;
+      var send=connect(current);
       pixels.set(slug,{view:view,add:send});
       // A checkout on a multi-pixel page must pick its pixel explicitly.
       this.view=pixels.size===1?view:undefined;
       past=past.filter(function(e){
-        if(!e.target||e.target===slug)send(e.event);
+        if(!e.target||e.target===slug)send(e.event,true);
         return e.target!==slug;
       });
       return true;
@@ -227,7 +238,7 @@ function makeQueue(){
 }
 var early=w.pixelq;
 if(!early||typeof early.register!=='function')w.pixelq=makeQueue();
-if(!w.pixelq.register(P,V,add))return;
+if(!w.pixelq.register(P,V,function(current){visit=current;return add}))return;
 d.addEventListener('visibilitychange',shown);
 w.addEventListener('pageshow',shown);
 w.addEventListener('pagehide',flush);
@@ -235,7 +246,6 @@ w.addEventListener('pagehide',flush);
 d.addEventListener('click',pressed,true);
 d.addEventListener('auxclick',pressed,true);
 shown();
-touch();
 if(!timer)timer=setTimeout(flush,1000);
 // Pages queue events in an array until this loads (or forever, if it's blocked).
 if(Array.isArray(early))early.forEach(function(e){w.pixelq.push(e)});

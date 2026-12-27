@@ -76,12 +76,18 @@ const batch = (events: unknown[]) =>
     JSON.stringify({ v: 'view-1', s: 'sess-1', d: 1234.4, e: events });
 
 // Run the scripts served by the redirect handler on one page, without a network.
-function trackedPage(early: unknown[]) {
+function trackedPage(early: unknown[], options: { beaconBudget?: number; blocked?: boolean } = {}) {
     const storage = new Map<string, string>();
     const reports: EventBatch[] = [];
     const hides: (() => void)[] = [];
     const clicks: ((event: object) => void)[] = [];
     let now = 1000;
+    let budget = options.beaconBudget ?? Infinity;
+    function receive(url: string, body: string) {
+        const report = parseEvents(body, now, false);
+        if (url !== 'https://s.example/_/events' || !report) throw new Error('Bad report');
+        reports.push(report);
+    }
     const window = {
         pixelq: early as unknown,
         addEventListener(name: string, fn: () => void) {
@@ -104,17 +110,25 @@ function trackedPage(early: unknown[]) {
         TextEncoder,
         Date: { now: () => now },
         performance: { now: () => now },
-        localStorage: {
-            getItem: (key: string) => storage.get(key) ?? null,
-            setItem: (key: string, value: string) => storage.set(key, value)
-        },
+        localStorage: options.blocked
+            ? undefined
+            : {
+                  getItem: (key: string) => storage.get(key) ?? null,
+                  setItem: (key: string, value: string) => storage.set(key, value)
+              },
         navigator: {
             sendBeacon(url: string, body: string) {
-                const report = parseEvents(body, now, false);
-                if (url !== 'https://s.example/_/events' || !report) throw new Error('Bad report');
-                reports.push(report);
+                const bytes = Buffer.byteLength(body);
+                if (bytes > budget) return false;
+                budget -= bytes;
+                receive(url, body);
                 return true;
             }
+        },
+        fetch(url: string, request: { body: string; keepalive?: boolean }) {
+            // A keepalive fetch has the same pending byte budget as sendBeacon.
+            if (!request.keepalive) receive(url, request.body);
+            return Promise.resolve();
         }
     };
     return {
@@ -128,9 +142,10 @@ function trackedPage(early: unknown[]) {
                 push: (...events: unknown[]) => void;
             };
         },
-        flush() {
-            now += 1000;
+        flush(elapsed = 1000) {
+            now += elapsed;
             for (const hide of hides) hide();
+            budget = options.beaconBudget ?? Infinity;
         },
         click() {
             const button = { getAttribute: () => 'Play', querySelector: noop };
@@ -195,6 +210,50 @@ describe('site events', () => {
             expect(new Set(page.reports.map(r => r.session)).size).toBe(1);
         });
     }
+
+    test('a late pixel keeps the page session without reviving it or replacing a newer visit', async () => {
+        const { get } = setup({ shop: SITE, blog: { ...SITE, id: 12 } });
+        const shop = await get('/_/t/shop.js').text();
+        const blog = await get('/_/t/blog.js').text();
+        for (const newerTab of [false, true]) {
+            const page = trackedPage([['early']]);
+            page.load(shop);
+            page.flush(30 * 60_000);
+            if (newerTab)
+                page.storage.set('wksessid', JSON.stringify({ id: 'new', last: 1801000 }));
+            const saved = page.storage.get('wksessid');
+            page.load(blog);
+            page.click();
+            page.flush();
+            expect(page.storage.get('wksessid')).toBe(saved);
+            expect(new Set(page.reports.map(r => r.session)).size).toBe(1);
+            expect(
+                page.reports.flatMap(r => r.events).filter(e => e.name === 'early')
+            ).toHaveLength(2);
+        }
+        const blocked = trackedPage([], { blocked: true });
+        blocked.load(shop);
+        blocked.load(blog);
+        blocked.flush();
+        expect(new Set(blocked.reports.map(r => r.session)).size).toBe(2);
+    });
+
+    test('replay still sends every batch when the beacon budget fills', async () => {
+        const { get } = setup({ shop: SITE, blog: { ...SITE, id: 12 } });
+        const page = trackedPage([], { beaconBudget: 65536 });
+        const api = page.load(await get('/_/t/shop.js').text());
+        const labels = Array.from({ length: 40 }, (_, i) => String(i));
+        for (const label of labels) {
+            api.push(['seen', { label, text: 'x'.repeat(1900) }]);
+            page.flush();
+        }
+        page.load(await get('/_/t/blog.js').text());
+        page.flush();
+        const replay = page.reports
+            .filter(r => r.view === api.viewFor('blog'))
+            .flatMap(r => r.events);
+        expect(replay.map(e => e.label)).toEqual(labels);
+    });
 
     test('replay is bounded and events already sent to one pixel do not take up space', async () => {
         const { get } = setup({ shop: SITE, blog: { ...SITE, id: 12 } });

@@ -73,7 +73,9 @@ To send an event to just one pixel, put its id third. This works even if another
 (window.pixelq = window.pixelq || []).push(['checkout_started', {}, 'shop']);
 ```
 
-For checkout, use `window.pixelq?.viewFor?.('shop')` to get the matching view id. If that pixel hasn't loaded, the result is `undefined`. Never fall back to `window.pixelq?.view` on a multi-pixel page. It refers to the only pixel loaded so far and becomes `undefined` once a second pixel loads.
+Send `checkout_started` only to the pixel that will receive the purchase. Otherwise, the other pixels can count the checkout as abandoned after an hour.
+
+Use `window.pixelq?.viewFor?.('shop')` to get the matching view id. If that pixel hasn't loaded, the result is `undefined`. Never fall back to `window.pixelq?.view` on a multi-pixel page. It refers to the only pixel loaded so far and becomes `undefined` once a second pixel loads.
 
 ### Purchases
 
