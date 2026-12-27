@@ -53,6 +53,27 @@ docker run -d \
 2. Keep the persistent volume mounted at **`/data`** across deployments. The Docker health check calls `/healthz` on the dashboard port.
 3. Schedule `bun run backup` daily inside the container using cron or your platform's scheduled jobs.
 
+## Restore a backup
+
+Run `bun --no-env-file --no-install test ./test/recovery.test.ts` from the checkout to rehearse with synthetic data. It starts no servers and sends no webhooks.
+
+1. Stop the app and scheduled backups. Preserve the original database together with any `-wal` and `-shm` files. Keep the app offline during validation, since startup runs migrations and resumes webhook delivery.
+2. Pick a completed `links-<timestamp>.db` from `BACKUP_DIR`. Copy **only that file** to a new, private directory on persistent storage outside `BACKUP_DIR`, for example `/data/recovered/links.db`. Never overwrite an existing file or reuse old sidecars.
+3. Open the copy read-only (for example, `sqlite3 -readonly /data/recovered/links.db`). Require a single `ok` from the integrity check and no foreign key violations. Compare the migration, counts and a known order or slug with what you expect at the snapshot time.
+
+    ```sql
+    PRAGMA integrity_check;
+    PRAGMA foreign_key_check;
+    SELECT max(name) FROM _migrations;
+    SELECT count(*) FROM links;
+    SELECT count(*) FROM clicks;
+    SELECT count(*) FROM events WHERE name = 'checkout_completed';
+    SELECT count(*) FROM webhook_events WHERE status = 'pending';
+    ```
+
+4. Account for writes since the snapshot. Check pending webhook IDs (`webhook_events.event_id`) against delivery records to prevent duplicate processing.
+5. Set `DB_PATH` to the verified copy, ensure the app can write to the file and directory, then start a compatible release. Check `/healthz` and a known link before reopening traffic. If validation or migration fails, keep traffic off and retry from an intact backup in another fresh directory.
+
 ## Cloudflare
 
 The app is designed to sit behind Cloudflare:
