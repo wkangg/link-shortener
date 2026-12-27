@@ -235,7 +235,7 @@ async function supervise() {
     const file = path.join(import.meta.dir, '..', `bench-scale-${crypto.randomUUID()}.db`);
     let stopped = false;
     let child: Bun.Subprocess | undefined;
-    for (const signal of ['SIGINT', 'SIGTERM'] as const)
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const)
         process.on(signal, () => {
             stopped = true;
             child?.kill();
