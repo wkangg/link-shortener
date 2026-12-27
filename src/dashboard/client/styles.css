@@ -1576,6 +1576,42 @@ button.tag {
     white-space: nowrap;
 }
 
+.campaigns {
+    grid-column: 1 / -1;
+}
+
+.campaigns p {
+    margin: 0 0 0.6rem;
+}
+
+.campaigns .history-table {
+    font-variant-numeric: tabular-nums;
+}
+
+.campaigns tr > :not(:first-child) {
+    text-align: right;
+    white-space: nowrap;
+    vertical-align: middle;
+}
+
+.campaigns tr > :last-child {
+    padding-right: 0;
+}
+
+.campaigns th[scope='row'] {
+    width: 32%;
+    min-width: 9rem;
+    color: var(--ink);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    border-top: 1px solid var(--line);
+}
+
+.campaign-rate {
+    position: relative;
+    padding-block: 0.2rem;
+}
+
 .history-ago {
     font-size: 0.75rem;
     color: var(--muted);

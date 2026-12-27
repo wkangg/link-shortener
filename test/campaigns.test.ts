@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+
 import { Stats } from '../src/analytics/stats.ts';
+import { Campaigns } from '../src/dashboard/client/components/Campaigns.tsx';
 import { openDatabase } from '../src/db/client.ts';
 import type { StatsQuery } from '../src/shared/types.ts';
 
@@ -86,6 +90,20 @@ test('session and order lookups stay on the pixel even with a shared session id'
         }
     ]);
     expect(report({ q: 'session:=missing' })).toEqual([]);
+});
+
+test('the panel distinguishes untagged sessions, unknown buyers and unpriced orders', () => {
+    const html = renderToStaticMarkup(createElement(Campaigns, { rows: report(), sessions: 3 }));
+    expect(html).toContain('launch');
+    expect(html).toContain('USD');
+    expect(html).toContain('JPY');
+    expect(html).toContain('Direct / unknown');
+    expect(html).toContain('No campaign');
+    expect(html).toContain('No session recorded');
+    expect(html).toContain('1 unpriced');
+    expect(html).not.toContain('NaN');
+    const empty = renderToStaticMarkup(createElement(Campaigns, { rows: [], sessions: 0 }));
+    expect(empty).toContain('No sessions or orders');
 });
 
 test('view dates and traffic exclusions still apply to orders after selecting sessions', () => {
