@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { TopRow } from '../../../shared/types.ts';
 import { api, localTime, statsLoading } from '../api.ts';
@@ -152,6 +152,7 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
     };
     const addTerm = (term: string, reverse: boolean) =>
         applySearch(toggleTerm(text, term, reverse));
+    const rangeSelect = useRef<HTMLSelectElement>(null);
     // Bumped every 30 s so open dashboards stay current.
     const [tick, setTick] = useState(0);
     const [now, setNow] = useState(() => Date.now());
@@ -240,7 +241,11 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
             <div className="filter-bar">
                 <label className="field-inline">
                     <span className="visually-hidden">Date range</span>
-                    <select value={preset} onChange={e => setPreset(e.target.value as PresetId)}>
+                    <select
+                        ref={rangeSelect}
+                        value={preset}
+                        onChange={e => setPreset(e.target.value as PresetId)}
+                    >
                         {PRESETS.map(p => (
                             <option key={p.id} value={p.id}>
                                 {p.label}
@@ -288,7 +293,7 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
                         Include abusive IPs
                     </label>
                 )}
-                <FilterChips search={search} onChange={applySearch} />
+                <FilterChips search={search} onChange={applySearch} fallback={rangeSelect} />
                 <a className="text-button export" href={exportUrl} download>
                     Export CSV
                 </a>

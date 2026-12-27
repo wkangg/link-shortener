@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useRef, useState } from 'react';
 
 import { useReducedMotion } from '../motion.ts';
 import { type SearchChip, searchChips } from './SearchBox.tsx';
@@ -39,10 +39,12 @@ interface FilterChipsProps {
     search: string;
     /** Applies the search left after a chip is removed. */
     onChange: (search: string) => void;
+    /** Takes the focus when the last chip is removed with the keyboard. */
+    fallback: RefObject<HTMLElement | null>;
 }
 
 /** A chip per filter in the search (see `searchChips`), each removing just its filter. */
-export function FilterChips({ search, onChange }: FilterChipsProps) {
+export function FilterChips({ search, onChange, fallback }: FilterChipsProps) {
     const reduce = useReducedMotion();
     const [shown, setShown] = useState<ShownChip[]>(() => mergeChips([], searchChips(search)));
     const [shownFor, setShownFor] = useState(search);
@@ -72,7 +74,8 @@ export function FilterChips({ search, onChange }: FilterChipsProps) {
         const left = mergeChips(shown, searchChips(chip.rest)).filter(c => !c.leaving);
         const next = left[i] ?? left[i - 1];
         onChange(chip.rest);
-        if (document.activeElement === button && next) buttons.current.get(next.key)?.focus();
+        if (document.activeElement !== button) return;
+        (next ? buttons.current.get(next.key) : fallback.current)?.focus();
     };
 
     return (

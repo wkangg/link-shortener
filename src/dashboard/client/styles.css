@@ -394,7 +394,7 @@ input::placeholder {
         filter 0.15s;
 }
 
-.button:where(:not(:disabled)):hover {
+.button:where(:not(:disabled, [aria-disabled='true'])):hover {
     border-color: var(--ink);
     transform: translateY(-1px);
 }
@@ -422,7 +422,8 @@ input::placeholder {
     font-size: 0.875rem;
 }
 
-.button:disabled {
+.button:disabled,
+.button[aria-disabled='true'] {
     opacity: 0.6;
     cursor: progress;
 }
@@ -1453,8 +1454,13 @@ button.tag {
     font-family: var(--mono);
 }
 
+/* A long hint (a link's title or address) is cut short rather than pushing the value out. */
 .suggestion-hint {
     flex-shrink: 0;
+    max-width: 65%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: var(--muted);
 }
 
@@ -1487,6 +1493,8 @@ button.tag {
 
 .history-scroll {
     overflow-x: auto;
+    /* Holds the table's visually hidden heading, which would otherwise widen the dialog. */
+    position: relative;
 }
 
 .history-table {
@@ -2141,6 +2149,7 @@ input[type='color'] {
 
 .webhook-title {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     min-width: 0;
 }
@@ -2148,6 +2157,18 @@ input[type='color'] {
 .webhook-title strong {
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Names are often addresses, which only break where they're told to. */
+.link-webhooks .checkbox > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.webhook-title .badge,
+.link-webhooks .badge {
+    display: inline-block;
     white-space: nowrap;
 }
 
@@ -2359,6 +2380,8 @@ input[type='color'] {
     bottom: 1.5rem;
     left: 50%;
     transform: translateX(-50%);
+    width: max-content;
+    max-width: calc(100vw - 2rem);
     z-index: 10;
     /* Its own layer, so a toast stays above the page while it changes (router.ts). */
     view-transition-name: toast;
@@ -2372,9 +2395,11 @@ input[type='color'] {
 
 .toast {
     padding: 0.6rem 1.2rem;
+    overflow-wrap: anywhere;
     background: var(--ink);
     color: var(--bg);
-    border-radius: 999px;
+    /* Fully round on one line, without cutting into the text on several. */
+    border-radius: 1.4rem;
     box-shadow: 0 12px 32px -12px rgb(0 0 0 / 0.4);
     font-size: 0.9rem;
     font-weight: 500;
@@ -2406,6 +2431,17 @@ input[type='color'] {
 }
 
 /* ---------- small screens ---------- */
+
+/* All four tabs fit down to 320 px. */
+@media (max-width: 360px) {
+    .topbar nav {
+        gap: 0;
+    }
+
+    .topbar nav a {
+        padding-inline: 0.6rem;
+    }
+}
 
 @media (max-width: 720px) {
     .topbar {

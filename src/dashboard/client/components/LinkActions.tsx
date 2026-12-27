@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import type { Link } from '../../../shared/types.ts';
 import { useConfig } from '../config.tsx';
 import { hostOf } from '../format.ts';
+import { BusyButton } from './BusyButton.tsx';
 import { LinkEditor } from './LinkEditor.tsx';
 import { QrDialog } from './QrDialog.tsx';
 import { SiteSnippet } from './SiteSnippet.tsx';
@@ -62,14 +63,14 @@ export function LinkActions({ link, editDisabled, onChanged, onDeleted }: LinkAc
                     </button>
                 </>
             )}
-            <button
-                type="button"
+            {/* Closing the editor returns focus here, while the saved link is still reloading. */}
+            <BusyButton
                 className="button small"
                 disabled={saving || editDisabled}
                 onClick={() => setOpen('edit')}
             >
                 Edit
-            </button>
+            </BusyButton>
             {open === 'qr' && (
                 <QrDialog shortUrl={shortUrl} slug={link.slug} onClose={() => setOpen(null)} />
             )}

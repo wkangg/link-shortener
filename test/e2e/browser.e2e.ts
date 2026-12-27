@@ -207,6 +207,401 @@ describe('dashboard', () => {
         }));
 });
 
+/** A phone as narrow as WCAG's reflow test. */
+const PHONE = { viewport: { width: 320, height: 640 }, reducedMotion: 'reduce' } as const;
+const STILL = { reducedMotion: 'reduce' } as const;
+
+/** The focused element's text, or its tag when focus was lost to the page. */
+const focused = (page: Page) =>
+    page.evaluate<string>(
+        `document.activeElement === document.body ? 'BODY' : document.activeElement.getAttribute('aria-label') || document.activeElement.textContent || document.activeElement.placeholder`
+    );
+
+const contentWidth = (page: Page) => page.evaluate<number>('document.documentElement.scrollWidth');
+
+const failWith = (error: string) => ({ status: 503, json: { error } });
+
+describe('dashboard on a small screen', () => {
+    test('nothing scrolls the page or its dialogs sideways', () =>
+        withPage(
+            'small-screen',
+            async page => {
+                const slug = `long-${'w'.repeat(50)}`;
+                await createLink({ url: `${siteOrigin}/${'path/'.repeat(40)}`, slug });
+                const hook = await t.api('/api/webhooks', {
+                    method: 'POST',
+                    body: JSON.stringify({ url: `https://hooks.example/${'x'.repeat(80)}` })
+                });
+                expect(hook.status).toBe(201);
+
+                for (const path of ['/', '/links', '/pixels', `/links/${slug}`, '/settings']) {
+                    await page.goto(`${dashOrigin}${path}`);
+                    await page.locator('main').waitFor();
+                    await page.waitForLoadState('networkidle');
+                    expect({ path, width: await contentWidth(page) }).toEqual({ path, width: 320 });
+                }
+
+                const dialog = page.getByRole('dialog');
+                const dialogOverflow = () =>
+                    dialog.evaluate(el => {
+                        const { scrollWidth, clientWidth } = el as unknown as {
+                            scrollWidth: number;
+                            clientWidth: number;
+                        };
+                        return scrollWidth - clientWidth;
+                    });
+                await page.getByRole('button', { name: 'Send test' }).click();
+                await page.getByText('Test event queued').waitFor();
+                await page.getByRole('button', { name: 'Delivery log' }).click();
+                await dialog.getByRole('table').waitFor();
+                expect(await dialogOverflow()).toBe(0);
+
+                await page.goto(`${dashOrigin}/links/${slug}`);
+                await page.getByRole('button', { name: 'Webhooks' }).click();
+                await dialog.getByRole('checkbox').waitFor();
+                expect(await dialogOverflow()).toBe(0);
+            },
+            PHONE
+        ));
+
+    test('a long toast stays on screen', () =>
+        withPage(
+            'long-toast',
+            async page => {
+                const slug = `toast-${'w'.repeat(50)}`;
+                await createLink({ url: siteOrigin, slug });
+                await page.addInitScript(
+                    `Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => {} } })`
+                );
+                await page.goto(`${dashOrigin}/links/${slug}`);
+                await page.getByRole('button', { name: 'Copy', exact: true }).click();
+                const box = await page.getByText(/^Copied /).boundingBox();
+                expect(box?.x).toBeGreaterThanOrEqual(0);
+                expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(320);
+            },
+            PHONE
+        ));
+
+    test('a suggestion keeps its value beside a long hint', () =>
+        withPage(
+            'long-hint',
+            async page => {
+                await createLink({
+                    url: siteOrigin,
+                    slug: 'hinted',
+                    title: 'long title '.repeat(15)
+                });
+                await page.goto(`${dashOrigin}/links`);
+                await page.getByRole('combobox', { name: 'Search links' }).fill('slug:hint');
+                const option = page.getByRole('option').getByText('hinted');
+                await option.waitFor();
+                const box = await option.boundingBox();
+                expect(box?.width).toBeGreaterThan(40);
+            },
+            PHONE
+        ));
+
+    test('the chart fits large numbers and its tooltip', () =>
+        withPage(
+            'large-chart',
+            async page => {
+                await page.addInitScript(`{
+                    globalThis.labels = [];
+                    const draw = CanvasRenderingContext2D.prototype.fillText;
+                    CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) {
+                        labels.push([text, this.measureText(text).width / devicePixelRatio]);
+                        return draw.call(this, text, ...rest);
+                    };
+                }`);
+                await page.route('**/api/stats/timeseries*', async route => {
+                    const response = await route.fetch();
+                    const json = (await response.json()) as { points: object[] };
+                    json.points = json.points.map(p => ({
+                        ...p,
+                        clicks: 123_456_789,
+                        visitors: 98_765_432
+                    }));
+                    await route.fulfill({ json });
+                });
+                await page.goto(`${dashOrigin}/`);
+                const plot = page.locator('.u-over');
+                await plot.scrollIntoViewIfNeeded();
+                const labels = await page.evaluate<[string, number][]>('labels');
+                expect(labels.some(([text]) => text === '100M')).toBe(true);
+                // The y axis is 44 px wide, with 10 px between its labels and the plot.
+                expect(labels.filter(([text, width]) => /^\d/.test(text) && width > 44)).toEqual(
+                    []
+                );
+
+                const size = await plot.boundingBox();
+                await plot.hover({ position: { x: (size?.width ?? 0) - 2, y: 50 } });
+                const tip = await page.locator('.chart-tooltip').boundingBox();
+                const card = await page.locator('.chart').boundingBox();
+                expect((tip?.x ?? 0) + (tip?.width ?? 0)).toBeLessThanOrEqual(
+                    (card?.x ?? 0) + (card?.width ?? 0)
+                );
+            },
+            PHONE
+        ));
+
+    test('a webhook error is scrolled into view', () =>
+        withPage(
+            'webhook-error',
+            async page => {
+                await page.goto(`${dashOrigin}/settings`);
+                await page.getByRole('button', { name: 'Add webhook' }).click();
+                const dialog = page.getByRole('dialog');
+                await dialog.getByLabel('URL').fill('https://me:pass@hooks.example');
+                await dialog.getByRole('button', { name: 'Add webhook' }).click();
+                // Under the URL, at the top of a dialog taller than the screen.
+                const error = dialog
+                    .locator('.field', { hasText: 'URL' })
+                    .getByRole('alert')
+                    .first();
+                await error.waitFor();
+                const box = await error.boundingBox();
+                expect(box?.y).toBeGreaterThanOrEqual(0);
+                expect(box?.y).toBeLessThan(640);
+            },
+            PHONE
+        ));
+});
+
+describe('dashboard keyboard focus', () => {
+    test('stays on the pager and on Show more while they load', () =>
+        withPage(
+            'focus-paging',
+            async page => {
+                const link = await createLink({ url: siteOrigin, slug: 'paged' });
+                for (let i = 0; i < 51; i++) {
+                    await createLink({ url: siteOrigin, slug: `more-${i}` });
+                    await t.click('/paged', { 'user-agent': FIREFOX });
+                }
+                t.app.clicks.flush();
+                await page.addInitScript(`localStorage.setItem('clickHistory.pageSize', '25')`);
+                await page.goto(`${dashOrigin}/links/${link.slug}`);
+                await page.getByRole('button', { name: 'Older' }).focus();
+                await page.keyboard.press('Enter');
+                await page.getByText('Page 2 of 3').waitFor();
+                await page.keyboard.press('Enter');
+                await page.getByText('Page 3 of 3').waitFor();
+                // The last page: nothing more to load, but no jump back to the top either.
+                await page.keyboard.press('Enter');
+                expect(await focused(page)).toBe('Older');
+
+                await page.goto(`${dashOrigin}/links`);
+                const rows = page.locator('.link-row');
+                await rows.first().waitFor();
+                expect(await rows.count()).toBe(50);
+                await page.getByRole('button', { name: /^Show more/ }).focus();
+                await page.keyboard.press('Enter');
+                await rows.nth(50).waitFor();
+                // The button is gone, so focus goes to the first link it added.
+                expect(await focused(page)).toBe(
+                    (await rows.nth(50).getByRole('link').getAttribute('aria-label')) ?? ''
+                );
+            },
+            STILL
+        ));
+
+    test('stays put when a form is refused', () =>
+        withPage(
+            'focus-form',
+            async page => {
+                await createLink({ url: siteOrigin, slug: 'taken' });
+                await createLink({ url: siteOrigin, slug: 'renamed' });
+                await page.goto(`${dashOrigin}/links`);
+                await page.getByLabel('Long URL').fill(siteOrigin);
+                await page.getByLabel('Custom slug (optional)').fill('taken');
+                await page.getByRole('button', { name: 'Shorten' }).focus();
+                await page.keyboard.press('Enter');
+                await page.getByRole('alert').waitFor();
+                expect(await focused(page)).toBe('Shorten');
+
+                await page.goto(`${dashOrigin}/links/renamed`);
+                const edit = page.getByRole('button', { name: 'Edit', exact: true });
+                await edit.focus();
+                await page.keyboard.press('Enter');
+                const dialog = page.getByRole('dialog');
+                await dialog.getByLabel('Short link').fill('taken');
+                await dialog.getByRole('button', { name: 'Save changes' }).focus();
+                await page.keyboard.press('Enter');
+                await dialog.getByRole('alert').waitFor();
+                expect(await focused(page)).toBe('Save changes');
+
+                // Saved: back to Edit, though the page is reloading the link.
+                await dialog.getByLabel('Short link').fill('renamed');
+                await page.route('**/api/links/by-slug*', async route => {
+                    await Bun.sleep(200);
+                    await route.continue();
+                });
+                await dialog.getByRole('button', { name: 'Save changes' }).focus();
+                await page.keyboard.press('Enter');
+                await dialog.waitFor({ state: 'detached' });
+                expect(await focused(page)).toBe('Edit');
+            },
+            STILL
+        ));
+
+    test('follows a confirmation there and back', () =>
+        withPage(
+            'focus-confirm',
+            async page => {
+                await createLink({ url: siteOrigin, slug: 'confirm' });
+                await page.goto(`${dashOrigin}/links/confirm`);
+                await page.getByRole('button', { name: 'Edit', exact: true }).click();
+                await page.getByRole('button', { name: 'Delete link' }).focus();
+                await page.keyboard.press('Enter');
+                // On the safe answer, so a second Enter doesn't delete anything.
+                expect(await focused(page)).toBe('Keep');
+                await page.keyboard.press('Enter');
+                expect(await focused(page)).toBe('Delete link');
+
+                const res = await t.api('/api/webhooks', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        url: 'https://hooks.example/confirm',
+                        description: 'Confirm'
+                    })
+                });
+                expect(res.status).toBe(201);
+                await page.goto(`${dashOrigin}/settings`);
+                const row = page.getByRole('listitem').filter({ hasText: 'hooks.example/confirm' });
+                await row.getByRole('button', { name: 'Rotate secret' }).focus();
+                await page.keyboard.press('Enter');
+                expect(await focused(page)).toBe('Cancel');
+                await page.keyboard.press('Enter');
+                expect(await focused(page)).toBe('Rotate secret');
+                await row.getByRole('button', { name: 'Delete' }).click();
+                await row.getByRole('button', { name: 'Delete' }).focus();
+                await page.keyboard.press('Enter');
+                await row.waitFor({ state: 'detached' });
+                expect(await focused(page)).toBe('Add webhook');
+            },
+            STILL
+        ));
+
+    test('moves through panel tabs, query params and filters', () =>
+        withPage(
+            'focus-panels',
+            async page => {
+                await createLink({ url: siteOrigin, slug: 'panels' });
+                await t.click('/panels?ref=bio', { 'user-agent': FIREFOX });
+                t.app.clicks.flush();
+                await page.goto(`${dashOrigin}/links/panels`);
+                await page.getByRole('tab', { name: 'Countries' }).focus();
+                await page.keyboard.press('ArrowRight');
+                expect(await focused(page)).toBe('Regions');
+                await page.keyboard.press('End');
+                expect(await focused(page)).toBe('ISPs');
+                await page.keyboard.press('ArrowRight');
+                expect(await focused(page)).toBe('Countries');
+
+                await page
+                    .getByRole('region', { name: 'Query params' })
+                    .getByRole('button', { name: /ref/ })
+                    .focus();
+                await page.keyboard.press('Enter');
+                await page.getByRole('button', { name: 'All params' }).waitFor();
+                expect(await focused(page)).toBe('?ref=');
+                await page.keyboard.press('Tab');
+                await page.keyboard.press('Enter');
+                expect(await focused(page)).toBe('Query params');
+
+                await page.getByRole('combobox', { name: 'Search clicks' }).fill('firefox');
+                await page.getByRole('button', { name: 'Remove filter firefox' }).focus();
+                await page.keyboard.press('Enter');
+                expect(
+                    await page
+                        .getByLabel('Date range')
+                        .evaluate(el => el === el.ownerDocument.activeElement)
+                ).toBe(true);
+            },
+            STILL
+        ));
+
+    test('returns to the search when links are picked and removed', () =>
+        withPage(
+            'focus-picker',
+            async page => {
+                await createLink({ url: siteOrigin, slug: 'pickme' });
+                await page.goto(`${dashOrigin}/settings`);
+                await page.getByRole('button', { name: 'Add webhook' }).click();
+                await page.getByLabel('Only the ones I choose').check();
+                await page.getByLabel('Search links and sites to add').fill('pickme');
+                await page.getByRole('button', { name: /^\/pickme/ }).focus();
+                await page.keyboard.press('Enter');
+                expect(await focused(page)).toBe('Search links and sites to add');
+                await page.getByRole('button', { name: 'Remove /pickme' }).focus();
+                await page.keyboard.press('Enter');
+                expect(await focused(page)).toBe('Search links and sites to add');
+            },
+            STILL
+        ));
+});
+
+describe('dashboard recovery', () => {
+    test('a tag filter can be cleared once no link has the tag', () =>
+        withPage(
+            'stale-tag',
+            async page => {
+                const link = await createLink({ url: siteOrigin, slug: 'lasttag', tags: ['lone'] });
+                await page.goto(`${dashOrigin}/links`);
+                const tags = page.getByRole('list', { name: 'Filter by tag' });
+                await tags.getByRole('button', { name: /^lone/ }).click();
+                await page.waitForFunction(`document.querySelectorAll('.link-row').length === 1`);
+                await page.getByRole('button', { name: 'Edit', exact: true }).click();
+                await page.getByLabel('Tags').fill('');
+                await page.getByRole('button', { name: 'Save changes' }).click();
+                await page.getByText('No links match.').waitFor();
+                await tags.getByRole('button', { name: /^lone/ }).click();
+                await page.getByRole('link', { name: `/${link.slug} details` }).waitFor();
+                expect(await tags.getByRole('button', { name: /^lone/ }).count()).toBe(0);
+            },
+            STILL
+        ));
+
+    test('failed loads can be tried again', () =>
+        withPage(
+            'retry',
+            async page => {
+                await createLink({ url: siteOrigin, slug: 'flaky' });
+                const failing = ['**/api/links/by-slug*', '**/api/webhooks', '**/api/config'];
+                for (const url of failing) {
+                    await page.route(url, route => route.fulfill(failWith('Busy')));
+                }
+                const recover = () => page.unroute(failing.pop() ?? '');
+
+                await page.goto(`${dashOrigin}/links/flaky`);
+                await page.getByRole('heading', { name: 'Can’t reach the API' }).waitFor();
+                await recover();
+                await page.getByRole('button', { name: 'Reload' }).click();
+
+                const retry = page.getByRole('button', { name: 'Retry' });
+                await page.getByText('Couldn’t load this: Busy').waitFor();
+                const webhooks = failing.shift() ?? '';
+                await page.unroute(webhooks);
+                await retry.click();
+                await page.getByRole('heading', { name: /flaky/ }).waitFor();
+
+                await page.getByRole('button', { name: 'Webhooks' }).click();
+                await page.getByRole('dialog').getByText('Busy').waitFor();
+                await recover();
+                await retry.click();
+                await page.getByRole('dialog').getByText('Busy').waitFor({ state: 'detached' });
+
+                await page.route('**/api/webhooks', route => route.fulfill(failWith('Busy')));
+                await page.goto(`${dashOrigin}/settings`);
+                await page.getByText('Busy').waitFor();
+                await page.unroute('**/api/webhooks');
+                await retry.click();
+                await page.getByText('Busy').waitFor({ state: 'detached' });
+                expect(await retry.count()).toBe(0);
+            },
+            STILL
+        ));
+});
+
 describe('tracking page', () => {
     test('speed mode forwards and still reports', () =>
         withPage('speed', async page => {

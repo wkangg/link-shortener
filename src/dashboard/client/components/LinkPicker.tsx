@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { api } from '../api.ts';
 import { useApi } from '../useApi.ts';
@@ -25,6 +25,12 @@ export function LinkPicker({ value, onChange }: LinkPickerProps) {
     const results = useApi(q ? `link-picker:${searchVersion}:${q}` : null, () =>
         api.linkSuggestions(new URLSearchParams({ q, limit: '8' }))
     );
+    // Picking or removing a link takes its button away, so focus goes back to the search.
+    const search = useRef<HTMLInputElement>(null);
+    const choose = (links: PickedLink[]) => {
+        onChange(links);
+        search.current?.focus();
+    };
     const chosen = new Set(value.map(l => l.id));
     const current = q && !results.loading ? results.data : undefined;
     const matches = (current?.links ?? []).filter(l => !chosen.has(l.id));
@@ -40,7 +46,7 @@ export function LinkPicker({ value, onChange }: LinkPickerProps) {
                                 type="button"
                                 className="icon-button"
                                 aria-label={`Remove /${link.slug}`}
-                                onClick={() => onChange(value.filter(l => l.id !== link.id))}
+                                onClick={() => choose(value.filter(l => l.id !== link.id))}
                             >
                                 ×
                             </button>
@@ -49,6 +55,7 @@ export function LinkPicker({ value, onChange }: LinkPickerProps) {
                 </ul>
             )}
             <input
+                ref={search}
                 type="search"
                 value={query}
                 placeholder="Search links and sites to add"
@@ -72,7 +79,7 @@ export function LinkPicker({ value, onChange }: LinkPickerProps) {
                             <button
                                 type="button"
                                 onClick={() => {
-                                    onChange([...value, { id: link.id, slug: link.slug }]);
+                                    choose([...value, { id: link.id, slug: link.slug }]);
                                     updateQuery('');
                                 }}
                             >

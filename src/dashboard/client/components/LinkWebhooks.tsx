@@ -51,7 +51,18 @@ export function LinkWebhooks({ link, onClose }: { link: Link; onClose: () => voi
 
     return (
         <Dialog title={`Webhooks for /${link.slug}`} onClose={onClose}>
-            {endpoints.error && <p className="error">{endpoints.error.message}</p>}
+            {endpoints.error && (
+                <p className="error">
+                    Couldn’t load webhooks: {endpoints.error.message}{' '}
+                    <button
+                        type="button"
+                        className="button small"
+                        onClick={() => setVersion(v => v + 1)}
+                    >
+                        Retry
+                    </button>
+                </p>
+            )}
             {list?.length === 0 && (
                 <p className="link-webhooks-intro">
                     A webhook sends {site ? 'this site’s views and events' : 'this link’s clicks'}{' '}

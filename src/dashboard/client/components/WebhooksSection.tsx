@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { eventName } from '../../../shared/events.ts';
 import type { WebhookEndpoint } from '../../../shared/types.ts';
@@ -21,6 +21,7 @@ export function WebhooksSection() {
     const [open, setOpen] = useState<Open | null>(null);
     const endpoints = useApi(`webhooks:${version}`, () => api.webhooks(), 'webhooks');
     const reload = () => setVersion(v => v + 1);
+    const addButton = useRef<HTMLButtonElement>(null);
 
     const act = async (run: () => Promise<unknown>, done: string) => {
         try {
@@ -41,7 +42,14 @@ export function WebhooksSection() {
                 endpoint has its own filters, and failed deliveries are retried for about a day.
             </p>
 
-            {endpoints.error && <p className="error">{endpoints.error.message}</p>}
+            {endpoints.error && (
+                <p className="error">
+                    Couldn’t load webhooks: {endpoints.error.message}{' '}
+                    <button type="button" className="button small" onClick={reload}>
+                        Retry
+                    </button>
+                </p>
+            )}
             {endpoints.data && endpoints.data.length > 0 && (
                 <ul className="webhook-list">
                     {endpoints.data.map(endpoint => (
@@ -78,13 +86,18 @@ export function WebhooksSection() {
                                 })()
                             }
                             onDelete={() =>
-                                void act(() => api.deleteWebhook(endpoint.id), 'Webhook deleted')
+                                void act(async () => {
+                                    await api.deleteWebhook(endpoint.id);
+                                    // The row is about to go, and the focus with it.
+                                    addButton.current?.focus();
+                                }, 'Webhook deleted')
                             }
                         />
                     ))}
                 </ul>
             )}
             <button
+                ref={addButton}
                 type="button"
                 className="button small"
                 onClick={() => setOpen({ kind: 'editor', endpoint: null })}
@@ -173,6 +186,12 @@ function health(endpoint: WebhookEndpoint): { text: string; tone: 'ok' | 'warn' 
 function WebhookRow(props: WebhookRowProps) {
     const { endpoint } = props;
     const [confirm, setConfirm] = useState<'delete' | 'rotate' | null>(null);
+    // The question last asked, whose button takes the focus back when it's answered.
+    const [asked, setAsked] = useState<'delete' | 'rotate' | null>(null);
+    const ask = (question: 'delete' | 'rotate') => {
+        setConfirm(question);
+        setAsked(question);
+    };
     const status = health(endpoint);
     const { pending, delivered, skipped, failed } = endpoint.counts;
     const filters = [
@@ -225,7 +244,12 @@ function WebhookRow(props: WebhookRowProps) {
                     >
                         {confirm === 'delete' ? 'Delete' : 'Rotate secret'}
                     </button>
-                    <button type="button" className="button small" onClick={() => setConfirm(null)}>
+                    <button
+                        type="button"
+                        className="button small"
+                        autoFocus
+                        onClick={() => setConfirm(null)}
+                    >
                         Cancel
                     </button>
                 </span>
@@ -249,7 +273,8 @@ function WebhookRow(props: WebhookRowProps) {
                         <button
                             type="button"
                             className="text-button"
-                            onClick={() => setConfirm('rotate')}
+                            autoFocus={asked === 'rotate'}
+                            onClick={() => ask('rotate')}
                         >
                             Rotate secret
                         </button>
@@ -257,7 +282,8 @@ function WebhookRow(props: WebhookRowProps) {
                     <button
                         type="button"
                         className="text-button danger"
-                        onClick={() => setConfirm('delete')}
+                        autoFocus={asked === 'delete'}
+                        onClick={() => ask('delete')}
                     >
                         Delete
                     </button>

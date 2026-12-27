@@ -60,7 +60,16 @@ export function LinkPage({
                 <p className="error">
                     {missing
                         ? 'This doesn’t exist any more.'
-                        : `Couldn’t load this: ${error.message}`}
+                        : `Couldn’t load this: ${error.message}`}{' '}
+                    {!missing && (
+                        <button
+                            type="button"
+                            className="button"
+                            onClick={() => setVersion(v => v + 1)}
+                        >
+                            Retry
+                        </button>
+                    )}
                 </p>
                 <a href="/" onClick={linkClick}>
                     Back to the overview
@@ -183,7 +192,12 @@ export function LinkPage({
             </header>
             <Analytics key={link.id} linkId={link.id} pages={site} />
             {webhooksOpen && (
-                <LinkWebhooks key={link.id} link={link} onClose={() => setWebhooksOpen(false)} />
+                <LinkWebhooks
+                    // Unlike Analytics' key, which is its sibling.
+                    key={`webhooks-${link.id}`}
+                    link={link}
+                    onClose={() => setWebhooksOpen(false)}
+                />
             )}
         </main>
     );

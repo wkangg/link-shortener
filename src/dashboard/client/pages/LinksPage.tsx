@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { linkPath } from '../../../shared/linkPath.ts';
 import {
@@ -10,6 +10,7 @@ import {
 } from '../../../shared/search.ts';
 import type { LinkKind, LinkListResponse, LinkWithStats } from '../../../shared/types.ts';
 import { api, ApiRequestError, localTime } from '../api.ts';
+import { BusyButton } from '../components/BusyButton.tsx';
 import { CreateBar } from '../components/CreateBar.tsx';
 import { LinkActions } from '../components/LinkActions.tsx';
 import { SearchBox, type SearchSyntax } from '../components/SearchBox.tsx';
@@ -115,8 +116,25 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
     );
     const tags = useApi(`tags|${version}`, () => api.tags(), 'tags');
 
+    // The tag filtered by stays listed once nothing has it any more, so it can be turned off.
+    const shownTags = [...(tags.data ?? [])];
+    if (tag !== null && !shownTags.some(t => t.tag === tag)) shownTags.push({ tag, count: 0 });
+
+    // "Show more" goes away with the last batch. If it had the focus, that moves on to the
+    // first link the batch added.
+    const list = useRef<HTMLUListElement>(null);
+    const moreFrom = useRef<number | null>(null);
+    useEffect(() => {
+        if (loading || moreFrom.current === null) return;
+        const row = list.current?.children[moreFrom.current];
+        moreFrom.current = null;
+        if (document.activeElement === document.body)
+            row?.querySelector<HTMLElement>('.row-link')?.focus();
+    }, [loading]);
+
     return (
         <main className="page">
+            <h1 className="visually-hidden">{site ? 'Pixels' : 'Links'}</h1>
             <CreateBar
                 kind={kind}
                 shortOrigin={shortOrigin}
@@ -156,9 +174,9 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
                 </label>
             </div>
 
-            {(tags.data?.length ?? 0) > 0 && (
+            {shownTags.length > 0 && (
                 <ul className="chips tag-filter" aria-label="Filter by tag">
-                    {tags.data?.map(t => (
+                    {shownTags.map(t => (
                         <li key={t.tag}>
                             <button
                                 type="button"
@@ -193,7 +211,7 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
                 </p>
             )}
 
-            <ul className="link-list">
+            <ul className="link-list" ref={list}>
                 {data?.links.map(link => (
                     <LinkRow
                         key={link.id}
@@ -207,14 +225,16 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
             </ul>
 
             {data && data.total > data.links.length && (
-                <button
-                    type="button"
+                <BusyButton
                     className="button load-more"
                     disabled={loading}
-                    onClick={() => setLimit(l => l + PAGE)}
+                    onClick={() => {
+                        moreFrom.current = data.links.length;
+                        setLimit(l => l + PAGE);
+                    }}
                 >
                     Show more ({data.total - data.links.length} left)
-                </button>
+                </BusyButton>
             )}
         </main>
     );
