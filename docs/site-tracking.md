@@ -59,7 +59,7 @@ These names, the same as Shopify's, get their own panels:
 | ----------------------------------------------------------------------------------------- | ------------------------------------- |
 | `product_added_to_cart`                                                                   | Added to cart, and the checkout panel |
 | `checkout_started`                                                                        | Checkout panel, abandoned checkouts   |
-| `checkout_completed` (server only)                                                        | Checkout panel, sales                 |
+| `checkout_completed` (server only)                                                        | Checkout and campaign conversions     |
 | `search_submitted`                                                                        | Searches (`label` is the search)      |
 | `page_viewed`-style names ending in `_viewed`, e.g. `product_viewed`, `collection_viewed` | Events, without preventing a bounce   |
 
@@ -89,5 +89,16 @@ curl https://s.example/_/events -H "Authorization: Bearer $EVENTS_KEY" \
 An order id (letters, digits, `-` and `_`) counts once per site, however often it's sent. Retry after a 5xx answer or a network error; a 400 means the event isn't valid (a purchase needs a whole-number `value` and a `currency`). An event for a view that isn't known, such as a deleted pixel's, is ignored. A checkout is **abandoned** when an hour passes without a purchase in that session. Buyers whose browser blocks the script aren't counted, so your payment provider's total can be higher.
 
 Clicking an event searches for the visits that had it: `event:checkout_started -event:checkout_completed` lists checkouts without a purchase, including ones still in progress. `engaged:>=30` and `session:` search by seconds on the page and by visit. Events aren't in the CSV export. A [webhook](./webhooks.md) can be sent for each one you choose, but its filter can't use `event:` or `engaged:`.
+
+## Campaign conversions
+
+The pixel dashboard groups sessions by the **first recorded page** on that pixel. A visit that opens `/?utm_source=letter&utm_campaign=launch` and pays on `/cart` credits `launch` from `letter`. A later tag doesn't replace the first one. The table shows the ten largest groups by sessions, breaking ties by orders.
+
+- **Buyers** counts sessions with at least one completed order. Conversion is buyers divided by sessions. Two orders in one session count as one buyer and two orders. The same person can count again on another visit.
+- **Revenue** adds order values separately for each currency. A repeated order id counts once per pixel. An order missing its value or currency counts toward orders but contributes no revenue.
+- **Filters** select a session when any of its pages matches. The first page can be outside the date range or search. Orders count when their page falls inside the date range and passes the traffic settings, even if only the landing page matched the search. A search that rules traffic out, such as `-is:bot`, also leaves out orders from it. This can differ from the Checkout panel, which sums sales on matching pages only. A late report counts against its page's date.
+- **No campaign** means the first page had no `utm_campaign`. The source uses `utm_source`, then the recorded referrer. **Direct / unknown** includes visits where the browser hid the referrer. **No session recorded** shows orders whose own page matched but had no session id. They contribute no sessions, buyers or conversion rate.
+
+Only recorded views in the same session on the same pixel can be connected. Missing page reports, blocked storage or a new session can break attribution. The report uses existing page views and events and collects nothing extra.
 
 [Back to the README](../README.md)

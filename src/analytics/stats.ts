@@ -141,6 +141,11 @@ export function whereClause(
     to = query.to,
     abuseMinScore = ABUSE_MIN_SCORE
 ): Condition {
+    return conditions(query, from, to, abuseMinScore).where;
+}
+
+/** Keep the range and traffic exclusions when following a matching session to checkout. */
+function conditions(query: StatsQuery, from: number, to: number, abuseMinScore: number) {
     const parts: string[] = ['c.ts >= ?', 'c.ts < ?'];
     const params: Param[] = [from, to];
     if (query.link !== undefined) {
@@ -154,7 +159,14 @@ export function whereClause(
         parts.push(hidden[key].sql);
         params.push(...hidden[key].params);
     }
-    if (query.vpn === false && !search.overrides.has('vpn')) parts.push('c.vpn IS NULL');
+    const noVpn = { sql: 'c.vpn IS NULL', params: [] };
+    if (query.vpn === false && !search.overrides.has('vpn')) parts.push(noVpn.sql);
+    // A search that rules traffic out (`-is:bot`) rules out its orders too.
+    const kept = search.excludes.map(key => (key === 'vpn' ? noVpn : hidden[key]));
+    const scope = {
+        sql: [...parts, ...kept.map(c => c.sql)].join(' AND '),
+        params: [...params, ...kept.flatMap(c => c.params)]
+    };
 
     const groups = new Map<string, Condition[]>();
     for (const filter of query.filters) {
@@ -171,7 +183,7 @@ export function whereClause(
         parts.push(`(${search.condition.sql})`);
         params.push(...search.condition.params);
     }
-    return { sql: parts.join(' AND '), params };
+    return { where: { sql: parts.join(' AND '), params }, scope };
 }
 
 export class Stats {
@@ -190,11 +202,13 @@ export class Stats {
     /** What visitors did on a site: sessions, events and the checkout funnel. */
     behavior(query: StatsQuery): BehaviorResponse {
         const earlier = this.#trackedSince(query) < query.from;
+        const { where, scope } = conditions(query, query.from, query.to, this.#abuseMinScore);
         return behavior(
             this.#db,
-            this.#where(query),
+            where,
             earlier ? this.#where(query, 2 * query.from - query.to, query.from) : null,
-            Date.now()
+            Date.now(),
+            scope
         );
     }
 

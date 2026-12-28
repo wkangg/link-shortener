@@ -61,7 +61,7 @@ beforeAll(async () => {
     pixel = (await res.json()) as Link;
 
     // Views are backdated below, so time on the page isn't capped at the test's own speed.
-    const bought = [await view('/'), await view('/cart')];
+    const bought = [await view('/?utm_source=letter&utm_campaign=launch'), await view('/cart')];
     const left = await view('/cart');
     const paying = await view('/cart');
     const bounced = await view('/');
@@ -126,6 +126,29 @@ describe('site behavior', () => {
         // The purchase was on /cart, but the visit still bought.
         const home = await behavior(`&q=${encodeURIComponent('page:=/')}`);
         expect(home.funnel).toMatchObject({ reachedCheckout: 1, abandoned: 0, inProgress: 0 });
+    });
+
+    test('a purchase retried on both pages counts once for the landing campaign', async () => {
+        const expected = [
+            {
+                source: 'letter',
+                campaign: 'launch',
+                sessions: 1,
+                buyers: 1,
+                conversionRate: 1,
+                orders: 1,
+                revenue: [{ currency: 'USD', amount: 3000, orders: 1 }]
+            }
+        ];
+        // A filter can match just the landing, just checkout, or both pages.
+        for (const filter of [
+            '&f=utm_campaign:launch',
+            '&q=page:=/cart%20session:=buyer',
+            '&q=session:=buyer'
+        ]) {
+            const { campaigns } = await behavior(filter);
+            expect(campaigns).toEqual(expected);
+        }
     });
 
     test('links with the same text stay apart; searches and carts are listed', async () => {

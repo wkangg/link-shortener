@@ -229,6 +229,18 @@ export interface CheckoutFunnel {
     revenue: { currency: string; amount: number; orders: number }[];
 }
 
+/** One landing source and campaign. A null source marks orders without a session. */
+export interface CampaignRow {
+    source: string | null;
+    campaign: string | null;
+    sessions: number;
+    buyers: number;
+    /** Fraction of sessions that bought, or null without a denominator. */
+    conversionRate: number | null;
+    orders: number;
+    revenue: CheckoutFunnel['revenue'];
+}
+
 export interface EventRow {
     /** The event's name, or its label when asked about one event; null when it had none. */
     value: string | null;
@@ -244,6 +256,7 @@ export interface BehaviorResponse {
     previous: SessionTotals | null;
     /** Null on a site that sent no cart or checkout events. */
     funnel: CheckoutFunnel | null;
+    campaigns: CampaignRow[];
     pages: { page: string; views: number; avgEngagedMs: number }[];
     events: EventRow[];
     links: EventRow[];
