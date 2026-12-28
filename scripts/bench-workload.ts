@@ -1,6 +1,7 @@
 import type { Database } from 'bun:sqlite';
 
 import { computeFingerprint } from '../src/analytics/fingerprint.ts';
+import { deriveSource } from '../src/analytics/source.ts';
 import type { Stats } from '../src/analytics/stats.ts';
 import type { LinkRepo } from '../src/dashboard/links.ts';
 import type { StatsQuery } from '../src/shared/types.ts';
@@ -45,6 +46,11 @@ const PLACES = [
     ['JP', 'Tokyo', 'Tokyo', 'NTT Communications']
 ] as const;
 const SOURCES = ['Direct', 'Reddit', 'X', 'Hacker News', 'LinkedIn', 'Google', 'Gmail'];
+/** Hosts that aren't just the source's name. The comparison data keeps its made-up ones. */
+const SCALE_HOSTS = new Map([
+    ['Hacker News', 'news.ycombinator.com'],
+    ['Gmail', 'mail.google.com']
+]);
 const TAGS = Array.from({ length: 20 }, (_, i) => `tag-${i}`);
 
 function identity(i: number) {
@@ -142,15 +148,19 @@ export function fill(
         const ts = Math.round(NOW - age);
         const promoted = launch && !view && random() < 0.6;
         const channel = promoted ? 'Gmail' : pick(SOURCES, 2);
-        const host = channel === 'Direct' ? null : `${channel.toLowerCase().replace(' ', '')}.com`;
+        const host =
+            channel === 'Direct'
+                ? null
+                : ((scale ? SCALE_HOSTS.get(channel) : undefined) ??
+                  `${channel.toLowerCase().replace(' ', '')}.com`);
         const campaign = promoted || random() < 0.2;
         const linkId = view ? 25 : promoted ? 1 : 1 + below(LINKS, 3);
         // Browser signals need JavaScript, so noscript views have none.
         const tracked = !scale || view || (random() < 0.3 && linkId % 25 !== 0);
         const referrer = host && `https://${host}/post/${below(500)}`;
         const qr = random() < 0.05;
-        // As in deriveSource: a QR scan wins, then utm_source, then the referrer.
-        const source = scale && qr ? 'QR' : scale && campaign ? 'newsletter' : channel;
+        const utmSource = campaign ? 'newsletter' : null;
+        const source = scale ? deriveSource({ qr, utmSource, host }) : channel;
         click.run(
             id,
             linkId,
@@ -178,7 +188,7 @@ export function fill(
             referrer,
             host,
             qr ? 1 : 0,
-            campaign ? 'newsletter' : null,
+            utmSource,
             promoted ? 'launch' : campaign ? `campaign-${below(12)}` : null,
             random() < 0.1 ? JSON.stringify({ ref: `ref-${below(30)}` }) : null,
             'en-US',
