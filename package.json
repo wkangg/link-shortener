@@ -21,7 +21,8 @@
         "seed": "NODE_ENV=development bun scripts/seed.ts",
         "backup": "bun scripts/backup.ts",
         "bench": "bun scripts/bench.ts",
-        "bench:queries": "bun --no-env-file --no-install scripts/bench-queries.ts"
+        "bench:queries": "bun --no-env-file --no-install scripts/bench-queries.ts",
+        "bench:scale": "bun --no-env-file --no-install scripts/bench-scale.ts"
     },
     "dependencies": {
         "@fontsource-variable/bricolage-grotesque": "^5.3.2",
