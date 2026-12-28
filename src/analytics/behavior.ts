@@ -178,9 +178,10 @@ function eventRows(db: Database, where: Where, name?: string): EventRow[] {
 export function behavior(
     db: Database,
     where: Where,
-    scope: Where,
     previous: Where | null,
-    now: number
+    now: number,
+    /** Which pages' orders count once `where` has picked the visits. */
+    scope: Where = where
 ): BehaviorResponse {
     const totals = sessionTotals(db, where);
     const before = previous && sessionTotals(db, previous);

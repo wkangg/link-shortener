@@ -67,7 +67,7 @@ export function Campaigns({ rows, sessions }: { rows: CampaignRow[]; sessions: n
                 <h3>Campaign conversions</h3>
                 {shown < sessions && (
                     <span className="history-hint">
-                        Top 10 by sessions · {formatCount(shown)} of {formatCount(sessions)}{' '}
+                        Top 10 by sessions · {shown.toLocaleString()} of {sessions.toLocaleString()}{' '}
                         sessions
                     </span>
                 )}

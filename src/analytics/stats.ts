@@ -159,8 +159,14 @@ function conditions(query: StatsQuery, from: number, to: number, abuseMinScore: 
         parts.push(hidden[key].sql);
         params.push(...hidden[key].params);
     }
-    if (query.vpn === false && !search.overrides.has('vpn')) parts.push('c.vpn IS NULL');
-    const scope = { sql: parts.join(' AND '), params: [...params] };
+    const noVpn = { sql: 'c.vpn IS NULL', params: [] };
+    if (query.vpn === false && !search.overrides.has('vpn')) parts.push(noVpn.sql);
+    // A search that rules traffic out (`-is:bot`) rules out its orders too.
+    const kept = search.excludes.map(key => (key === 'vpn' ? noVpn : hidden[key]));
+    const scope = {
+        sql: [...parts, ...kept.map(c => c.sql)].join(' AND '),
+        params: [...params, ...kept.flatMap(c => c.params)]
+    };
 
     const groups = new Map<string, Condition[]>();
     for (const filter of query.filters) {
@@ -200,9 +206,9 @@ export class Stats {
         return behavior(
             this.#db,
             where,
-            scope,
             earlier ? this.#where(query, 2 * query.from - query.to, query.from) : null,
-            Date.now()
+            Date.now(),
+            scope
         );
     }
 

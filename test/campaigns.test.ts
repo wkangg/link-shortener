@@ -12,6 +12,8 @@ const db = openDatabase(':memory:');
 const stats = new Stats(db);
 const report = (overrides: Partial<StatsQuery> = {}) =>
     stats.behavior({ link: 1, from: 10, to: 50, tz: 0, filters: [], ...overrides }).campaigns;
+const paid = (q: string, vpn = false) =>
+    report({ link: 4, q, vpn }).flatMap(r => r.revenue.map(sale => sale.amount));
 
 beforeAll(() => {
     // Insert out of time order. At equal times the lower view id is the landing.
@@ -119,6 +121,25 @@ test('view dates and traffic exclusions still apply to orders after selecting se
         { buyers: 1, orders: 1, revenue: [{ amount: 500 }] }
     ]);
     expect(report({ filters: ['source:X'] }).at(-1)).toMatchObject({ source: null, orders: 1 });
+});
+
+test('ruling traffic out in the search leaves out its orders', () => {
+    db.run(`INSERT INTO clicks (id, link_id, session, ts, source, is_bot, vpn, abuse_score) VALUES
+        (101, 4, 'mixed', 10, 'X', 0, NULL, NULL),
+        (102, 4, 'mixed', 11, 'Direct', 1, NULL, NULL),
+        (103, 4, 'mixed', 12, 'Direct', 0, 'VPN', NULL),
+        (104, 4, 'mixed', 13, 'Direct', 0, NULL, 100)`);
+    db.run(`INSERT INTO events (click_id, name, event_id, ts, currency, value)
+            SELECT id, 'checkout_completed', 'mixed' || id, 20, 'USD', id FROM clicks
+            WHERE id BETWEEN 102 AND 104`);
+    expect(paid('')).toEqual([]);
+    for (const q of ['-is:bot', '-is:vpn', '-is:relay', '-is:abusive', '-(is:bot || is:vpn)'])
+        expect(paid(q)).toEqual([]);
+    expect(paid('-is:vpn', true)).toEqual([]);
+    // Asking for the traffic, or allowing it in one branch, still counts it.
+    expect(paid('is:bot')).toEqual([102]);
+    expect(paid('-is:bot || source:X')).toEqual([102]);
+    expect(paid('-(is:bot && is:vpn)')).toEqual([102 + 103]);
 });
 
 test('the ten largest groups keep all currencies and leave room for unassigned orders', () => {

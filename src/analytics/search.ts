@@ -33,9 +33,20 @@ export interface Condition {
 /** Defaults a search can take over (see `whereClause`). */
 type SearchOverride = 'bots' | 'dc' | 'abusive' | 'scrapers' | 'vpn';
 
+/** The `is:` flag that takes over each default. */
+const FLAG_OVERRIDES: Partial<Record<string, SearchOverride>> = {
+    bot: 'bots',
+    dc: 'dc',
+    scraper: 'scrapers',
+    vpn: 'vpn',
+    abusive: 'abusive'
+};
+
 interface CompiledSearch {
     condition: Condition | null;
     overrides: Set<SearchOverride>;
+    /** The overrides no matching click has: `-is:bot`, unless a `||` lets it in. */
+    excludes: SearchOverride[];
 }
 
 /** Text fields: `name:value` matches when any of the columns contains the value. */
@@ -429,22 +440,19 @@ function flagCondition(
     abuseMinScore: number,
     overrides: Set<SearchOverride>
 ): Condition {
+    const override = FLAG_OVERRIDES[name];
+    if (override) overrides.add(override);
     switch (name) {
         case 'bot':
-            overrides.add('bots');
             return { sql: 'c.is_bot = 1', params: [] };
         case 'dc':
-            overrides.add('dc');
             // A VPN exit on a hosting network is a person on a VPN, as in `hiddenByDefault`.
             return { sql: 'c.is_datacenter = 1 AND c.vpn IS NULL', params: [] };
         case 'scraper':
-            overrides.add('scrapers');
             return { sql: 'c.scraper IS NOT NULL', params: [] };
         case 'vpn':
-            overrides.add('vpn');
             return { sql: 'c.vpn IS NOT NULL', params: [] };
         case 'abusive':
-            overrides.add('abusive');
             return { sql: 'c.abuse_score >= ?', params: [abuseMinScore] };
         case 'private':
             return { sql: 'c.incognito = 1', params: [] };
@@ -561,7 +569,8 @@ export function compileSearch(q: string, abuseMinScore: number): CompiledSearch 
     const tree = parseSearch(q, CLICK_DIALECT);
     const condition =
         tree && compileTree(tree, term => termCondition(term, abuseMinScore, overrides));
-    return { condition, overrides };
+    const excludes = tree ? [...overrides].filter(flag => rulesOut(tree, flag)) : [];
+    return { condition, overrides, excludes };
 }
 
 /**
@@ -599,19 +608,24 @@ export function savedFilter(q: string): string {
 
 /** Whether every click a filter matches is a person: `-is:bot` is AND-ed with the rest, or every `||` branch has it. */
 export function filterExcludesBots(q: string): boolean {
-    return requiresNoBots(parseSearch(q, CLICK_DIALECT));
+    const tree = parseSearch(q, CLICK_DIALECT);
+    return tree !== null && rulesOut(tree, 'bots');
 }
 
-function requiresNoBots(node: SearchNode | null): boolean {
-    if (!node) return false;
-    if (node.kind === 'and') return node.nodes.some(n => requiresNoBots(n));
-    if (node.kind === 'or') return node.nodes.every(n => requiresNoBots(n));
-    return (
-        node.kind === 'term' &&
-        node.term.negate &&
-        node.term.field === 'is' &&
-        node.term.value.toLowerCase() === 'bot'
-    );
+/** Whether nothing the search matches is `flag` traffic. `negated`: inside a `-(…)`. */
+function rulesOut(node: SearchNode, flag: SearchOverride, negated = false): boolean {
+    if (node.kind === 'not') return rulesOut(node.node, flag, !negated);
+    if (node.kind === 'term') {
+        const { field, value, negate } = node.term;
+        const name = value.toLowerCase();
+        return (
+            negate !== negated && field === 'is' && FLAG_OVERRIDES[ALIASES[name] ?? name] === flag
+        );
+    }
+    // Negating an `&&` makes it an `||` of the negated parts, and the other way around.
+    return (node.kind === 'and') === negated
+        ? node.nodes.every(n => rulesOut(n, flag, negated))
+        : node.nodes.some(n => rulesOut(n, flag, negated));
 }
 
 /** Fields whose suggestions come from a different column than the first one they search. */
