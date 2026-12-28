@@ -305,6 +305,12 @@ export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }:
     const list = useRef<HTMLUListElement>(null);
     const [caret, setCaret] = useState(0);
     const [open, setOpen] = useState(false);
+    // An error shows where the suggestions would, so a new one closes them.
+    const [shownError, setShownError] = useState(errorId);
+    if (errorId !== shownError) {
+        setShownError(errorId);
+        if (errorId) setOpen(false);
+    }
     const [active, setActive] = useState(-1);
     const nextCaret = useRef<number | null>(null);
     /** Whether the search changed since the box got focus or was clicked; Tab completes only then. */
@@ -425,7 +431,8 @@ export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }:
                 onFocus={() => {
                     edited.current = false;
                     setActive(-1);
-                    setOpen(true);
+                    // Not over an error.
+                    setOpen(!errorId);
                 }}
                 // A click moves the caret to another term, which wasn't being typed.
                 onMouseDown={() => {
@@ -492,7 +499,12 @@ export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }:
                             onClick={() => accept(s)}
                             onMouseEnter={() => setActive(i)}
                         >
-                            <span className="suggestion-label">{s.label}</span>
+                            <span
+                                className="suggestion-label"
+                                style={{ '--hint-ch': s.hint.length } as CSSProperties}
+                            >
+                                {s.label}
+                            </span>
                             <span className="suggestion-hint">{s.hint}</span>
                         </li>
                     ))}

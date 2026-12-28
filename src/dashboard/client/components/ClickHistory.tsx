@@ -22,6 +22,7 @@ import {
 } from '../format.ts';
 import { useAnimating } from '../motion.ts';
 import { useApi } from '../useApi.ts';
+import { BusyButton } from './BusyButton.tsx';
 import { ClickDetails, hasDetails, sameNetwork } from './ClickDetails.tsx';
 import { clickSyntax, exactTerm, SearchBox } from './SearchBox.tsx';
 
@@ -608,6 +609,7 @@ export function ClickHistory({
     // Asked for a page past the end (clicks aged out of the range): fetch the last real one.
     // Adjusting state while rendering is React's recommended alternative to an effect here.
     if (data && requested > pages - 1) setPaging({ base, page: pages - 1 });
+    // BusyButton, so paging by keyboard keeps its place as pages load and at either end.
     const goTo = (next: number) =>
         setPaging({ base, page: Math.min(Math.max(next, 0), pages - 1) });
     const first = page * size + 1;
@@ -773,43 +775,39 @@ export function ClickHistory({
                     </div>
                     {pages > 1 && (
                         <div className="pager-buttons">
-                            <button
-                                type="button"
+                            <BusyButton
                                 className="button small"
                                 disabled={page === 0 || loading}
                                 onClick={() => goTo(0)}
                                 aria-label="Newest page"
                             >
                                 «
-                            </button>
-                            <button
-                                type="button"
+                            </BusyButton>
+                            <BusyButton
                                 className="button small"
                                 disabled={page === 0 || loading}
                                 onClick={() => goTo(page - 1)}
                             >
                                 Newer
-                            </button>
+                            </BusyButton>
                             <span className="pager-page">
                                 Page {formatCount(page + 1)} of {formatCount(pages)}
                             </span>
-                            <button
-                                type="button"
+                            <BusyButton
                                 className="button small"
                                 disabled={page >= pages - 1 || loading}
                                 onClick={() => goTo(page + 1)}
                             >
                                 Older
-                            </button>
-                            <button
-                                type="button"
+                            </BusyButton>
+                            <BusyButton
                                 className="button small"
                                 disabled={page >= pages - 1 || loading}
                                 onClick={() => goTo(pages - 1)}
                                 aria-label="Oldest page"
                             >
                                 »
-                            </button>
+                            </BusyButton>
                         </div>
                     )}
                 </nav>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { Link, WebhookEndpoint } from '../../../shared/types.ts';
 import { api, ApiRequestError } from '../api.ts';
@@ -22,7 +22,15 @@ export function LinkWebhooks({ link, onClose }: { link: Link; onClose: () => voi
     const toast = useToast();
     const [version, setVersion] = useState(0);
     const [adding, setAdding] = useState(false);
+    const addButton = useRef<HTMLButtonElement>(null);
     const endpoints = useApi(`webhooks:${version}`, () => api.webhooks());
+
+    // Retry moves the focus to the button below the list, which then pushes it down.
+    useEffect(() => {
+        const button = addButton.current;
+        if (!endpoints.loading && button && document.activeElement === button)
+            button.scrollIntoView({ block: 'nearest' });
+    }, [endpoints.loading]);
 
     const toggle = async (endpoint: WebhookEndpoint, on: boolean) => {
         try {
@@ -51,7 +59,22 @@ export function LinkWebhooks({ link, onClose }: { link: Link; onClose: () => voi
 
     return (
         <Dialog title={`Webhooks for /${link.slug}`} onClose={onClose}>
-            {endpoints.error && <p className="error">{endpoints.error.message}</p>}
+            {endpoints.error && (
+                <p className="error">
+                    Couldn’t load webhooks: {endpoints.error.message}{' '}
+                    <button
+                        type="button"
+                        className="button small"
+                        onClick={() => {
+                            setVersion(v => v + 1);
+                            // Retry goes away while it loads.
+                            addButton.current?.focus();
+                        }}
+                    >
+                        Retry
+                    </button>
+                </p>
+            )}
             {list?.length === 0 && (
                 <p className="link-webhooks-intro">
                     A webhook sends {site ? 'this site’s views and events' : 'this link’s clicks'}{' '}
@@ -98,7 +121,12 @@ export function LinkWebhooks({ link, onClose }: { link: Link; onClose: () => voi
                 <a href="/settings" onClick={linkClick}>
                     All webhooks in Settings
                 </a>
-                <button type="button" className="button primary" onClick={() => setAdding(true)}>
+                <button
+                    ref={addButton}
+                    type="button"
+                    className="button primary"
+                    onClick={() => setAdding(true)}
+                >
                     Add webhook
                 </button>
             </div>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type KeyboardEvent, useRef, useState } from 'react';
 
 import type { TopRow } from '../../../shared/types.ts';
 import { api } from '../api.ts';
@@ -50,6 +50,12 @@ export function TopList({
 }: TopListProps) {
     const [tabIndex, setTabIndex] = useState(0);
     const [drilledRow, setDrilledRow] = useState<TopRow | null>(null);
+    const heading = useRef<HTMLHeadingElement>(null);
+    // The row or button that was pressed goes away, so focus moves to what replaced the title.
+    const drillInto = (row: TopRow | null) => {
+        setDrilledRow(row);
+        heading.current?.focus();
+    };
     const drillKey = drilledRow?.value ?? null;
     const tab = tabs[tabIndex] ?? tabs[0];
     const dim =
@@ -69,19 +75,44 @@ export function TopList({
     const rows = current?.rows ?? [];
     const max = Math.max(1, ...rows.map(r => r.clicks));
 
+    // One stop for the Tab key; the arrow keys, Home and End move between tabs.
+    const onTabKey = (event: KeyboardEvent<HTMLDivElement>) => {
+        // Leave browser shortcuts alone, such as Alt+Left to go back.
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
+        const last = tabs.length - 1;
+        const next = {
+            ArrowRight: tabIndex === last ? 0 : tabIndex + 1,
+            ArrowLeft: tabIndex === 0 ? last : tabIndex - 1,
+            Home: 0,
+            End: last
+        }[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        setTabIndex(next);
+        event.currentTarget.querySelectorAll<HTMLElement>('[role=tab]')[next]?.focus();
+    };
+
     return (
         <section className="panel" aria-label={title}>
             <header className="panel-header">
-                <h3>{drillKey === null ? title : `?${drillKey}=`}</h3>
+                <h3 ref={heading} tabIndex={drill ? -1 : undefined}>
+                    {drillKey === null ? title : `?${drillKey}=`}
+                </h3>
                 {drillKey === null ? (
                     tabs.length > 1 && (
-                        <div className="tabs" role="tablist">
+                        <div
+                            className="tabs"
+                            role="tablist"
+                            aria-label={title}
+                            onKeyDown={onTabKey}
+                        >
                             {tabs.map((t, i) => (
                                 <button
                                     key={t.dim}
                                     type="button"
                                     role="tab"
                                     aria-selected={i === tabIndex}
+                                    tabIndex={i === tabIndex ? 0 : -1}
                                     className="tab"
                                     onClick={() => setTabIndex(i)}
                                 >
@@ -91,11 +122,7 @@ export function TopList({
                         </div>
                     )
                 ) : (
-                    <button
-                        type="button"
-                        className="text-button"
-                        onClick={() => setDrilledRow(null)}
-                    >
+                    <button type="button" className="text-button" onClick={() => drillInto(null)}>
                         All params
                     </button>
                 )}
@@ -118,7 +145,7 @@ export function TopList({
                                 aria-pressed={drills || !canFilter ? undefined : isActive(dim, row)}
                                 title={`${row.clicks} clicks, ${row.visitors} unique visitors`}
                                 onClick={e => {
-                                    if (drills) setDrilledRow(row);
+                                    if (drills) drillInto(row);
                                     else onSelect(dim, row, e.shiftKey);
                                 }}
                             >

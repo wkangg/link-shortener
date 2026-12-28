@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { eventName } from '../../../shared/events.ts';
 import type { WebhookEndpoint } from '../../../shared/types.ts';
@@ -21,6 +21,8 @@ export function WebhooksSection() {
     const [open, setOpen] = useState<Open | null>(null);
     const endpoints = useApi(`webhooks:${version}`, () => api.webhooks(), 'webhooks');
     const reload = () => setVersion(v => v + 1);
+    const addButton = useRef<HTMLButtonElement>(null);
+    const heading = useRef<HTMLHeadingElement>(null);
 
     const act = async (run: () => Promise<unknown>, done: string) => {
         try {
@@ -34,14 +36,31 @@ export function WebhooksSection() {
 
     return (
         <section>
-            <h2>Webhooks</h2>
+            <h2 ref={heading} tabIndex={-1}>
+                Webhooks
+            </h2>
             <p>
                 Send clicks, and what visitors do on your sites, somewhere else as they happen: a
                 Discord channel, or any URL that accepts JSON (Zapier, n8n, your own server). Each
                 endpoint has its own filters, and failed deliveries are retried for about a day.
             </p>
 
-            {endpoints.error && <p className="error">{endpoints.error.message}</p>}
+            {endpoints.error && (
+                <p className="error">
+                    Couldn’t load webhooks: {endpoints.error.message}{' '}
+                    <button
+                        type="button"
+                        className="button small"
+                        onClick={() => {
+                            reload();
+                            // Retry goes away while it loads.
+                            heading.current?.focus();
+                        }}
+                    >
+                        Retry
+                    </button>
+                </p>
+            )}
             {endpoints.data && endpoints.data.length > 0 && (
                 <ul className="webhook-list">
                     {endpoints.data.map(endpoint => (
@@ -77,14 +96,25 @@ export function WebhooksSection() {
                                     }
                                 })()
                             }
-                            onDelete={() =>
-                                void act(() => api.deleteWebhook(endpoint.id), 'Webhook deleted')
+                            onDelete={row =>
+                                void act(async () => {
+                                    await api.deleteWebhook(endpoint.id);
+                                    // The row is about to go. If the focus is still in it, that
+                                    // moves on to the row that takes its place, which needs no scrolling.
+                                    if (!row?.contains(document.activeElement)) return;
+                                    const next =
+                                        row.nextElementSibling ?? row.previousElementSibling;
+                                    (next instanceof HTMLElement ? next : addButton.current)?.focus(
+                                        { preventScroll: row.nextElementSibling !== null }
+                                    );
+                                }, 'Webhook deleted')
                             }
                         />
                     ))}
                 </ul>
             )}
             <button
+                ref={addButton}
                 type="button"
                 className="button small"
                 onClick={() => setOpen({ kind: 'editor', endpoint: null })}
@@ -95,7 +125,13 @@ export function WebhooksSection() {
             {open?.kind === 'editor' && (
                 <WebhookEditor
                     endpoint={open.endpoint}
-                    onClose={() => setOpen(null)}
+                    onClose={() => {
+                        setOpen(null);
+                        // After showing the secret, which replaced the dialog this opened. Not
+                        // after an edit: Safari has the focus on the page then, far from here.
+                        if (!open.endpoint && document.activeElement === document.body)
+                            addButton.current?.focus();
+                    }}
                     onSaved={reload}
                 />
             )}
@@ -122,7 +158,7 @@ interface WebhookRowProps {
     onToggle: (enabled: boolean) => void;
     onTest: () => void;
     onRotate: () => void;
-    onDelete: () => void;
+    onDelete: (row: HTMLElement | null) => void;
 }
 
 /** "Clicks", "Clicks, Started checkout and 2 more events". */
@@ -172,7 +208,14 @@ function health(endpoint: WebhookEndpoint): { text: string; tone: 'ok' | 'warn' 
 
 function WebhookRow(props: WebhookRowProps) {
     const { endpoint } = props;
+    const row = useRef<HTMLLIElement>(null);
     const [confirm, setConfirm] = useState<'delete' | 'rotate' | null>(null);
+    // The question last asked, whose button takes the focus back when it's answered.
+    const [asked, setAsked] = useState<'delete' | 'rotate' | null>(null);
+    const ask = (question: 'delete' | 'rotate') => {
+        setConfirm(question);
+        setAsked(question);
+    };
     const status = health(endpoint);
     const { pending, delivered, skipped, failed } = endpoint.counts;
     const filters = [
@@ -182,7 +225,7 @@ function WebhookRow(props: WebhookRowProps) {
     ].filter(Boolean);
 
     return (
-        <li className="webhook">
+        <li className="webhook" ref={row} tabIndex={-1}>
             <div className="webhook-head">
                 <div className="webhook-title">
                     <strong>{endpoint.description ?? KIND_LABELS[endpoint.kind]}</strong>
@@ -219,13 +262,18 @@ function WebhookRow(props: WebhookRowProps) {
                         className={confirm === 'delete' ? 'button small danger' : 'button small'}
                         onClick={() => {
                             setConfirm(null);
-                            if (confirm === 'delete') props.onDelete();
+                            if (confirm === 'delete') props.onDelete(row.current);
                             else props.onRotate();
                         }}
                     >
                         {confirm === 'delete' ? 'Delete' : 'Rotate secret'}
                     </button>
-                    <button type="button" className="button small" onClick={() => setConfirm(null)}>
+                    <button
+                        type="button"
+                        className="button small"
+                        autoFocus
+                        onClick={() => setConfirm(null)}
+                    >
                         Cancel
                     </button>
                 </span>
@@ -249,7 +297,8 @@ function WebhookRow(props: WebhookRowProps) {
                         <button
                             type="button"
                             className="text-button"
-                            onClick={() => setConfirm('rotate')}
+                            autoFocus={asked === 'rotate'}
+                            onClick={() => ask('rotate')}
                         >
                             Rotate secret
                         </button>
@@ -257,7 +306,8 @@ function WebhookRow(props: WebhookRowProps) {
                     <button
                         type="button"
                         className="text-button danger"
-                        onClick={() => setConfirm('delete')}
+                        autoFocus={asked === 'delete'}
+                        onClick={() => ask('delete')}
                     >
                         Delete
                     </button>

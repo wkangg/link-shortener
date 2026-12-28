@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { linkPath } from '../../../shared/linkPath.ts';
 import {
@@ -10,6 +10,7 @@ import {
 } from '../../../shared/search.ts';
 import type { LinkKind, LinkListResponse, LinkWithStats } from '../../../shared/types.ts';
 import { api, ApiRequestError, localTime } from '../api.ts';
+import { BusyButton } from '../components/BusyButton.tsx';
 import { CreateBar } from '../components/CreateBar.tsx';
 import { LinkActions } from '../components/LinkActions.tsx';
 import { SearchBox, type SearchSyntax } from '../components/SearchBox.tsx';
@@ -115,8 +116,28 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
     );
     const tags = useApi(`tags|${version}`, () => api.tags(), 'tags');
 
+    // The tag filtered by stays listed once nothing has it any more, so it can be turned off.
+    const shownTags = [...(tags.data ?? [])];
+    if (tag !== null && !shownTags.some(t => t.tag === tag)) shownTags.push({ tag, count: 0 });
+
+    // Where the focus goes if a refresh removes what had it: "Show more" makes way for the
+    // first link it added, and a link that's deleted or filtered out for the one after it.
+    const list = useRef<HTMLUListElement>(null);
+    const heading = useRef<HTMLHeadingElement>(null);
+    const focusRow = useRef<number | null>(null);
+    useEffect(() => {
+        if (loading || tags.loading || focusRow.current === null) return;
+        const rows = list.current?.querySelectorAll<HTMLElement>('.row-link') ?? [];
+        const row = rows[Math.min(focusRow.current, rows.length - 1)];
+        focusRow.current = null;
+        if (document.activeElement === document.body) (row ?? heading.current)?.focus();
+    }, [loading, tags.loading]);
+
     return (
         <main className="page">
+            <h1 className="visually-hidden" ref={heading} tabIndex={-1}>
+                {site ? 'Pixels' : 'Links'}
+            </h1>
             <CreateBar
                 kind={kind}
                 shortOrigin={shortOrigin}
@@ -156,17 +177,20 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
                 </label>
             </div>
 
-            {(tags.data?.length ?? 0) > 0 && (
+            {shownTags.length > 0 && (
                 <ul className="chips tag-filter" aria-label="Filter by tag">
-                    {tags.data?.map(t => (
+                    {shownTags.map(t => (
                         <li key={t.tag}>
                             <button
                                 type="button"
                                 className="chip"
                                 aria-pressed={tag === t.tag}
-                                onClick={() =>
-                                    setTag(current => (current === t.tag ? null : t.tag))
-                                }
+                                onClick={e => {
+                                    // One that no link has any more goes away once it's off.
+                                    if (tag === t.tag && document.activeElement === e.currentTarget)
+                                        focusRow.current = 0;
+                                    setTag(current => (current === t.tag ? null : t.tag));
+                                }}
                             >
                                 {t.tag} <span className="muted">{t.count}</span>
                             </button>
@@ -178,7 +202,15 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
             {error && (
                 <p className="error">
                     Couldn’t load {site ? 'pixels' : 'links'}: {error.message}{' '}
-                    <button type="button" className="button" onClick={refresh}>
+                    <button
+                        type="button"
+                        className="button"
+                        onClick={() => {
+                            // Retry goes away while it loads.
+                            focusRow.current = 0;
+                            refresh();
+                        }}
+                    >
                         Retry
                     </button>
                 </p>
@@ -193,28 +225,33 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
                 </p>
             )}
 
-            <ul className="link-list">
-                {data?.links.map(link => (
+            <ul className="link-list" ref={list}>
+                {data?.links.map((link, i) => (
                     <LinkRow
                         key={link.id}
                         link={link}
                         host={hostOf(shortOrigin)}
                         now={now}
                         onTag={setTag}
-                        onChanged={refresh}
+                        onChanged={() => {
+                            focusRow.current = i;
+                            refresh();
+                        }}
                     />
                 ))}
             </ul>
 
             {data && data.total > data.links.length && (
-                <button
-                    type="button"
+                <BusyButton
                     className="button load-more"
                     disabled={loading}
-                    onClick={() => setLimit(l => l + PAGE)}
+                    onClick={() => {
+                        focusRow.current = data.links.length;
+                        setLimit(l => l + PAGE);
+                    }}
                 >
                     Show more ({data.total - data.links.length} left)
-                </button>
+                </BusyButton>
             )}
         </main>
     );

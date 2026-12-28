@@ -3,6 +3,7 @@ import { type FormEvent, useState } from 'react';
 import type { Link, LinkKind } from '../../../shared/types.ts';
 import { api, ApiRequestError } from '../api.ts';
 import { hostOf } from '../format.ts';
+import { BusyButton } from './BusyButton.tsx';
 import { useToast } from './Toast.tsx';
 
 interface CreateBarProps {
@@ -28,6 +29,7 @@ export function CreateBar({
 
     const submit = async (event: FormEvent) => {
         event.preventDefault();
+        if (busy) return;
         setBusy(true);
         setError(null);
         try {
@@ -93,10 +95,14 @@ export function CreateBar({
                     onChange={e => setSlug(e.target.value)}
                 />
             </label>
-            <button type="submit" className="button primary" disabled={busy}>
+            <BusyButton type="submit" className="button primary" disabled={busy}>
                 {site ? 'Add pixel' : 'Shorten'}
-            </button>
-            {error && <p className="error create-error">{error}</p>}
+            </BusyButton>
+            {error && (
+                <p className="error create-error" role="alert">
+                    {error}
+                </p>
+            )}
         </form>
     );
 }

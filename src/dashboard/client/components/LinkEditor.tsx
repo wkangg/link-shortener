@@ -3,6 +3,7 @@ import { type FormEvent, useRef, useState } from 'react';
 import type { Link, RedirectType, TrackMode } from '../../../shared/types.ts';
 import { api, ApiRequestError } from '../api.ts';
 import { hostOf } from '../format.ts';
+import { BusyButton } from './BusyButton.tsx';
 import { Dialog, DialogClose, type DialogHandle } from './Dialog.tsx';
 
 const UTM_FIELDS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'] as const;
@@ -71,7 +72,8 @@ export function LinkEditor({
     const [utm, setUtm] = useState(() => utmOf(link.url));
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [saving, setSaving] = useState(false);
-    const [confirmDelete, setConfirmDelete] = useState(false);
+    // null until first asked, so "Delete link" only takes focus when coming back from "Keep".
+    const [confirmDelete, setConfirmDelete] = useState<boolean | null>(null);
     const dialog = useRef<DialogHandle>(null);
     // The slug the editor opened with. After a save that renames it, the parent's refresh
     // can land while the editor is still fading out, and the heading shouldn't change then.
@@ -331,7 +333,11 @@ export function LinkEditor({
                         </span>
                     </label>
                 )}
-                {errors.form && <p className="error">{errors.form}</p>}
+                {errors.form && (
+                    <p className="error" role="alert">
+                        {errors.form}
+                    </p>
+                )}
                 <div className="button-row spread">
                     {confirmDelete ? (
                         <span className="confirm">
@@ -349,6 +355,7 @@ export function LinkEditor({
                             <button
                                 type="button"
                                 className="button"
+                                autoFocus
                                 onClick={() => setConfirmDelete(false)}
                             >
                                 Keep
@@ -358,6 +365,7 @@ export function LinkEditor({
                         <button
                             type="button"
                             className="text-button danger"
+                            autoFocus={confirmDelete === false}
                             disabled={saving}
                             onClick={() => setConfirmDelete(true)}
                         >
@@ -366,9 +374,9 @@ export function LinkEditor({
                     )}
                     <span className="button-row">
                         <DialogClose className="button">Cancel</DialogClose>
-                        <button type="submit" className="button primary" disabled={saving}>
+                        <BusyButton type="submit" className="button primary" disabled={saving}>
                             {saving ? 'Saving…' : 'Save changes'}
-                        </button>
+                        </BusyButton>
                     </span>
                 </div>
             </form>

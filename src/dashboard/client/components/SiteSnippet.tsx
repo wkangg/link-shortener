@@ -25,6 +25,7 @@ export function SiteSnippet({ site, shortOrigin, onChanged, onClose }: SiteSnipp
     const noscript = noscriptSnippet(shortOrigin, site.slug);
 
     const togglePixel = async (on: boolean) => {
+        if (saving) return;
         setSaving(true);
         try {
             const updated = await api.updateLink(site.id, { emailImage: on });
@@ -88,7 +89,8 @@ export function SiteSnippet({ site, shortOrigin, onChanged, onClose }: SiteSnipp
                     <input
                         type="checkbox"
                         checked={emailImage}
-                        disabled={saving}
+                        // Not `disabled`, which would take the keyboard focus off it.
+                        aria-disabled={saving || undefined}
                         onChange={e => void togglePixel(e.target.checked)}
                     />
                     <span>

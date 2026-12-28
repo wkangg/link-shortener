@@ -44,6 +44,9 @@ const MIN_DRAG_PX = 4;
 
 const hourFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric' });
 const dayFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+/** 1,250,000 as "1.25M": the y axis is 44 px wide, which fits five digits at most. */
+const compactFmt = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 2 });
+const yLabel = (n: number) => (n < 100_000 ? String(n) : compactFmt.format(n));
 const tooltipHour = new Intl.DateTimeFormat(undefined, {
     month: 'short',
     day: 'numeric',
@@ -209,7 +212,7 @@ export function Chart({
                         ...axis,
                         size: 44,
                         values: (_u, ticks) =>
-                            ticks.map(t => (Number.isInteger(t) ? String(t) : ''))
+                            ticks.map(t => (Number.isInteger(t) ? yLabel(t) : ''))
                     }
                 ],
                 series: [
@@ -243,7 +246,8 @@ export function Chart({
                                 })
                             );
                             const left = u.valToPos(x, 'x');
-                            tip.style.transform = `translateX(${Math.min(left, el.clientWidth - 180)}px)`;
+                            const room = Math.max(0, el.clientWidth - tip.offsetWidth);
+                            tip.style.transform = `translateX(${Math.min(left, room)}px)`;
                         }
                     ],
                     setSelect: [

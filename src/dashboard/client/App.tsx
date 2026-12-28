@@ -58,6 +58,9 @@ export function App() {
                 <h1 className="page-title">Can’t reach the API</h1>
                 <p className="error">{config.error.message}</p>
                 <p>If you just signed in, reload the page.</p>
+                <button type="button" className="button" onClick={() => location.reload()}>
+                    Reload
+                </button>
             </main>
         );
     }

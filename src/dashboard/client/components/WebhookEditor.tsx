@@ -1,9 +1,10 @@
-import { type FormEvent, useId, useMemo, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { isDiscordWebhookUrl } from '../../../shared/discord.ts';
 import { EVENT_NAMES } from '../../../shared/events.ts';
 import { DEFAULT_WEBHOOK_FILTER, type WebhookEndpoint } from '../../../shared/types.ts';
 import { api, ApiRequestError } from '../api.ts';
+import { BusyButton } from './BusyButton.tsx';
 import { Dialog, DialogClose, type DialogHandle } from './Dialog.tsx';
 import { LinkPicker, type PickedLink } from './LinkPicker.tsx';
 import { clickSyntax, SearchBox, type SearchSyntax } from './SearchBox.tsx';
@@ -65,10 +66,25 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
     // Closes the animated way after a save, like Cancel.
     const dialog = useRef<DialogHandle>(null);
 
+    // The dialog can be taller than the screen, with the field far above the save button.
+    // The focus goes along, to the field or the error itself. Someone who moved on while it
+    // was saving is left where they are.
+    const form = useRef<HTMLFormElement>(null);
+    const savedFrom = useRef<Element | null>(null);
+    useEffect(() => {
+        const alert = form.current?.querySelector('[role=alert]');
+        if (!alert || document.activeElement !== savedFrom.current) return;
+        const target = alert.closest('.field')?.querySelector('input') ?? alert;
+        if (target instanceof HTMLElement) target.focus({ preventScroll: true });
+        alert.scrollIntoView({ block: 'center' });
+    }, [errors]);
+
     const kind = endpoint?.kind ?? (isDiscordWebhookUrl(url.trim()) ? 'discord' : 'standard');
 
     const save = async (event: FormEvent) => {
         event.preventDefault();
+        if (saving) return;
+        savedFrom.current = document.activeElement;
         setSaving(true);
         setErrors({});
         const fields = {
@@ -127,7 +143,7 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
             onClose={onClose}
             wide
         >
-            <form className="editor" onSubmit={e => void save(e)}>
+            <form ref={form} className="editor" onSubmit={e => void save(e)}>
                 <label className="field">
                     <span>
                         URL{' '}
@@ -147,7 +163,9 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
                         onChange={e => setUrl(e.target.value)}
                     />
                     {errors.url ? (
-                        <small className="field-error">{errors.url}</small>
+                        <small className="field-error" role="alert">
+                            {errors.url}
+                        </small>
                     ) : (
                         <small className="muted">
                             {kind === 'discord'
@@ -206,7 +224,9 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
                                 onChange={e => setCustomEvents(e.target.value)}
                             />
                             {errors.siteEvents && (
-                                <small className="field-error">{errors.siteEvents}</small>
+                                <small className="field-error" role="alert">
+                                    {errors.siteEvents}
+                                </small>
                             )}
                         </label>
                         {siteEvents.length > 0 && (
@@ -252,7 +272,9 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
                                     onChange={e => setTags(e.target.value)}
                                 />
                                 {errors.tags && (
-                                    <small className="field-error">{errors.tags}</small>
+                                    <small className="field-error" role="alert">
+                                        {errors.tags}
+                                    </small>
                                 )}
                             </label>
                             {links.length === 0 && !tags.trim() && (
@@ -276,7 +298,7 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
                         />
                     </div>
                     {errors.filter ? (
-                        <small className="field-error" id={filterErrorId}>
+                        <small className="field-error" role="alert" id={filterErrorId}>
                             {errors.filter}
                         </small>
                     ) : (
@@ -306,14 +328,18 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
                         </small>
                     </span>
                 </label>
-                {formError && <p className="error">{formError}</p>}
+                {formError && (
+                    <p className="error" role="alert" tabIndex={-1}>
+                        {formError}
+                    </p>
+                )}
                 <div className="button-row spread">
                     <span />
                     <span className="button-row">
                         <DialogClose className="button">Cancel</DialogClose>
-                        <button type="submit" className="button primary" disabled={saving}>
+                        <BusyButton type="submit" className="button primary" disabled={saving}>
                             {saving ? 'Saving…' : endpoint ? 'Save changes' : 'Add webhook'}
-                        </button>
+                        </BusyButton>
                     </span>
                 </div>
             </form>

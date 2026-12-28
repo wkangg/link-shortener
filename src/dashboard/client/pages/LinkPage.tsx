@@ -27,6 +27,7 @@ export function LinkPage({
     const toast = useToast();
     const [version, setVersion] = useState(0);
     const [webhooksOpen, setWebhooksOpen] = useState(false);
+    const webhooksButton = useRef<HTMLButtonElement>(null);
     // The archived state the last toggle started from, so only the label that replaces it
     // animates in: not the old one while the refresh is in flight, and not on load.
     const [toggledFrom, setToggledFrom] = useState<boolean | null>(null);
@@ -60,7 +61,16 @@ export function LinkPage({
                 <p className="error">
                     {missing
                         ? 'This doesn’t exist any more.'
-                        : `Couldn’t load this: ${error.message}`}
+                        : `Couldn’t load this: ${error.message}`}{' '}
+                    {!missing && (
+                        <button
+                            type="button"
+                            className="button"
+                            onClick={() => setVersion(v => v + 1)}
+                        >
+                            Retry
+                        </button>
+                    )}
                 </p>
                 <a href="/" onClick={linkClick}>
                     Back to the overview
@@ -157,6 +167,7 @@ export function LinkPage({
                         }}
                     />
                     <button
+                        ref={webhooksButton}
                         type="button"
                         className="text-button"
                         onClick={() => setWebhooksOpen(true)}
@@ -183,7 +194,17 @@ export function LinkPage({
             </header>
             <Analytics key={link.id} linkId={link.id} pages={site} />
             {webhooksOpen && (
-                <LinkWebhooks key={link.id} link={link} onClose={() => setWebhooksOpen(false)} />
+                <LinkWebhooks
+                    // Unlike Analytics' key, which is its sibling.
+                    key={`webhooks-${link.id}`}
+                    link={link}
+                    onClose={() => {
+                        setWebhooksOpen(false);
+                        // After adding one, which replaced the dialog this button opened.
+                        if (document.activeElement === document.body)
+                            webhooksButton.current?.focus();
+                    }}
+                />
             )}
         </main>
     );
