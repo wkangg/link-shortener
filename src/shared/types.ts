@@ -265,6 +265,16 @@ export interface BehaviorResponse {
     buttons: EventRow[];
 }
 
+/** How far sessions got through a chosen sequence of events. */
+export interface FunnelResponse {
+    /** Event names to choose from, most frequent first. */
+    names: string[];
+    /** All sessions, whatever they did. */
+    sessions: number;
+    /** The chosen events in order, each with the sessions that got at least this far. */
+    steps: { name: string; sessions: number }[];
+}
+
 /** One click in the per-request history, newest first. */
 export interface ClickHistoryRow {
     id: number;

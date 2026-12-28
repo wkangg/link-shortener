@@ -4,6 +4,7 @@ import type {
     BehaviorResponse,
     ClickHistoryResponse,
     ConfigResponse,
+    FunnelResponse,
     Link,
     LinkKind,
     LinkListResponse,
@@ -119,6 +120,9 @@ interface WebhookInput {
 export const api = {
     behavior: (params: URLSearchParams, signal?: AbortSignal) =>
         getStats<BehaviorResponse>(`/api/stats/behavior?${params}`, signal),
+    /** `params` with a `step` for each event, in order. */
+    funnel: (params: URLSearchParams, signal?: AbortSignal) =>
+        getStats<FunnelResponse>(`/api/stats/funnel?${params}`, signal),
     config: () => getJson<ConfigResponse>('/api/config'),
     about: () => getJson<AboutResponse>('/api/about'),
     linkSuggestions: (params: URLSearchParams) =>

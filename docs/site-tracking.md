@@ -102,4 +102,13 @@ The pixel dashboard groups sessions by the **first recorded page** on that pixel
 
 Only recorded views in the same session on the same pixel can be connected. Missing page reports, blocked storage or a new session can break attribution. The report uses existing page views and events and collects nothing extra.
 
+## Custom funnels
+
+The **Funnel** panel on a pixel's page counts sessions that did up to 10 events in the order you choose, such as `product_viewed`, `product_added_to_cart`, then `checkout_started`. Each step shows how many sessions reached it, the share of all sessions and of the previous step, and how many dropped off. The list offers the 200 most frequent events that match the filters.
+
+- **Order.** Other events can happen in between. Choosing an event twice needs it to happen twice. Events at the same millisecond count in the order they were stored.
+- **Missing steps.** A session that skips a step stops at the one before it, even if it did the later ones.
+- **Sessions.** Steps can be on different pages, but not in different sessions or on different pixels. Views that never reported a session are left out, so a step can be lower than in the Events panel.
+- **Filters.** Unlike Campaign conversions, only events on page views that match the date range and search count. To filter whole visits, search for `event:` or `session:`.
+
 [Back to the README](../README.md)

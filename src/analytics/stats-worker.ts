@@ -8,7 +8,8 @@ import { BadQueryError, Stats } from './stats.ts';
 
 declare const self: Worker;
 
-export type StatsMethod = 'summary' | 'behavior' | 'timeseries' | 'top' | 'suggest' | 'history';
+export type StatsMethod =
+    'summary' | 'behavior' | 'funnel' | 'timeseries' | 'top' | 'suggest' | 'history';
 export type StatsInit = { file: string; abuseMinScore: number };
 export type StatsRequest = { id: number } & (
     { method: StatsMethod; args: unknown[] } | { method: 'linkPage'; args: [ListOptions, string] }
