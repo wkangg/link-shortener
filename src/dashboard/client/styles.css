@@ -407,7 +407,7 @@ input::placeholder {
 }
 
 /* Darken rather than lighten on hover, so the white text keeps its contrast. */
-.button.primary:hover {
+.button.primary:where(:not([aria-disabled='true'])):hover {
     filter: brightness(0.92);
 }
 
