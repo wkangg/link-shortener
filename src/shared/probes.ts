@@ -1,4 +1,4 @@
-// What the device-signals page probes for (see redirect/interstitial.ts), and how
+// What the device-signals page probes for (see redirect/interstitial.client.ts), and how
 // to read the compact strings it reports back. The browser sends one digit per
 // entry, in this order, so entries are only ever appended: reordering changes
 // every fingerprint and misreads stored clicks.
