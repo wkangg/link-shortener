@@ -76,7 +76,17 @@ const batch = (events: unknown[]) =>
     JSON.stringify({ v: 'view-1', s: 'sess-1', d: 1234.4, e: events });
 
 // Run the scripts served by the redirect handler on one page, without a network.
-function trackedPage(early: unknown[], options: { beaconBudget?: number; blocked?: boolean } = {}) {
+function trackedPage(
+    early: unknown[],
+    options: {
+        beaconBudget?: number;
+        blocked?: boolean;
+        host?: string;
+        noKeepalive?: boolean;
+    } = {}
+) {
+    const host = options.host ?? 'shop.example';
+    const sentBy: string[] = [];
     const storage = new Map<string, string>();
     const reports: EventBatch[] = [];
     const hides: (() => void)[] = [];
@@ -110,6 +120,9 @@ function trackedPage(early: unknown[], options: { beaconBudget?: number; blocked
         TextEncoder,
         Date: { now: () => now },
         performance: { now: () => now },
+        URL,
+        location: { hostname: host, href: `https://${host}/cart` },
+        Request: { prototype: options.noKeepalive ? {} : { keepalive: false } },
         localStorage: options.blocked
             ? undefined
             : {
@@ -121,19 +134,27 @@ function trackedPage(early: unknown[], options: { beaconBudget?: number; blocked
                 const bytes = Buffer.byteLength(body);
                 if (bytes > budget) return false;
                 budget -= bytes;
+                sentBy.push('beacon');
                 receive(url, body);
                 return true;
             }
         },
         fetch(url: string, request: { body: string; keepalive?: boolean }) {
             // A keepalive fetch has the same pending byte budget as sendBeacon.
-            if (!request.keepalive) receive(url, request.body);
+            if (request.keepalive) {
+                const bytes = Buffer.byteLength(request.body);
+                if (bytes > budget) return Promise.reject(new TypeError('Failed to fetch'));
+                budget -= bytes;
+            }
+            sentBy.push(request.keepalive ? 'keepalive fetch' : 'fetch');
+            receive(url, request.body);
             return Promise.resolve();
         }
     };
     return {
         storage,
         reports,
+        sentBy,
         load(script: string) {
             runInNewContext(script, context);
             return window.pixelq as {
@@ -238,21 +259,49 @@ describe('site events', () => {
         expect(new Set(blocked.reports.map(r => r.session)).size).toBe(2);
     });
 
-    test('replay still sends every batch when the beacon budget fills', async () => {
-        const { get } = setup({ shop: SITE, blog: { ...SITE, id: 12 } });
-        const page = trackedPage([], { beaconBudget: 65536 });
-        const api = page.load(await get('/_/t/shop.js').text());
-        const labels = Array.from({ length: 40 }, (_, i) => String(i));
-        for (const label of labels) {
-            api.push(['seen', { label, text: 'x'.repeat(1900) }]);
+    for (const host of ['s.example', 'shop.example']) {
+        test(`replay still sends every batch from ${host} when the pending byte budget fills`, async () => {
+            const { get } = setup({ shop: SITE, blog: { ...SITE, id: 12 } });
+            const page = trackedPage([], { beaconBudget: 65536, host });
+            const api = page.load(await get('/_/t/shop.js').text());
+            const labels = Array.from({ length: 40 }, (_, i) => String(i));
+            for (const label of labels) {
+                api.push(['seen', { label, text: 'x'.repeat(1900) }]);
+                page.flush();
+            }
+            page.load(await get('/_/t/blog.js').text());
             page.flush();
-        }
-        page.load(await get('/_/t/blog.js').text());
-        page.flush();
-        const replay = page.reports
-            .filter(r => r.view === api.viewFor('blog'))
-            .flatMap(r => r.events);
-        expect(replay.map(e => e.label)).toEqual(labels);
+            await Bun.sleep(0);
+            const replay = page.reports
+                .filter(r => r.view === api.viewFor('blog'))
+                .flatMap(r => r.events);
+            // A refused fetch is tried again after the ones that went through.
+            expect(new Set(replay.map(e => e.label))).toEqual(new Set(labels));
+            expect(replay).toHaveLength(labels.length);
+            expect(page.sentBy).toContain('fetch');
+        });
+    }
+
+    test.each([
+        ['same host', 's.example', 'same-origin', 'beacon'],
+        ['same host, no header', 's.example', null, 'beacon'],
+        ['same site', 'shop.example', 'same-site', 'beacon'],
+        ['another site', 'shop.example', 'cross-site', 'keepalive fetch'],
+        ['another host, no header', 'shop.example', null, 'keepalive fetch'],
+        ['own host whose proxy renames it', 'shop.example', 'same-origin', 'keepalive fetch']
+    ])('%s: %s, Sec-Fetch-Site %s, reports by %s', async (_, host, header, expected) => {
+        const { get } = setup({ shop: SITE });
+        const headers: Record<string, string> = header ? { 'sec-fetch-site': header } : {};
+        const script = await get('/_/t/shop.js', { headers }).text();
+        const sentBy = (noKeepalive: boolean) => {
+            const page = trackedPage([['seen']], { host, noKeepalive });
+            page.load(script);
+            page.flush();
+            return page.sentBy;
+        };
+        expect(sentBy(false)).toEqual([expected]);
+        // Without keepalive, a fetch wouldn't outlive the page.
+        expect(sentBy(true)).toEqual(['beacon']);
     });
 
     test('replay is bounded and events already sent to one pixel do not take up space', async () => {

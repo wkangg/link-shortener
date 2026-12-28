@@ -9,6 +9,7 @@
 // it probes once the page has painted and reports, and the visitor stays put.
 
 import { CODECS, FONTS } from '../shared/probes.ts';
+import { REPORT_JS } from './report.ts';
 
 /** Where the page posts its signals. Not a valid slug, so it can't shadow a link. */
 export const SIGNALS_PATH = '/_/signals';
@@ -31,7 +32,7 @@ const KEY_CODES = [
 ];
 
 // Runs in the visitor's browser. `D` is the destination (null on a tracked site's page,
-// which isn't left), `T` the click token.
+// which isn't left), `T` the click token. `report` comes from report.ts.
 // Every probe is optional: an API that's missing or throws just leaves its field out.
 const SCRIPT = String.raw`(function(){
 var CODECS=${JSON.stringify(CODECS.map(([mime]) => mime))},FONTS=${JSON.stringify(FONTS)},KEYS=${JSON.stringify(KEY_CODES)};
@@ -479,7 +480,7 @@ function send(){
   // Compared with the server's clock when the report arrives.
   s.clock=Date.now();
   var body=JSON.stringify(s);
-  if(!(n.sendBeacon&&n.sendBeacon(P,body)))fetch(P,{method:'POST',body:body,keepalive:true}).catch(function(){});
+  report(P,body);
   if(C&&!document.prerendering)go();
 }
 // Once the refresh rate has its frames (or isn't measured), the synchronous probes can run.
@@ -503,7 +504,7 @@ function cloak(src: string): string {
     );
 }
 
-const CLOAKED_SCRIPT = cloak(SCRIPT);
+const CLOAKED_SCRIPT = cloak(REPORT_JS + SCRIPT);
 
 // Not cloaked on tracked sites: their Content-Security-Policy may not allow eval.
 const PLAIN_SCRIPT = new Bun.Transpiler({ loader: 'js', minifyWhitespace: true }).transformSync(
@@ -556,19 +557,19 @@ export function interstitialHtml(
 <noscript><meta http-equiv="refresh" content="0;url=${href}"></noscript>
 <meta http-equiv="refresh" content="3;url=${href}">
 ${visible}
-<script>var D=${jsString(destination)},T=${jsString(token)},P=${jsString(SIGNALS_PATH)},C=${complete ? 1 : 0};${CLOAKED_SCRIPT}</script>
+<script>var D=${jsString(destination)},T=${jsString(token)},P=${jsString(SIGNALS_PATH)},S=true,C=${complete ? 1 : 0};${CLOAKED_SCRIPT}</script>
 </body></html>`;
 }
 
 /**
  * The script a tracked site's page loads (redirect/handler.ts records the view as it's
  * served). It reports the device signals for `token` to `signalsUrl`, on the short
- * domain. Its variables stay inside one function, so the page's own globals are safe.
+ * domain; `sameSite` is whether that's the page's own site (report.ts). Its variables stay inside one function, so the page's own globals are safe.
  * The probes hold the main thread for a moment, so they start only once the page has
  * loaded and the browser is idle (at most 2 s later), out of the way of the site's own
  * loading and hydration. A visitor who leaves (or hides the page) before then still
  * reports, with nothing but the token, so the view counts as having run JavaScript.
  */
-export function trackerJs(token: string, signalsUrl: string): string {
-    return `(function(){var D=null,T=${jsString(token)},P=${jsString(signalsUrl)},C=0,begun=false;function early(){if(begun)return;begun=true;var b=JSON.stringify({t:T,partial:true});if(!(navigator.sendBeacon&&navigator.sendBeacon(P,b)))fetch(P,{method:'POST',body:b,keepalive:true}).catch(function(){})}addEventListener('pagehide',early);document.addEventListener('freeze',early);document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden')early()});function start(){if(begun)return;begun=true;${PLAIN_SCRIPT}}function r(){if(document.readyState!=='complete')return addEventListener('load',r,{once:true});if(window.requestIdleCallback)requestIdleCallback(start,{timeout:2000});else setTimeout(start,1)}r()})();`;
+export function trackerJs(token: string, signalsUrl: string, sameSite: boolean): string {
+    return `(function(){var D=null,T=${jsString(token)},P=${jsString(signalsUrl)},S=${sameSite},C=0,begun=false;${REPORT_JS}function early(){if(begun)return;begun=true;report(P,JSON.stringify({t:T,partial:true}))}addEventListener('pagehide',early);document.addEventListener('freeze',early);document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden')early()});function start(){if(begun)return;begun=true;${PLAIN_SCRIPT}}function r(){if(document.readyState!=='complete')return addEventListener('load',r,{once:true});if(window.requestIdleCallback)requestIdleCallback(start,{timeout:2000});else setTimeout(start,1)}r()})();`;
 }

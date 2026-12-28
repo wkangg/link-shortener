@@ -57,7 +57,7 @@ test('the collector rolls a visit over at 30 minutes of inactivity, even across 
         view(id, ts, 'reader');
         let now = ts;
         let hide = noop;
-        runInNewContext(collectorJs(id, '/_/events', 'shop'), {
+        runInNewContext(collectorJs(id, '/_/events', 'shop', true), {
             Date: { now: () => now },
             performance: { now: () => now - ts },
             crypto: { getRandomValues: (bytes: Uint8Array) => bytes.fill(++nextId) },

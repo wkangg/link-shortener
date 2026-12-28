@@ -8,6 +8,7 @@ import {
     type SiteEvent
 } from '../shared/events.ts';
 import { SLUG_RE } from '../shared/slug.ts';
+import { REPORT_JS } from './report.ts';
 import { isSecretParam, scrub } from './scrub.ts';
 
 /** Where pages and sites' servers post events. Not a valid slug, so it can't shadow a link. */
@@ -114,8 +115,10 @@ export function parseEvents(body: string, now: number, trusted: boolean): EventB
     };
 }
 
-// Runs in the visitor's browser. V is the view id, U where to report, P the pixel slug.
+// Runs in the visitor's browser. V is the view id, U where to report, P the pixel slug,
+// S whether that's the page's own site (report.ts).
 const SCRIPT = String.raw`
+${REPORT_JS}
 var w=window,d=document,KEY='wksessid',GAP=18e5,IDLE=3e5,CHECK=3e4;
 var q=[],size=0,timer=0,total=0,sent=-1,on=false,mark=performance.now(),input=mark,checked=mark,visit;
 function id(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),function(b){return (b+256).toString(16).slice(1)}).join('')}
@@ -150,19 +153,14 @@ function active(){
   // The time so far, so someone still reading doesn't look like a bounce.
   if(!timer)timer=setTimeout(flush,1000);
 }
-function flush(reason){
+function flush(){
   clearTimeout(timer);timer=0;
   count();
   var ms=Math.round(total),now=Date.now();
   if(!q.length&&ms===sent)return;
   var body=JSON.stringify({v:V,s:visit.id,d:ms,e:q.map(function(e){return {i:e.i,n:e.n,p:e.p,a:now-e.t}})});
   q=[];size=0;sent=ms;
-  if(navigator.sendBeacon&&navigator.sendBeacon(U,body))return;
-  // A refused beacon and a keepalive fetch compete for the same pending bytes.
-  // A hidden tab can still be loading pixels. Reserve keepalive for an actual
-  // page transition, never for a burst of replayed events.
-  var keepalive=!!reason&&(reason.type==='pagehide'||!navigator.sendBeacon);
-  fetch(U,{method:'POST',body:body,mode:'no-cors',keepalive:keepalive}).catch(function(){});
+  report(U,body);
 }
 function prepare(name,props){
   try{
@@ -186,7 +184,7 @@ function add(event,replay){
 function shown(change){
   count();
   on=d.visibilityState==='visible';
-  if(on){input=mark;if(change)visit.touch()}else flush(change);
+  if(on){input=mark;if(change)visit.touch()}else flush();
 }
 function pressed(e){
   if(e.type==='auxclick'&&e.button!==1)return;
@@ -261,6 +259,11 @@ const MIN_SCRIPT = new Bun.Transpiler({ loader: 'js', minifyWhitespace: true }).
  * pressed, time on the page, and what the site queues with `pixelq.push`. A failure
  * (a browser without one of these APIs) never reaches the site's own code.
  */
-export function collectorJs(view: string, eventsUrl: string, slug: string): string {
-    return `(function(V,U,P){try{${MIN_SCRIPT}}catch(e){}})(${JSON.stringify(view)},${JSON.stringify(eventsUrl)},${JSON.stringify(slug.toLowerCase())});`;
+export function collectorJs(
+    view: string,
+    eventsUrl: string,
+    slug: string,
+    sameSite: boolean
+): string {
+    return `(function(V,U,P,S){try{${MIN_SCRIPT}}catch(e){}})(${JSON.stringify(view)},${JSON.stringify(eventsUrl)},${JSON.stringify(slug.toLowerCase())},${sameSite});`;
 }

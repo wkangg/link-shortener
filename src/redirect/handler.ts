@@ -8,6 +8,7 @@ import type { CachedLink, LinkCache } from './cache.ts';
 import { collectorJs, EVENTS_PATH, parseEvents } from './events.ts';
 import { interstitialHtml, SIGNALS_PATH, trackerJs } from './interstitial.ts';
 import type { LinkLookup } from './lookup.ts';
+import { isSameSite } from './report.ts';
 import { scrub } from './scrub.ts';
 
 export interface RedirectHandlerOptions {
@@ -240,7 +241,10 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         if (!token) return javascript('');
         const signals = signalsUrlFor(req);
         const events = signals.slice(0, -SIGNALS_PATH.length) + EVENTS_PATH;
-        return javascript(`${trackerJs(token, signals)}\n${collectorJs(token, events, slug)}`);
+        const sameSite = isSameSite(req);
+        return javascript(
+            `${trackerJs(token, signals, sameSite)}\n${collectorJs(token, events, slug, sameSite)}`
+        );
     }
 
     return function handleRedirect(req: Request, server?: PeerInfo): Response | Promise<Response> {
