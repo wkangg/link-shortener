@@ -182,13 +182,12 @@ function pressed(e: MouseEvent) {
     // Not a string on an SVG link.
     const url = typeof el.href === 'string' ? el.href : '';
     const img = el.querySelector<HTMLImageElement>('img[alt]');
-    // Not textContent alone, which includes hidden text.
-    // eslint-disable-next-line unicorn/prefer-dom-node-text-content
-    const text = el.innerText || el.textContent || '';
     const label =
         el.getAttribute('data-track') ||
         el.getAttribute('aria-label') ||
-        text.split(/\s+/).join(' ').trim() ||
+        // Not textContent alone, which includes hidden text.
+        // eslint-disable-next-line unicorn/prefer-dom-node-text-content
+        (el.innerText || el.textContent || '').split(/\s+/).join(' ').trim() ||
         (img && img.alt) ||
         el.title ||
         (url.startsWith('http') ? url.replace(/[?#].*/, '') : el.protocol) ||
@@ -260,7 +259,7 @@ const early = w.pixelq;
 const existing = early as Partial<Queue> | undefined;
 const queue =
     existing && typeof existing.register === 'function' ? (existing as Queue) : makeQueue();
-w.pixelq = queue;
+if (queue !== early) w.pixelq = queue;
 const added = queue.register(P, V, current => {
     visit = current;
     return add;
@@ -278,5 +277,7 @@ if (added) {
     shown();
     flushSoon();
     // Pages queue events in an array until this loads (or forever, if it's blocked).
-    if (Array.isArray(early)) queue.push(...early);
+    if (Array.isArray(early)) {
+        for (const entry of early) queue.push(entry);
+    }
 }
