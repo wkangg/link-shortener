@@ -732,7 +732,7 @@ describe('device tracking', () => {
                     prerendering,
                     addEventListener: noop,
                     createElement: () => ({ style: {} }),
-                    body: { appendChild: noop }
+                    body: { append: noop }
                 },
                 addEventListener: noop,
                 requestAnimationFrame: noop,
@@ -767,7 +767,7 @@ describe('device tracking', () => {
                     visibilityState: 'visible',
                     addEventListener: noop,
                     createElement: () => ({ style: {}, remove: noop }),
-                    body: { appendChild: noop }
+                    body: { append: noop }
                 },
                 addEventListener: noop,
                 getComputedStyle: () => ({}),

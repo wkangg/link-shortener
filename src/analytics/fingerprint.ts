@@ -28,7 +28,7 @@ interface FingerprintParts {
     browserVersion?: string | null;
     /** Available screen size and color depth, e.g. "1920x1040x24". */
     display?: string | null;
-    /** One digit per probed media type: how well it plays (see interstitial.ts). */
+    /** One digit per probed media type: how well it plays (see interstitial.client.ts). */
     codecs?: string | null;
     /** One bit per probed font: installed or not. */
     fonts?: string | null;
