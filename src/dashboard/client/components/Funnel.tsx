@@ -6,7 +6,7 @@ import { api } from '../api.ts';
 import { formatCount } from '../format.ts';
 import { useApi } from '../useApi.ts';
 
-const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 });
+const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumSignificantDigits: 3 });
 
 /** "12.5%"; a dash when there was nobody to convert. */
 const share = (count: number, of: number) => (of === 0 ? '–' : percent.format(count / of));
@@ -37,6 +37,9 @@ export function FunnelTable({
     const reached = counts.slice(0, changed === -1 ? steps.length : changed);
     // Names picked before a filter that leaves them out are still picked.
     const names = [...new Set([...known, ...steps])];
+    // Added by a button and then changed in its row: a picker that adds would add an event for
+    // every arrow key pressed on it.
+    const next = names.find(name => !steps.includes(name)) ?? names[0];
     const options = names.map(name => (
         <option key={name} value={name}>
             {eventName(name)}
@@ -52,7 +55,7 @@ export function FunnelTable({
                     role="region"
                     aria-label="Funnel steps"
                 >
-                    <table className="history-table" data-stale={stale}>
+                    <table className="history-table" aria-busy={stale}>
                         <thead>
                             <tr>
                                 <th scope="col">Step</th>
@@ -127,21 +130,17 @@ export function FunnelTable({
                     </table>
                 </div>
             )}
-            {names.length === 0 ? (
+            {next === undefined ? (
                 <p className="panel-empty">No events yet</p>
             ) : (
                 steps.length < MAX_FUNNEL_STEPS && (
-                    <select
-                        className="funnel-add"
-                        aria-label="Add a step"
-                        value=""
-                        onChange={e => onChange([...steps, e.target.value])}
+                    <button
+                        type="button"
+                        className="button small funnel-add"
+                        onClick={() => onChange([...steps, next])}
                     >
-                        <option value="" disabled>
-                            {steps.length === 0 ? 'Choose the first event…' : 'Add the next event…'}
-                        </option>
-                        {options}
-                    </select>
+                        Add step
+                    </button>
                 )
             )}
         </>

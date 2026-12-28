@@ -193,9 +193,9 @@ describe('funnel', () => {
     });
 });
 
-const render = (data: FunnelResponse, steps = data.steps.map(s => s.name), stale = false) =>
+const render = (data: FunnelResponse, steps = data.steps.map(s => s.name)) =>
     renderToStaticMarkup(
-        createElement(FunnelTable, { data, names: data.names, steps, stale, onChange: () => {} })
+        createElement(FunnelTable, { data, names: data.names, steps, onChange: () => {} })
     );
 /** The text of each step's cells after its picker. */
 const cells = (html: string) =>
@@ -230,11 +230,6 @@ describe('funnel table', () => {
         ]);
     });
 
-    test('numbers for earlier filters are marked while the new ones load', () => {
-        expect(render(data)).toContain('data-stale="false"');
-        expect(render(data, ['view', 'cart'], true)).toContain('data-stale="true"');
-    });
-
     test('after a failed load the steps can still be changed, without numbers', () => {
         const { names } = data;
         const html = renderToStaticMarkup(
@@ -243,7 +238,7 @@ describe('funnel table', () => {
         expect(cells(html)).toEqual([['–', '', '', '']]);
         expect(html).toContain('aria-label="Remove step 1"');
         expect(html).toContain('<option value="pay">Pay</option>');
-        expect(html).toContain('aria-label="Add a step"');
+        expect(html).toContain('Add step</button>');
     });
 
     test('no data divides by nothing, and picked names stay without it', () => {

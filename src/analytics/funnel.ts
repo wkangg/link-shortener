@@ -34,12 +34,14 @@ export function funnel(db: Database, where: Where, steps: string[]): FunnelRespo
 
     const wanted = [...new Set(steps)];
     // A batch's events are stored in the order they happened, so the id settles equal times.
+    // CROSS JOIN: from the site's views to their events, not from every site's events. The +
+    // keeps SQLite from reading the site's every view by session to save some sorting.
     const events = db
         .query<{ link: number; session: string; name: string }, (string | number)[]>(
             `SELECT c.link_id AS link, c.session, e.name
-             FROM clicks c JOIN events e ON e.click_id = c.id
+             FROM clicks c CROSS JOIN events e ON e.click_id = c.id
              WHERE ${scope} AND e.name IN (${wanted.map(() => '?').join(', ')})
-             ORDER BY c.link_id, c.session, e.ts, e.id`
+             ORDER BY +c.link_id, c.session, e.ts, e.id`
         )
         .iterate(...where.params, ...wanted);
     let link: number | undefined;

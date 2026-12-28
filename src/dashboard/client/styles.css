@@ -1298,7 +1298,7 @@ button.tag {
 
 /* Only the numbers: the steps can be changed meanwhile. The delay keeps a quick refresh
    from flickering. */
-.funnel [data-stale='true'] td {
+.funnel [aria-busy='true'] td {
     opacity: 0.5;
     transition: opacity 0s 0.2s;
 }
@@ -1313,10 +1313,6 @@ button.tag {
 .funnel-step select {
     min-width: 0;
     padding-block: 0.3rem;
-}
-
-.funnel .funnel-add {
-    max-width: 22rem;
 }
 
 .funnel .history-scroll + .funnel-add {

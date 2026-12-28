@@ -109,6 +109,6 @@ The **Funnel** panel on a pixel's page counts sessions that did up to 10 events 
 - **Order.** Other events can happen in between. Choosing an event twice needs it to happen twice. Events at the same millisecond count in the order they were stored.
 - **Missing steps.** A session that skips a step stops at the one before it, even if it did the later ones.
 - **Sessions.** Steps can be on different pages, but not in different sessions or on different pixels. Views that never reported a session are left out, so a step can be lower than in the Events panel.
-- **Filters.** As in the other panels, only events on page views that match the date range and search count. To filter whole visits, search for `event:` or `session:`.
+- **Filters.** Unlike Campaign conversions, only events on page views that match the date range and search count. To filter whole visits, search for `event:` or `session:`.
 
 [Back to the README](../README.md)
