@@ -338,7 +338,7 @@ function probe() {
             .join('')
     );
     s.viewport = `${innerWidth}x${innerHeight}`;
-    if (n.languages) s.languages = n.languages.slice(0, 20);
+    if (n.languages) s.languages = tryit(() => [...n.languages].slice(0, 20));
     // Chromium only; TypeScript's DOM types leave it out.
     const { isExtended } = screen as Screen & { isExtended?: boolean };
     if (typeof isExtended === 'boolean') s.multiMonitor = isExtended;
@@ -536,8 +536,10 @@ function probe() {
     });
     if (performance.memory) s.heapLimit = performance.memory.jsHeapSizeLimit;
     // User display settings: default font size, scrollbar width, browser frame.
-    s.fontSize = tryit(() =>
-        Number(getComputedStyle(document.documentElement).fontSize.replace('px', ''))
+    s.fontSize = tryit(
+        () =>
+            Number(getComputedStyle(document.documentElement).fontSize.replace('px', '')) ||
+            undefined
     );
     s.scrollbar = tryit(() => {
         const box = document.createElement('div');
@@ -619,8 +621,9 @@ async function incognito(): Promise<boolean | null> {
         return quota < heap * 2;
     }
     if (!storage.getDirectory) return null;
+    const directory = storage.getDirectory();
     try {
-        await storage.getDirectory();
+        await directory;
         return false;
     } catch {
         return true;
