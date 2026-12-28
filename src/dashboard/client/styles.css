@@ -1501,17 +1501,18 @@ button.tag {
     background: var(--accent-soft);
 }
 
+/* The value leaves a hint up to a third of the row, and a longer hint only gets what's left. */
 .suggestion-label {
+    flex-shrink: 0;
+    max-width: calc(100% - 1rem - min(var(--hint-ch) * 1ch, 33%));
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-family: var(--mono);
 }
 
-/* A long hint (a link's title or address) is cut short rather than pushing the value out. */
 .suggestion-hint {
-    flex-shrink: 0;
-    max-width: 65%;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

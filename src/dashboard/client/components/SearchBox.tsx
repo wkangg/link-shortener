@@ -499,7 +499,12 @@ export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }:
                             onClick={() => accept(s)}
                             onMouseEnter={() => setActive(i)}
                         >
-                            <span className="suggestion-label">{s.label}</span>
+                            <span
+                                className="suggestion-label"
+                                style={{ '--hint-ch': s.hint.length } as CSSProperties}
+                            >
+                                {s.label}
+                            </span>
                             <span className="suggestion-hint">{s.hint}</span>
                         </li>
                     ))}
