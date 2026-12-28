@@ -536,11 +536,11 @@ function probe() {
     });
     if (performance.memory) s.heapLimit = performance.memory.jsHeapSizeLimit;
     // User display settings: default font size, scrollbar width, browser frame.
-    s.fontSize = tryit(
-        () =>
-            Number(getComputedStyle(document.documentElement).fontSize.replace('px', '')) ||
-            undefined
-    );
+    s.fontSize = tryit(() => {
+        const { fontSize } = getComputedStyle(document.documentElement);
+        // Empty in a hidden Firefox iframe.
+        return fontSize ? Number(fontSize.replace('px', '')) : undefined;
+    });
     s.scrollbar = tryit(() => {
         const box = document.createElement('div');
         box.style.cssText = 'position:absolute;top:-999px;width:100px;height:100px;overflow:scroll';
