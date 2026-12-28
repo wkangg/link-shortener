@@ -127,8 +127,10 @@ export function WebhooksSection() {
                     endpoint={open.endpoint}
                     onClose={() => {
                         setOpen(null);
-                        // After showing the secret, which replaced the dialog this opened.
-                        if (document.activeElement === document.body) addButton.current?.focus();
+                        // After showing the secret, which replaced the dialog this opened. Not
+                        // after an edit: Safari has the focus on the page then, far from here.
+                        if (!open.endpoint && document.activeElement === document.body)
+                            addButton.current?.focus();
                     }}
                     onSaved={reload}
                 />

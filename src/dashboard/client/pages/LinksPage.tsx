@@ -185,9 +185,10 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
                                 type="button"
                                 className="chip"
                                 aria-pressed={tag === t.tag}
-                                onClick={() => {
+                                onClick={e => {
                                     // One that no link has any more goes away once it's off.
-                                    if (tag === t.tag) focusRow.current = 0;
+                                    if (tag === t.tag && document.activeElement === e.currentTarget)
+                                        focusRow.current = 0;
                                     setTag(current => (current === t.tag ? null : t.tag));
                                 }}
                             >

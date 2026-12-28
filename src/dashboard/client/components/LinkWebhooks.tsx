@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { Link, WebhookEndpoint } from '../../../shared/types.ts';
 import { api, ApiRequestError } from '../api.ts';
@@ -24,6 +24,13 @@ export function LinkWebhooks({ link, onClose }: { link: Link; onClose: () => voi
     const [adding, setAdding] = useState(false);
     const addButton = useRef<HTMLButtonElement>(null);
     const endpoints = useApi(`webhooks:${version}`, () => api.webhooks());
+
+    // Retry moves the focus to the button below the list, which then pushes it down.
+    useEffect(() => {
+        const button = addButton.current;
+        if (!endpoints.loading && button && document.activeElement === button)
+            button.scrollIntoView({ block: 'nearest' });
+    }, [endpoints.loading]);
 
     const toggle = async (endpoint: WebhookEndpoint, on: boolean) => {
         try {

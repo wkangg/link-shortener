@@ -369,6 +369,10 @@ describe('dashboard on a small screen', () => {
                 await dialog.getByLabel('URL').fill('https://hooks.example');
                 // Has suggestions, which would open over the error.
                 await filter.fill('is:nope ');
+                await page.keyboard.press('Enter');
+                await dialog.getByRole('alert').waitFor();
+                expect(await focused(page)).toBe('Filter clicks');
+                expect(await dialog.getByRole('listbox').count()).toBe(0);
                 await dialog.getByRole('button', { name: 'Add webhook' }).click();
                 await dialog.getByRole('alert').waitFor();
                 expect(await focused(page)).toBe('Filter clicks');
