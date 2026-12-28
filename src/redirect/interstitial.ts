@@ -564,7 +564,8 @@ ${visible}
 /**
  * The script a tracked site's page loads (redirect/handler.ts records the view as it's
  * served). It reports the device signals for `token` to `signalsUrl`, on the short
- * domain; `sameSite` is whether that's the page's own site (report.ts). Its variables stay inside one function, so the page's own globals are safe.
+ * domain; `sameSite` is whether that's the page's own site (report.ts). Its variables stay
+ * inside one function, so the page's own globals are safe.
  * The probes hold the main thread for a moment, so they start only once the page has
  * loaded and the browser is idle (at most 2 s later), out of the way of the site's own
  * loading and hydration. A visitor who leaves (or hides the page) before then still

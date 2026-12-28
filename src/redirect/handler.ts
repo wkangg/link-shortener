@@ -159,7 +159,7 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         const batch = parseEvents(await req.text(), now(), auth !== null);
         if (!batch) return text('Not an event batch', 400);
         if (!(await clicks.pushEvents(batch))) return text('Busy, try again later', 503);
-        return new Response(null, { status: 204, headers: { 'Cache-Control': NO_STORE } });
+        return new Response(null, { status: 204, headers: EMBED_HEADERS });
     }
 
     /** The site with this slug; null for a short link, an unknown slug or an expired site. */
@@ -357,7 +357,11 @@ function parseUrl(value: string, app = false): URL | null {
     }
 }
 
-/** Embedded in other sites' pages, so it opts in to being loaded from them. */
+/**
+ * Used in other sites' pages, so it opts in to being loaded from them. Without the policy, a
+ * page with `Cross-Origin-Embedder-Policy: require-corp` would see its reports as failed and
+ * send them again.
+ */
 const EMBED_HEADERS = {
     'Cache-Control': NO_STORE,
     'Cross-Origin-Resource-Policy': 'cross-origin',
@@ -384,7 +388,7 @@ async function receiveSignals(req: Request, clicks: ClickSink, ts: number): Prom
     // The token is checked against the clicks table at flush time; just find it here.
     const token = /"t":"([\w-]{1,64})"/.exec(body)?.[1];
     if (token) clicks.pushSignals(token, body, ts);
-    return new Response(null, { status: 204, headers: { 'Cache-Control': NO_STORE } });
+    return new Response(null, { status: 204, headers: EMBED_HEADERS });
 }
 
 function interstitial(
