@@ -3,13 +3,13 @@ import { expect, test } from 'bun:test';
 import {
     constants,
     copyFileSync,
-    mkdirSync,
     mkdtempSync,
     readdirSync,
     readFileSync,
     unlinkSync,
     writeFileSync
 } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { ClickBuffer } from '../src/analytics/clicks.ts';
@@ -22,9 +22,7 @@ const script = path.resolve(import.meta.dir, '../scripts/backup.ts');
 
 /** Only the test owns this directory. Even a default relative DB_PATH stays inside it. */
 function fixture() {
-    const data = path.resolve(import.meta.dir, '../data');
-    mkdirSync(data, { recursive: true });
-    const dir = mkdtempSync(path.join(data, 'recovery-'));
+    const dir = mkdtempSync(path.join(tmpdir(), 'shortener-recovery-'));
     const source = path.join(dir, 'source.db');
     return {
         dir,
@@ -177,7 +175,7 @@ test('a failed backup leaves the last good snapshot available with retention set
     expect(readFileSync(good)).toEqual(bytes);
 });
 
-test('failed rebuild rolls back schema, rows and migration record and can retry after reopen', () => {
+test('failed rebuild rolls back schema and rows, leaves no record and can retry after reopen', () => {
     using files = fixture();
     const file = '9999_fixture.sql';
     writeFileSync(
