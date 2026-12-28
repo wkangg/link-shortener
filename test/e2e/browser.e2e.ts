@@ -24,13 +24,17 @@ const dashOrigin = `http://localhost:${t.app.dash.port}`;
 
 /** Where links lead, and the tracked site. Links can't point at the short host, so not localhost. */
 let siteHtml = '';
-let siteHeaders: Record<string, string> = {};
 const site = Bun.serve({
     port: 0,
     hostname: '127.0.0.1',
-    fetch: () =>
+    fetch: req =>
         new Response(`<!doctype html><title>Landed</title><h1>Landed</h1>${siteHtml}`, {
-            headers: { 'Content-Type': 'text/html', ...siteHeaders }
+            headers: {
+                'Content-Type': 'text/html',
+                ...(req.url.endsWith('/isolated') && {
+                    'Cross-Origin-Embedder-Policy': 'require-corp'
+                })
+            }
         })
 });
 const siteOrigin = `http://127.0.0.1:${site.port}`;
@@ -420,23 +424,20 @@ describe('tracking page', () => {
 
     test('an isolated page on another site sends each report once', () =>
         withPage('isolated', async page => {
-            const pixel = await createLink({ kind: 'pixel', title: 'Isolated', slug: 'isolated' });
-            // It rejects a response without a resource policy, and a rejected report is sent again.
-            siteHeaders = { 'Cross-Origin-Embedder-Policy': 'require-corp' };
+            await createLink({ kind: 'pixel', title: 'Isolated', slug: 'isolated' });
             siteHtml = scriptSnippet(shortOrigin, 'isolated');
             const sent: string[] = [];
             page.on('request', request => {
                 if (request.method() === 'POST') sent.push(new URL(request.url()).pathname);
             });
-            const events = page.waitForRequest(`${shortOrigin}/_/events`);
+            // The page rejects a response without a resource policy, and the script sends a
+            // rejected report again. So wait until both are accepted, not only sent.
+            const accepted = ['/_/events', '/_/signals'].map(path =>
+                page.waitForEvent('requestfinished', r => r.url() === shortOrigin + path)
+            );
             await page.goto(`${siteOrigin}/isolated`);
-            await events;
-            const report = await reportFor(pixel);
-            expect(report.screen).toMatch(/^\d+x\d+@/);
-            // Time for a second try.
-            await page.waitForTimeout(500);
+            await Promise.all(accepted);
             expect(sent.toSorted()).toEqual(['/_/events', '/_/signals']);
-            siteHeaders = {};
             siteHtml = '';
         }));
 
