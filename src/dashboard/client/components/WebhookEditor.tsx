@@ -67,9 +67,19 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
     const dialog = useRef<DialogHandle>(null);
 
     // The dialog can be taller than the screen, with the field far above the save button.
+    // The focus goes there too, unless it moved while saving.
     const form = useRef<HTMLFormElement>(null);
+    const savedFrom = useRef<Element | null>(null);
     useEffect(() => {
-        form.current?.querySelector('[role=alert]')?.scrollIntoView({ block: 'center' });
+        const alert = form.current?.querySelector('[role=alert]');
+        if (!alert) return;
+        if (document.activeElement === savedFrom.current) {
+            alert
+                .closest('.field')
+                ?.querySelector<HTMLElement>('input')
+                ?.focus({ preventScroll: true });
+        }
+        alert.scrollIntoView({ block: 'center' });
     }, [errors]);
 
     const kind = endpoint?.kind ?? (isDiscordWebhookUrl(url.trim()) ? 'discord' : 'standard');
@@ -77,6 +87,7 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
     const save = async (event: FormEvent) => {
         event.preventDefault();
         if (saving) return;
+        savedFrom.current = document.activeElement;
         setSaving(true);
         setErrors({});
         const fields = {

@@ -2239,7 +2239,6 @@ input[type='color'] {
 
 .webhook-title {
     display: flex;
-    flex-wrap: wrap;
     align-items: baseline;
     min-width: 0;
 }
@@ -2534,6 +2533,10 @@ input[type='color'] {
 }
 
 @media (max-width: 720px) {
+    .webhook-title {
+        flex-wrap: wrap;
+    }
+
     .topbar {
         flex-wrap: wrap;
         gap: 1rem;

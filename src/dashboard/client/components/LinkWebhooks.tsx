@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import type { Link, WebhookEndpoint } from '../../../shared/types.ts';
 import { api, ApiRequestError } from '../api.ts';
@@ -22,6 +22,7 @@ export function LinkWebhooks({ link, onClose }: { link: Link; onClose: () => voi
     const toast = useToast();
     const [version, setVersion] = useState(0);
     const [adding, setAdding] = useState(false);
+    const addButton = useRef<HTMLButtonElement>(null);
     const endpoints = useApi(`webhooks:${version}`, () => api.webhooks());
 
     const toggle = async (endpoint: WebhookEndpoint, on: boolean) => {
@@ -57,7 +58,11 @@ export function LinkWebhooks({ link, onClose }: { link: Link; onClose: () => voi
                     <button
                         type="button"
                         className="button small"
-                        onClick={() => setVersion(v => v + 1)}
+                        onClick={() => {
+                            setVersion(v => v + 1);
+                            // Retry goes away while it loads.
+                            addButton.current?.focus();
+                        }}
                     >
                         Retry
                     </button>
@@ -109,7 +114,12 @@ export function LinkWebhooks({ link, onClose }: { link: Link; onClose: () => voi
                 <a href="/settings" onClick={linkClick}>
                     All webhooks in Settings
                 </a>
-                <button type="button" className="button primary" onClick={() => setAdding(true)}>
+                <button
+                    ref={addButton}
+                    type="button"
+                    className="button primary"
+                    onClick={() => setAdding(true)}
+                >
                     Add webhook
                 </button>
             </div>

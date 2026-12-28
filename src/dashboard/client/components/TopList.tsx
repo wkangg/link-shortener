@@ -77,6 +77,8 @@ export function TopList({
 
     // One stop for the Tab key; the arrow keys, Home and End move between tabs.
     const onTabKey = (event: KeyboardEvent<HTMLDivElement>) => {
+        // Leave browser shortcuts alone, such as Alt+Left to go back.
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
         const last = tabs.length - 1;
         const next = {
             ArrowRight: tabIndex === last ? 0 : tabIndex + 1,

@@ -69,13 +69,15 @@ export function FilterChips({ search, onChange, fallback }: FilterChipsProps) {
     // not the page. Found by position in the chips the removal leaves (as the next render
     // merges them), since with a repeated term the chip that stays may be the one clicked.
     const buttons = useRef(new Map<string, HTMLButtonElement>());
-    const remove = (chip: ShownChip, button: HTMLButtonElement) => {
+    const remove = (chip: ShownChip, button: HTMLButtonElement, byKeyboard: boolean) => {
         const i = shown.filter(c => !c.leaving).findIndex(c => c.key === chip.key);
         const left = mergeChips(shown, searchChips(chip.rest)).filter(c => !c.leaving);
         const next = left[i] ?? left[i - 1];
         onChange(chip.rest);
         if (document.activeElement !== button) return;
-        (next ? buttons.current.get(next.key) : fallback.current)?.focus();
+        if (next) buttons.current.get(next.key)?.focus();
+        // Not after a mouse click, when the arrow keys should scroll, not change the fallback.
+        else if (byKeyboard) fallback.current?.focus();
     };
 
     return (
@@ -96,7 +98,7 @@ export function FilterChips({ search, onChange, fallback }: FilterChipsProps) {
                         type="button"
                         className="chip mono"
                         aria-label={`Remove filter ${chip.label}`}
-                        onClick={e => remove(chip, e.currentTarget)}
+                        onClick={e => remove(chip, e.currentTarget, e.detail === 0)}
                     >
                         {chip.label}
                         <span aria-hidden="true">×</span>

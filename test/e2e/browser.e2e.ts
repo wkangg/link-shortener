@@ -6,7 +6,13 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
-import { type Browser, type BrowserContextOptions, chromium, type Page } from 'playwright';
+import {
+    type Browser,
+    type BrowserContextOptions,
+    chromium,
+    type Page,
+    type Response
+} from 'playwright';
 
 import { scriptSnippet } from '../../src/dashboard/client/siteSnippet.ts';
 import type { Link } from '../../src/shared/types.ts';
@@ -224,6 +230,9 @@ const focused = (page: Page) =>
 
 const contentWidth = (page: Page) => page.evaluate<number>('document.documentElement.scrollWidth');
 
+/** An error clears as soon as a retry starts, so tests also check that the retry worked. */
+const loaded = (res: Response) => res.ok() && res.url().endsWith('/api/webhooks');
+
 const failWith = (error: string) => ({ status: 503, json: { error } });
 
 describe('dashboard on a small screen', () => {
@@ -340,6 +349,7 @@ describe('dashboard on a small screen', () => {
 
                 const size = await plot.boundingBox();
                 await plot.hover({ position: { x: (size?.width ?? 0) - 2, y: 50 } });
+                await page.locator('.chart-tooltip').waitFor();
                 const tip = await page.locator('.chart-tooltip').boundingBox();
                 const card = await page.locator('.chart').boundingBox();
                 expect((tip?.x ?? 0) + (tip?.width ?? 0)).toBeLessThanOrEqual(
@@ -367,6 +377,11 @@ describe('dashboard on a small screen', () => {
                 const box = await error.boundingBox();
                 expect(box?.y).toBeGreaterThanOrEqual(0);
                 expect(box?.y).toBeLessThan(640);
+                expect(
+                    await dialog
+                        .getByLabel('URL')
+                        .evaluate(el => el === el.ownerDocument.activeElement)
+                ).toBe(true);
             },
             PHONE
         ));
@@ -467,14 +482,16 @@ describe('dashboard keyboard focus', () => {
                 await page.keyboard.press('Enter');
                 expect(await focused(page)).toBe('Delete link');
 
-                const res = await t.api('/api/webhooks', {
-                    method: 'POST',
-                    body: JSON.stringify({
-                        url: 'https://hooks.example/confirm',
-                        description: 'Confirm'
-                    })
-                });
-                expect(res.status).toBe(201);
+                for (const name of ['confirm', 'after']) {
+                    const res = await t.api('/api/webhooks', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                            url: `https://hooks.example/${name}`,
+                            description: name
+                        })
+                    });
+                    expect(res.status).toBe(201);
+                }
                 await page.goto(`${dashOrigin}/settings`);
                 const row = page.getByRole('listitem').filter({ hasText: 'hooks.example/confirm' });
                 await row.getByRole('button', { name: 'Rotate secret' }).focus();
@@ -482,11 +499,25 @@ describe('dashboard keyboard focus', () => {
                 expect(await focused(page)).toBe('Cancel');
                 await page.keyboard.press('Enter');
                 expect(await focused(page)).toBe('Rotate secret');
-                await row.getByRole('button', { name: 'Delete' }).click();
-                await row.getByRole('button', { name: 'Delete' }).focus();
-                await page.keyboard.press('Enter');
+                const after = page.getByRole('listitem').filter({ hasText: 'hooks.example/after' });
+                const remove = async (webhook: typeof row) => {
+                    await webhook.getByRole('button', { name: 'Delete' }).click();
+                    await webhook.getByRole('button', { name: 'Delete' }).focus();
+                    await page.keyboard.press('Enter');
+                };
+                await remove(row);
                 await row.waitFor({ state: 'detached' });
-                expect(await focused(page)).toBe('Add webhook');
+                expect(await focused(page)).toContain('hooks.example/after');
+
+                // Someone who moved on while it was being deleted stays where they are.
+                await page.route('**/api/webhooks/*', async route => {
+                    await Bun.sleep(200);
+                    await route.continue();
+                });
+                await remove(after);
+                await page.getByRole('link', { name: 'Overview' }).focus();
+                await after.waitFor({ state: 'detached' });
+                expect(await focused(page)).toBe('Overview');
             },
             STILL
         ));
@@ -535,6 +566,11 @@ describe('dashboard keyboard focus', () => {
                 expect(await focused(page)).toBe('ISPs');
                 await page.keyboard.press('ArrowRight');
                 expect(await focused(page)).toBe('Countries');
+                await page.getByRole('tab', { name: 'Countries' }).dispatchEvent('keydown', {
+                    key: 'ArrowRight',
+                    altKey: true
+                });
+                expect(await focused(page)).toBe('Countries');
 
                 await page
                     .getByRole('region', { name: 'Query params' })
@@ -555,6 +591,10 @@ describe('dashboard keyboard focus', () => {
                         .getByLabel('Date range')
                         .evaluate(el => el === el.ownerDocument.activeElement)
                 ).toBe(true);
+                // By mouse it doesn't, or the arrow keys would change the range.
+                await page.getByRole('combobox', { name: 'Search clicks' }).fill('firefox');
+                await page.getByRole('button', { name: 'Remove filter firefox' }).click();
+                expect(await focused(page)).toBe('BODY');
             },
             STILL
         ));
@@ -595,6 +635,8 @@ describe('dashboard recovery', () => {
                 await page.getByText('No links match.').waitFor();
                 await tags.getByRole('button', { name: /^lone/ }).click();
                 await page.getByRole('link', { name: `/${link.slug} details` }).waitFor();
+                // The chip is gone, so focus goes to the first link.
+                await page.waitForFunction(`document.activeElement.matches('.row-link')`);
                 expect(await tags.getByRole('button', { name: /^lone/ }).count()).toBe(0);
             },
             STILL
@@ -626,14 +668,14 @@ describe('dashboard recovery', () => {
                 await page.getByRole('button', { name: 'Webhooks' }).click();
                 await page.getByRole('dialog').getByText('Busy').waitFor();
                 await recover();
-                await retry.click();
+                await Promise.all([page.waitForResponse(loaded), retry.click()]);
                 await page.getByRole('dialog').getByText('Busy').waitFor({ state: 'detached' });
 
                 await page.route('**/api/webhooks', route => route.fulfill(failWith('Busy')));
                 await page.goto(`${dashOrigin}/settings`);
                 await page.getByText('Busy').waitFor();
                 await page.unroute('**/api/webhooks');
-                await retry.click();
+                await Promise.all([page.waitForResponse(loaded), retry.click()]);
                 await page.getByText('Busy').waitFor({ state: 'detached' });
                 expect(await retry.count()).toBe(0);
             },

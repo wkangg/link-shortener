@@ -45,7 +45,15 @@ export function WebhooksSection() {
             {endpoints.error && (
                 <p className="error">
                     Couldn’t load webhooks: {endpoints.error.message}{' '}
-                    <button type="button" className="button small" onClick={reload}>
+                    <button
+                        type="button"
+                        className="button small"
+                        onClick={() => {
+                            reload();
+                            // Retry goes away while it loads.
+                            addButton.current?.focus();
+                        }}
+                    >
                         Retry
                     </button>
                 </p>
@@ -85,11 +93,17 @@ export function WebhooksSection() {
                                     }
                                 })()
                             }
-                            onDelete={() =>
+                            onDelete={row =>
                                 void act(async () => {
                                     await api.deleteWebhook(endpoint.id);
-                                    // The row is about to go, and the focus with it.
-                                    addButton.current?.focus();
+                                    // The row is about to go. If the focus is still in it, that
+                                    // moves on to the row that takes its place, without scrolling.
+                                    if (!row?.contains(document.activeElement)) return;
+                                    const next =
+                                        row.nextElementSibling ?? row.previousElementSibling;
+                                    (next instanceof HTMLElement ? next : addButton.current)?.focus(
+                                        { preventScroll: true }
+                                    );
                                 }, 'Webhook deleted')
                             }
                         />
@@ -135,7 +149,7 @@ interface WebhookRowProps {
     onToggle: (enabled: boolean) => void;
     onTest: () => void;
     onRotate: () => void;
-    onDelete: () => void;
+    onDelete: (row: HTMLElement | null) => void;
 }
 
 /** "Clicks", "Clicks, Started checkout and 2 more events". */
@@ -185,6 +199,7 @@ function health(endpoint: WebhookEndpoint): { text: string; tone: 'ok' | 'warn' 
 
 function WebhookRow(props: WebhookRowProps) {
     const { endpoint } = props;
+    const row = useRef<HTMLLIElement>(null);
     const [confirm, setConfirm] = useState<'delete' | 'rotate' | null>(null);
     // The question last asked, whose button takes the focus back when it's answered.
     const [asked, setAsked] = useState<'delete' | 'rotate' | null>(null);
@@ -201,7 +216,7 @@ function WebhookRow(props: WebhookRowProps) {
     ].filter(Boolean);
 
     return (
-        <li className="webhook">
+        <li className="webhook" ref={row} tabIndex={-1}>
             <div className="webhook-head">
                 <div className="webhook-title">
                     <strong>{endpoint.description ?? KIND_LABELS[endpoint.kind]}</strong>
@@ -238,7 +253,7 @@ function WebhookRow(props: WebhookRowProps) {
                         className={confirm === 'delete' ? 'button small danger' : 'button small'}
                         onClick={() => {
                             setConfirm(null);
-                            if (confirm === 'delete') props.onDelete();
+                            if (confirm === 'delete') props.onDelete(row.current);
                             else props.onRotate();
                         }}
                     >
