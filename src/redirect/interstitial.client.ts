@@ -3,7 +3,7 @@
 // to syntax and built-ins that older browsers have (no `?.`, `??`, `.at()` or `replaceAll`).
 // Every probe is optional: an API that's missing or throws just leaves its field out.
 
-import { CODECS as CODEC_LIST, FONTS } from '../shared/probes.ts';
+import { CODECS, FONTS } from '../shared/probes.ts';
 import type { Report } from './report.client.ts';
 
 // Defined by the page around this script (interstitialHtml and trackerJs).
@@ -80,8 +80,6 @@ interface Signals extends Record<string, unknown> {
     permissions?: Record<string, string>;
     visibility?: string;
 }
-
-const CODECS = CODEC_LIST.map(([mime]) => mime);
 
 /** Key positions read from the keyboard layout map, in US QWERTY order. */
 const KEYS = [
@@ -298,7 +296,7 @@ function probe() {
         const video = document.createElement('video');
         const sound = document.createElement('audio');
         const source = window.MediaSource;
-        return CODECS.map(type => {
+        return CODECS.map(([type]) => {
             const plays = (type.startsWith('audio/') ? sound : video).canPlayType(type);
             const digit = plays === 'probably' ? 2 : plays === 'maybe' ? 1 : 0;
             return (
