@@ -120,21 +120,24 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
     const shownTags = [...(tags.data ?? [])];
     if (tag !== null && !shownTags.some(t => t.tag === tag)) shownTags.push({ tag, count: 0 });
 
-    // "Show more" goes away with the last batch. If it had the focus, that moves on to the
-    // first link the batch added.
+    // Where the focus goes if a refresh removes what had it: "Show more" makes way for the
+    // first link it added, and a link that's deleted or filtered out for the one after it.
     const list = useRef<HTMLUListElement>(null);
-    const moreFrom = useRef<number | null>(null);
+    const heading = useRef<HTMLHeadingElement>(null);
+    const focusRow = useRef<number | null>(null);
     useEffect(() => {
-        if (loading || moreFrom.current === null) return;
-        const row = list.current?.children[moreFrom.current];
-        moreFrom.current = null;
-        if (document.activeElement === document.body)
-            row?.querySelector<HTMLElement>('.row-link')?.focus();
+        if (loading || focusRow.current === null) return;
+        const rows = list.current?.querySelectorAll<HTMLElement>('.row-link') ?? [];
+        const row = rows[Math.min(focusRow.current, rows.length - 1)];
+        focusRow.current = null;
+        if (document.activeElement === document.body) (row ?? heading.current)?.focus();
     }, [loading]);
 
     return (
         <main className="page">
-            <h1 className="visually-hidden">{site ? 'Pixels' : 'Links'}</h1>
+            <h1 className="visually-hidden" ref={heading} tabIndex={-1}>
+                {site ? 'Pixels' : 'Links'}
+            </h1>
             <CreateBar
                 kind={kind}
                 shortOrigin={shortOrigin}
@@ -212,14 +215,17 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
             )}
 
             <ul className="link-list" ref={list}>
-                {data?.links.map(link => (
+                {data?.links.map((link, i) => (
                     <LinkRow
                         key={link.id}
                         link={link}
                         host={hostOf(shortOrigin)}
                         now={now}
                         onTag={setTag}
-                        onChanged={refresh}
+                        onChanged={() => {
+                            focusRow.current = i;
+                            refresh();
+                        }}
                     />
                 ))}
             </ul>
@@ -229,7 +235,7 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
                     className="button load-more"
                     disabled={loading}
                     onClick={() => {
-                        moreFrom.current = data.links.length;
+                        focusRow.current = data.links.length;
                         setLimit(l => l + PAGE);
                     }}
                 >

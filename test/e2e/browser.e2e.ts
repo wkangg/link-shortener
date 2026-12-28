@@ -388,6 +388,9 @@ describe('dashboard keyboard focus', () => {
                 await page.getByRole('button', { name: 'Older' }).focus();
                 await page.keyboard.press('Enter');
                 await page.getByText('Page 2 of 3').waitFor();
+                // Presses are ignored while a page loads.
+                const ready = page.locator('button:not([aria-disabled])');
+                await ready.filter({ hasText: 'Older' }).waitFor();
                 await page.keyboard.press('Enter');
                 await page.getByText('Page 3 of 3').waitFor();
                 // The last page: nothing more to load, but no jump back to the top either.
@@ -400,7 +403,9 @@ describe('dashboard keyboard focus', () => {
                 expect(await rows.count()).toBe(50);
                 await page.getByRole('button', { name: /^Show more/ }).focus();
                 await page.keyboard.press('Enter');
-                await rows.nth(50).waitFor();
+                await page.waitForFunction(
+                    `document.querySelectorAll('.link-row').length > 50 && document.activeElement !== document.body`
+                );
                 // The button is gone, so focus goes to the first link it added.
                 expect(await focused(page)).toBe(
                     (await rows.nth(50).getByRole('link').getAttribute('aria-label')) ?? ''
@@ -482,6 +487,35 @@ describe('dashboard keyboard focus', () => {
                 await page.keyboard.press('Enter');
                 await row.waitFor({ state: 'detached' });
                 expect(await focused(page)).toBe('Add webhook');
+            },
+            STILL
+        ));
+
+    test('moves to the next link when one is deleted', () =>
+        withPage(
+            'focus-delete',
+            async page => {
+                await createLink({ url: siteOrigin, slug: 'gone-b', tags: ['gone'] });
+                await createLink({ url: siteOrigin, slug: 'gone-a', tags: ['gone'] });
+                await page.goto(`${dashOrigin}/links`);
+                await page.getByRole('button', { name: /^gone / }).click();
+                const rows = page.locator('.link-row');
+                const removeFirst = async (left: number) => {
+                    await rows.first().getByRole('button', { name: 'Edit' }).focus();
+                    await page.keyboard.press('Enter');
+                    await page.getByRole('button', { name: 'Delete link' }).click();
+                    await page.getByRole('button', { name: 'Delete', exact: true }).focus();
+                    await page.keyboard.press('Enter');
+                    await page.waitForFunction(
+                        `document.querySelectorAll('.link-row').length === ${left} && document.activeElement !== document.body`
+                    );
+                };
+                await page.waitForFunction(`document.querySelectorAll('.link-row').length === 2`);
+                await removeFirst(1);
+                expect(await focused(page)).toContain('/gone-b details');
+                // None left: the page's heading.
+                await removeFirst(0);
+                expect(await focused(page)).toBe('Links');
             },
             STILL
         ));
