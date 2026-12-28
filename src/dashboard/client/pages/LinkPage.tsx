@@ -27,6 +27,7 @@ export function LinkPage({
     const toast = useToast();
     const [version, setVersion] = useState(0);
     const [webhooksOpen, setWebhooksOpen] = useState(false);
+    const webhooksButton = useRef<HTMLButtonElement>(null);
     // The archived state the last toggle started from, so only the label that replaces it
     // animates in: not the old one while the refresh is in flight, and not on load.
     const [toggledFrom, setToggledFrom] = useState<boolean | null>(null);
@@ -166,6 +167,7 @@ export function LinkPage({
                         }}
                     />
                     <button
+                        ref={webhooksButton}
                         type="button"
                         className="text-button"
                         onClick={() => setWebhooksOpen(true)}
@@ -196,7 +198,12 @@ export function LinkPage({
                     // Unlike Analytics' key, which is its sibling.
                     key={`webhooks-${link.id}`}
                     link={link}
-                    onClose={() => setWebhooksOpen(false)}
+                    onClose={() => {
+                        setWebhooksOpen(false);
+                        // After adding one, which replaced the dialog this button opened.
+                        if (document.activeElement === document.body)
+                            webhooksButton.current?.focus();
+                    }}
                 />
             )}
         </main>

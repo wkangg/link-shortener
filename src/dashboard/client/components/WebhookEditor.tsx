@@ -67,18 +67,15 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
     const dialog = useRef<DialogHandle>(null);
 
     // The dialog can be taller than the screen, with the field far above the save button.
-    // The focus goes there too, unless it moved while saving.
+    // The focus goes along, to the field or the error itself. Someone who moved on while it
+    // was saving is left where they are.
     const form = useRef<HTMLFormElement>(null);
     const savedFrom = useRef<Element | null>(null);
     useEffect(() => {
         const alert = form.current?.querySelector('[role=alert]');
-        if (!alert) return;
-        if (document.activeElement === savedFrom.current) {
-            alert
-                .closest('.field')
-                ?.querySelector<HTMLElement>('input')
-                ?.focus({ preventScroll: true });
-        }
+        if (!alert || document.activeElement !== savedFrom.current) return;
+        const target = alert.closest('.field')?.querySelector('input') ?? alert;
+        if (target instanceof HTMLElement) target.focus({ preventScroll: true });
         alert.scrollIntoView({ block: 'center' });
     }, [errors]);
 
@@ -332,7 +329,7 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
                     </span>
                 </label>
                 {formError && (
-                    <p className="error" role="alert">
+                    <p className="error" role="alert" tabIndex={-1}>
                         {formError}
                     </p>
                 )}

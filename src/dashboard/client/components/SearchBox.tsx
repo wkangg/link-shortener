@@ -425,7 +425,8 @@ export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }:
                 onFocus={() => {
                     edited.current = false;
                     setActive(-1);
-                    setOpen(true);
+                    // Not over an error, which shows where the suggestions would.
+                    setOpen(!errorId);
                 }}
                 // A click moves the caret to another term, which wasn't being typed.
                 onMouseDown={() => {

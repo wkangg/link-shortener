@@ -352,9 +352,8 @@ describe('dashboard on a small screen', () => {
                 await page.locator('.chart-tooltip').waitFor();
                 const tip = await page.locator('.chart-tooltip').boundingBox();
                 const card = await page.locator('.chart').boundingBox();
-                expect((tip?.x ?? 0) + (tip?.width ?? 0)).toBeLessThanOrEqual(
-                    (card?.x ?? 0) + (card?.width ?? 0)
-                );
+                if (!tip || !card) throw new Error('The tooltip or chart is hidden');
+                expect(tip.x + tip.width).toBeLessThanOrEqual(card.x + card.width);
             },
             PHONE
         ));
@@ -366,6 +365,16 @@ describe('dashboard on a small screen', () => {
                 await page.goto(`${dashOrigin}/settings`);
                 await page.getByRole('button', { name: 'Add webhook' }).click();
                 const dialog = page.getByRole('dialog');
+                const filter = dialog.getByRole('combobox', { name: 'Filter clicks' });
+                await dialog.getByLabel('URL').fill('https://hooks.example');
+                // Has suggestions, which would open over the error.
+                await filter.fill('is:nope ');
+                await dialog.getByRole('button', { name: 'Add webhook' }).click();
+                await dialog.getByRole('alert').waitFor();
+                expect(await focused(page)).toBe('Filter clicks');
+                expect(await dialog.getByRole('listbox').count()).toBe(0);
+                await filter.fill('');
+
                 await dialog.getByLabel('URL').fill('https://me:pass@hooks.example');
                 await dialog.getByRole('button', { name: 'Add webhook' }).click();
                 // Under the URL, at the top of a dialog taller than the screen.

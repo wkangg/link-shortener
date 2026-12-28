@@ -126,12 +126,12 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
     const heading = useRef<HTMLHeadingElement>(null);
     const focusRow = useRef<number | null>(null);
     useEffect(() => {
-        if (loading || focusRow.current === null) return;
+        if (loading || tags.loading || focusRow.current === null) return;
         const rows = list.current?.querySelectorAll<HTMLElement>('.row-link') ?? [];
         const row = rows[Math.min(focusRow.current, rows.length - 1)];
         focusRow.current = null;
         if (document.activeElement === document.body) (row ?? heading.current)?.focus();
-    }, [loading]);
+    }, [loading, tags.loading]);
 
     return (
         <main className="page">
@@ -186,8 +186,8 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
                                 className="chip"
                                 aria-pressed={tag === t.tag}
                                 onClick={() => {
-                                    // One that no link has goes away once it's off.
-                                    if (t.count === 0) focusRow.current = 0;
+                                    // One that no link has any more goes away once it's off.
+                                    if (tag === t.tag) focusRow.current = 0;
                                     setTag(current => (current === t.tag ? null : t.tag));
                                 }}
                             >
@@ -201,7 +201,15 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
             {error && (
                 <p className="error">
                     Couldn’t load {site ? 'pixels' : 'links'}: {error.message}{' '}
-                    <button type="button" className="button" onClick={refresh}>
+                    <button
+                        type="button"
+                        className="button"
+                        onClick={() => {
+                            // Retry goes away while it loads.
+                            focusRow.current = 0;
+                            refresh();
+                        }}
+                    >
                         Retry
                     </button>
                 </p>

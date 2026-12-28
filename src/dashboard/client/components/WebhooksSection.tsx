@@ -22,6 +22,7 @@ export function WebhooksSection() {
     const endpoints = useApi(`webhooks:${version}`, () => api.webhooks(), 'webhooks');
     const reload = () => setVersion(v => v + 1);
     const addButton = useRef<HTMLButtonElement>(null);
+    const heading = useRef<HTMLHeadingElement>(null);
 
     const act = async (run: () => Promise<unknown>, done: string) => {
         try {
@@ -35,7 +36,9 @@ export function WebhooksSection() {
 
     return (
         <section>
-            <h2>Webhooks</h2>
+            <h2 ref={heading} tabIndex={-1}>
+                Webhooks
+            </h2>
             <p>
                 Send clicks, and what visitors do on your sites, somewhere else as they happen: a
                 Discord channel, or any URL that accepts JSON (Zapier, n8n, your own server). Each
@@ -51,7 +54,7 @@ export function WebhooksSection() {
                         onClick={() => {
                             reload();
                             // Retry goes away while it loads.
-                            addButton.current?.focus();
+                            heading.current?.focus();
                         }}
                     >
                         Retry
@@ -97,12 +100,12 @@ export function WebhooksSection() {
                                 void act(async () => {
                                     await api.deleteWebhook(endpoint.id);
                                     // The row is about to go. If the focus is still in it, that
-                                    // moves on to the row that takes its place, without scrolling.
+                                    // moves on to the row that takes its place, which needs no scrolling.
                                     if (!row?.contains(document.activeElement)) return;
                                     const next =
                                         row.nextElementSibling ?? row.previousElementSibling;
                                     (next instanceof HTMLElement ? next : addButton.current)?.focus(
-                                        { preventScroll: true }
+                                        { preventScroll: row.nextElementSibling !== null }
                                     );
                                 }, 'Webhook deleted')
                             }
@@ -122,7 +125,11 @@ export function WebhooksSection() {
             {open?.kind === 'editor' && (
                 <WebhookEditor
                     endpoint={open.endpoint}
-                    onClose={() => setOpen(null)}
+                    onClose={() => {
+                        setOpen(null);
+                        // After showing the secret, which replaced the dialog this opened.
+                        if (document.activeElement === document.body) addButton.current?.focus();
+                    }}
                     onSaved={reload}
                 />
             )}
