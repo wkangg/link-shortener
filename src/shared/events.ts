@@ -7,6 +7,9 @@ export const MAX_EVENTS_PER_VIEW = 500;
 /** What an event can be called. */
 export const EVENT_NAME_RE = /^[a-z][a-z\d_]{0,63}$/;
 
+/** Steps a funnel can have. */
+export const MAX_FUNNEL_STEPS = 10;
+
 /** How the events the dashboard knows read; others show their name with spaces. */
 export const EVENT_NAMES: Readonly<Record<string, string>> = {
     link_click: 'Link pressed',
@@ -28,8 +31,13 @@ export function eventName(name: string): string {
 }
 
 /** An amount in the currency's smallest unit (cents; whole yen) as money. */
-export function formatMoney(amount: number, currency: string, locale?: string): string {
-    const money = new Intl.NumberFormat(locale, { style: 'currency', currency });
+export function formatMoney(
+    amount: number,
+    currency: string,
+    locale?: string,
+    currencyDisplay: 'symbol' | 'code' = 'symbol'
+): string {
+    const money = new Intl.NumberFormat(locale, { style: 'currency', currency, currencyDisplay });
     return money.format(amount / 10 ** (money.resolvedOptions().maximumFractionDigits ?? 2));
 }
 

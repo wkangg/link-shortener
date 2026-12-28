@@ -31,6 +31,7 @@ Add a pixel under **Pixels** with a label (and, optionally, your own id). Its pa
 - **Everything else is shared with links:** tags, archiving (an archived pixel stops recording), search, CSV export and webhooks. A pixel's views are sent as `link.clicked` with `link.kind` set to `pixel`, its label in `link.title`, `link.shortUrl` null, `link.url` empty, the path in `click.page` and `click.via` set to `script`, `email`, `noscript` or null when unknown.
 - **Content-Security-Policy.** The script doesn't use `eval` and is served with `Cross-Origin-Resource-Policy: cross-origin`. A site with a CSP must allow the short domain in `script-src` and `connect-src` (and `img-src`, or `default-src` if it has none, for the `<noscript>` image), and also allow the inline loader in `script-src` with a nonce or a hash (or `'unsafe-inline'`). A site that enforces Trusted Types (`require-trusted-types-for 'script'`) needs a `default` policy whose `createScriptURL` allows the short domain's script URL (and `default` allowed by its `trusted-types` directive), since the loader assigns a plain string to `script.src`. A named policy works only if you edit the loader to pass the URL through it.
 - **Privacy.** The page's `#fragment` is never sent, and query parameters whose names look like secrets (`token`, `code`, `password`, `session`, `key`, `email`, …, also as `resetToken` or `user[email]`) aren't stored, on the page or the referrer.
+- **Ad blockers.** Some block beacons to other sites, so the script reports with `sendBeacon` only when the short domain is on the same site as the page (`t.shop.example` for `www.shop.example`), and with a `keepalive` fetch otherwise. Browsers without `keepalive` (Firefox before 133) always use `sendBeacon`. If a proxy serves the script from the site's own subdomain, it must keep the `Host` header, since reports go to that host.
 - **Page speed.** The script waits until the page has loaded and the browser is idle before running its device checks, and a prerendered page counts only once it's opened.
 - One view per page load. Single-page apps that change pages with `history.pushState` count only the first page.
 
@@ -59,7 +60,7 @@ These names, the same as Shopify's, get their own panels:
 | ----------------------------------------------------------------------------------------- | ------------------------------------- |
 | `product_added_to_cart`                                                                   | Added to cart, and the checkout panel |
 | `checkout_started`                                                                        | Checkout panel, abandoned checkouts   |
-| `checkout_completed` (server only)                                                        | Checkout panel, sales                 |
+| `checkout_completed` (server only)                                                        | Checkout and campaign conversions     |
 | `search_submitted`                                                                        | Searches (`label` is the search)      |
 | `page_viewed`-style names ending in `_viewed`, e.g. `product_viewed`, `collection_viewed` | Events, without preventing a bounce   |
 
@@ -89,5 +90,25 @@ curl https://s.example/_/events -H "Authorization: Bearer $EVENTS_KEY" \
 An order id (letters, digits, `-` and `_`) counts once per site, however often it's sent. Retry after a 5xx answer or a network error; a 400 means the event isn't valid (a purchase needs a whole-number `value` and a `currency`). An event for a view that isn't known, such as a deleted pixel's, is ignored. A checkout is **abandoned** when an hour passes without a purchase in that session. Buyers whose browser blocks the script aren't counted, so your payment provider's total can be higher.
 
 Clicking an event searches for the visits that had it: `event:checkout_started -event:checkout_completed` lists checkouts without a purchase, including ones still in progress. `engaged:>=30` and `session:` search by seconds on the page and by visit. Events aren't in the CSV export. A [webhook](./webhooks.md) can be sent for each one you choose, but its filter can't use `event:` or `engaged:`.
+
+## Campaign conversions
+
+The pixel dashboard groups sessions by the **first recorded page** on that pixel. A visit that opens `/?utm_source=letter&utm_campaign=launch` and pays on `/cart` credits `launch` from `letter`. A later tag doesn't replace the first one. The table shows the ten largest groups by sessions, breaking ties by orders.
+
+- **Buyers** counts sessions with at least one completed order. Conversion is buyers divided by sessions. Two orders in one session count as one buyer and two orders. The same person can count again on another visit.
+- **Revenue** adds order values separately for each currency. A repeated order id counts once per pixel. An order missing its value or currency counts toward orders but contributes no revenue.
+- **Filters** select a session when any of its pages matches. The first page can be outside the date range or search. Orders count when their page falls inside the date range and passes the traffic settings, even if only the landing page matched the search. A search that rules traffic out, such as `-is:bot`, also leaves out orders from it. This can differ from the Checkout panel, which sums sales on matching pages only. A late report counts against its page's date.
+- **No campaign** means the first page had no `utm_campaign`. The source uses `utm_source`, then the recorded referrer. **Direct / unknown** includes visits where the browser hid the referrer. **No session recorded** shows orders whose own page matched but had no session id. They contribute no sessions, buyers or conversion rate.
+
+Only recorded views in the same session on the same pixel can be connected. Missing page reports, blocked storage or a new session can break attribution. The report uses existing page views and events and collects nothing extra.
+
+## Custom funnels
+
+The **Funnel** panel on a pixel's page counts sessions that did up to 10 events in the order you choose, such as `product_viewed`, `product_added_to_cart`, then `checkout_started`. Each step shows how many sessions reached it, the share of all sessions and of the previous step, and how many dropped off. The list offers the 200 most frequent events that match the filters.
+
+- **Order.** Other events can happen in between. Choosing an event twice needs it to happen twice. Events at the same millisecond count in the order they were stored.
+- **Missing steps.** A session that skips a step stops at the one before it, even if it did the later ones.
+- **Sessions.** Steps can be on different pages, but not in different sessions or on different pixels. Views that never reported a session are left out, so a step can be lower than in the Events panel.
+- **Filters.** Unlike Campaign conversions, only events on page views that match the date range and search count. To filter whole visits, search for `event:` or `session:`.
 
 [Back to the README](../README.md)

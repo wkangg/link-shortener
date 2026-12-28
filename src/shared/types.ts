@@ -229,6 +229,18 @@ export interface CheckoutFunnel {
     revenue: { currency: string; amount: number; orders: number }[];
 }
 
+/** One landing source and campaign. A null source marks orders without a session. */
+export interface CampaignRow {
+    source: string | null;
+    campaign: string | null;
+    sessions: number;
+    buyers: number;
+    /** Fraction of sessions that bought, or null without a denominator. */
+    conversionRate: number | null;
+    orders: number;
+    revenue: CheckoutFunnel['revenue'];
+}
+
 export interface EventRow {
     /** The event's name, or its label when asked about one event; null when it had none. */
     value: string | null;
@@ -244,12 +256,23 @@ export interface BehaviorResponse {
     previous: SessionTotals | null;
     /** Null on a site that sent no cart or checkout events. */
     funnel: CheckoutFunnel | null;
+    campaigns: CampaignRow[];
     pages: { page: string; views: number; avgEngagedMs: number }[];
     events: EventRow[];
     links: EventRow[];
     searches: EventRow[];
     cart: EventRow[];
     buttons: EventRow[];
+}
+
+/** How far sessions got through a chosen sequence of events. */
+export interface FunnelResponse {
+    /** Event names to choose from, most frequent first. */
+    names: string[];
+    /** All sessions, whatever they did. */
+    sessions: number;
+    /** The chosen events in order, each with the sessions that got at least this far. */
+    steps: { name: string; sessions: number }[];
 }
 
 /** One click in the per-request history, newest first. */

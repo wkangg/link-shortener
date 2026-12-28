@@ -20,12 +20,15 @@ Without Cloudflare Access, the dashboard accepts only local and private network 
 | `bun run backup`               | Consistent copy of the database, keeping the newest `BACKUP_KEEP` |
 | `bun run bench`                | Measure redirect latency and throughput                           |
 | `bun run bench:queries`        | Compare database query times with `master`                        |
+| `bun run bench:scale`          | Measure query and redirect performance at a larger scale          |
 
 ## Benchmarks
 
 `bun run bench` times cached handlers and then sends HTTP requests to a separate process with a temporary database and external lookups disabled. The default measures throughput with 64 requests in flight. Use `bun run bench --rate 25000 --seconds 6` to measure latency at a fixed arrival rate. This includes time waiting to send during a stall. The benchmark checks the redirect destination and verifies that the saved click count matches the successful requests after shutdown. Client and server share the same machine.
 
 `bench:queries` takes about a minute. It builds a temporary database (the same one every time), then runs this working tree's queries, uncommitted changes included, in turns with those of the commit where the branch left `origin/master`. Pick another starting point with `--base <ref>`, a bigger database with `--clicks`, or more samples with `--rounds`. Compare the two columns of one run, not times from separate runs, and keep the machine otherwise idle.
+
+`bench:scale` builds one temporary synthetic database and reports query latency, CPU, peak process memory and file size. The data has recurring visitors, site sessions and a campaign burst. It also times the redirect handler while a dashboard stats worker is idle and busy. Start with `bun run bench:scale --clicks 100000`, then `--clicks 1000000`; 2 million takes about two minutes and 1.2 GB of disk. With far fewer than 100,000 clicks, the stats queries are too short to keep the worker busy. Use `--plans` to print SQLite's query plans and `--rounds 10` for more samples. The limits are 3 million clicks and a 3.5 GB database, and it stops after any phase that took the process past 1 GiB of memory. The database is deleted at the end, including after Ctrl+C; if the process is force-killed, delete the leftover `bench-scale-*.db*` files yourself. Timings are for diagnosis, not CI gates.
 
 ## Database migrations
 

@@ -3,6 +3,7 @@ import { Fragment, type ReactNode } from 'react';
 import { eventName, formatMoney } from '../../../shared/events.ts';
 import type { BehaviorResponse, CheckoutFunnel, EventRow } from '../../../shared/types.ts';
 import { formatCount, formatSeconds, hostOf } from '../format.ts';
+import { Campaigns } from './Campaigns.tsx';
 import { exactTerm } from './SearchBox.tsx';
 
 /** What the page's search does with a term, and whether it's already in it. */
@@ -214,6 +215,7 @@ export function BehaviorPanels({ data, search }: { data: BehaviorResponse; searc
                 empty="No events yet"
                 search={search}
             />
+            <Campaigns rows={data.campaigns} sessions={data.totals.sessions} />
         </div>
     );
 }

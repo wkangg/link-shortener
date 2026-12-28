@@ -27,9 +27,14 @@ let siteHtml = '';
 const site = Bun.serve({
     port: 0,
     hostname: '127.0.0.1',
-    fetch: () =>
+    fetch: req =>
         new Response(`<!doctype html><title>Landed</title><h1>Landed</h1>${siteHtml}`, {
-            headers: { 'Content-Type': 'text/html' }
+            headers: {
+                'Content-Type': 'text/html',
+                ...(req.url.endsWith('/isolated') && {
+                    'Cross-Origin-Embedder-Policy': 'require-corp'
+                })
+            }
         })
 });
 const siteOrigin = `http://127.0.0.1:${site.port}`;
@@ -49,7 +54,7 @@ beforeAll(async () => {
         args: [
             // Nothing leaves this machine, not even through a configured proxy.
             '--proxy-server=direct://',
-            '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'
+            '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE *.localhost, EXCLUDE 127.0.0.1'
         ]
     });
     // Headless Chrome names itself in its user agent, and bots skip the tracking page.
@@ -759,6 +764,76 @@ describe('tracking page', () => {
                 pages: expect.arrayContaining([expect.objectContaining({ page: '/cart' })])
             });
             await panel('Time on page').getByText('/cart').waitFor();
+        }));
+
+    // Ad blockers stop beacons to other sites. `localhost` acts as a public suffix.
+    for (const [slug, host, reportHost, type] of [
+        ['same-host', 'localhost', 'localhost', 'ping'],
+        ['sibling', 'www.shop.localhost', 't.shop.localhost', 'ping'],
+        ['parent', 'shop.localhost', 't.shop.localhost', 'ping'],
+        ['child', 'www.shop.localhost', 'shop.localhost', 'ping'],
+        ['other-site', 'shop.localhost', 'other.localhost', 'fetch']
+    ] as const) {
+        test(`a page on ${host} reports to ${reportHost} by ${type}, also while leaving`, () =>
+            withPage(`report-${slug}`, async page => {
+                const pixel = await createLink({ kind: 'pixel', title: slug, slug });
+                const origin = `http://${host}:${site.port}`;
+                const reportOrigin = `http://${reportHost}:${t.app.short.port}`;
+                const sent: string[] = [];
+                page.on('request', request => {
+                    const { origin: to, pathname } = new URL(request.url());
+                    if (to === reportOrigin && request.method() === 'POST')
+                        sent.push(`${pathname} ${request.resourceType()}`);
+                });
+                siteHtml = scriptSnippet(reportOrigin, slug);
+                const events = page.waitForRequest(`${reportOrigin}/_/events`);
+                await page.goto(`${origin}/loaded`);
+                await events;
+                const report = await reportFor(pixel);
+                expect(report.screen).toMatch(/^\d+x\d+@/);
+                expect(new Set(sent)).toEqual(new Set([`/_/signals ${type}`, `/_/events ${type}`]));
+                // Never finishes loading, so the device checks haven't started on leaving.
+                await page.route('**/stuck.png', () => {});
+                siteHtml += '<img src="/stuck.png">';
+                await page.goto(`${origin}/left`, { waitUntil: 'commit' });
+                await page.waitForFunction('window.pixelq && window.pixelq.view');
+                siteHtml = '';
+                await page.evaluate(`pixelq.push(['leaving']); location.href = '/next'`);
+                await page.waitForURL('**/next');
+                const left = () => {
+                    t.app.clicks.flush();
+                    return t.db
+                        .query<{ js: number | null; name: string | null }, [number]>(
+                            `SELECT c.js, e.name FROM clicks c LEFT JOIN events e ON e.click_id = c.id
+                             WHERE c.link_id = ? AND c.page = '/left'`
+                        )
+                        .all(pixel.id);
+                };
+                const deadline = Date.now() + 8000;
+                while (!(left()[0]?.js && left()[0]?.name) && Date.now() < deadline) {
+                    await Bun.sleep(50);
+                }
+                expect(left()).toEqual([{ js: 1, name: 'leaving' }]);
+            }));
+    }
+
+    test('an isolated page on another site sends each report once', () =>
+        withPage('isolated', async page => {
+            await createLink({ kind: 'pixel', title: 'Isolated', slug: 'isolated' });
+            siteHtml = scriptSnippet(shortOrigin, 'isolated');
+            const sent: string[] = [];
+            page.on('request', request => {
+                if (request.method() === 'POST') sent.push(new URL(request.url()).pathname);
+            });
+            // The page rejects a response without a resource policy, and the script sends a
+            // rejected report again. So wait until both are accepted, not only sent.
+            const accepted = ['/_/events', '/_/signals'].map(path =>
+                page.waitForEvent('requestfinished', r => r.url() === shortOrigin + path)
+            );
+            await page.goto(`${siteOrigin}/isolated`);
+            await Promise.all(accepted);
+            expect(sent.toSorted()).toEqual(['/_/events', '/_/signals']);
+            siteHtml = '';
         }));
 
     test('a session lasts while the visitor is active and ends after 30 idle minutes', () =>
