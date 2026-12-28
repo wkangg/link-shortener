@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite';
 
+import { computeFingerprint } from '../src/analytics/fingerprint.ts';
 import type { Stats } from '../src/analytics/stats.ts';
 import type { LinkRepo } from '../src/dashboard/links.ts';
 import type { StatsQuery } from '../src/shared/types.ts';
@@ -140,11 +141,16 @@ export function fill(
             : (1 - progress) ** 1.6 * 180 * DAY;
         const ts = Math.round(NOW - age);
         const promoted = launch && !view && random() < 0.6;
-        const source = promoted ? 'Gmail' : pick(SOURCES, 2);
-        const host = source === 'Direct' ? null : `${source.toLowerCase().replace(' ', '')}.com`;
+        const channel = promoted ? 'Gmail' : pick(SOURCES, 2);
+        const host = channel === 'Direct' ? null : `${channel.toLowerCase().replace(' ', '')}.com`;
         const campaign = promoted || random() < 0.2;
         const linkId = view ? 25 : promoted ? 1 : 1 + below(LINKS, 3);
-        const tracked = !scale || view || random() < 0.3;
+        // Browser signals need JavaScript, so noscript views have none.
+        const tracked = !scale || view || (random() < 0.3 && linkId % 25 !== 0);
+        const referrer = host && `https://${host}/post/${below(500)}`;
+        const qr = random() < 0.05;
+        // As in deriveSource: a QR scan wins, then utm_source, then the referrer.
+        const source = scale && qr ? 'QR' : scale && campaign ? 'newsletter' : channel;
         click.run(
             id,
             linkId,
@@ -164,11 +170,14 @@ export function fill(
             person.abuse,
             person.ip,
             person.hash,
-            tracked ? person.fingerprint : null,
+            // Without browser signals, many devices share a fingerprint of the headers.
+            tracked
+                ? person.fingerprint
+                : computeFingerprint({ ua, language: 'en-US', timezone: 'America/Toronto' }),
             source,
-            host && `https://${host}/post/${below(500)}`,
+            referrer,
             host,
-            random() < 0.05 ? 1 : 0,
+            qr ? 1 : 0,
             campaign ? 'newsletter' : null,
             promoted ? 'launch' : campaign ? `campaign-${below(12)}` : null,
             random() < 0.1 ? JSON.stringify({ ref: `ref-${below(30)}` }) : null,
