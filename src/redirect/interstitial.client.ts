@@ -1,9 +1,10 @@
-// The device probes. Runs in the visitor's browser: interstitial.macro.ts bundles and
+// The device probes. Runs in the visitor's browser: client.macro.ts bundles and
 // minifies it, and interstitial.ts puts it in the page. Nothing here is polyfilled, so keep
 // to syntax and built-ins that older browsers have (no `?.`, `??`, `.at()` or `replaceAll`).
 // Every probe is optional: an API that's missing or throws just leaves its field out.
 
 import { CODECS as CODEC_LIST, FONTS } from '../shared/probes.ts';
+import type { Report } from './report.client.ts';
 
 // Defined by the page around this script (interstitialHtml and trackerJs).
 /** The destination; null on a tracked site's page, which isn't left. */
@@ -14,8 +15,7 @@ declare const T: string;
 declare const P: string;
 /** Whether to report before leaving (the link's track_mode is 'complete'). */
 declare const C: 0 | 1;
-/** From report.ts. */
-declare function report(url: string, body: string): void;
+declare const report: Report;
 
 /** APIs that TypeScript's DOM types leave out: not standard, or only in some browsers. */
 interface ExtraNavigator {

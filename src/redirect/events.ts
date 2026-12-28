@@ -1,13 +1,8 @@
-// Site events: the script that collects them on a tracked site's pages, and the parser
-// for what it (or the site's server) posts to EVENTS_PATH.
-import {
-    EVENT_NAME_RE,
-    type EventBatch,
-    MAX_EVENTS_PER_VIEW,
-    SERVER_EVENTS,
-    type SiteEvent
-} from '../shared/events.ts';
-import { SLUG_RE } from '../shared/slug.ts';
+// Site events: the script that collects them on a tracked site's pages (events.client.ts),
+// and the parser for what it (or the site's server) posts to EVENTS_PATH.
+import { EVENT_NAME_RE, type EventBatch, SERVER_EVENTS, type SiteEvent } from '../shared/events.ts';
+import { clientScript } from './client.macro.ts' with { type: 'macro' };
+import './events.client.ts' with { type: 'text' };
 import { REPORT_JS } from './report.ts';
 import { isSecretParam, scrub } from './scrub.ts';
 
@@ -115,144 +110,7 @@ export function parseEvents(body: string, now: number, trusted: boolean): EventB
     };
 }
 
-// Runs in the visitor's browser. V is the view id, U where to report, P the pixel slug,
-// S whether that's the page's own site (report.ts).
-const SCRIPT = String.raw`
-${REPORT_JS}
-var w=window,d=document,KEY='wksessid',GAP=18e5,IDLE=3e5,CHECK=3e4;
-var q=[],size=0,timer=0,total=0,sent=-1,on=false,mark=performance.now(),input=mark,checked=mark,visit;
-function id(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),function(b){return (b+256).toString(16).slice(1)}).join('')}
-function stored(){
-  try{var s=JSON.parse(localStorage.getItem(KEY));if(s&&typeof s.id==='string'&&Date.now()-s.last<GAP)return s}catch(e){}
-  return null;
-}
-function startVisit(){
-  var session=(stored()||{id:id()}).id,last=Date.now();
-  // All pixels on this page stay in its original visit, even after it ends or
-  // another tab starts a new one. Never overwrite the newer visit.
-  function touch(){
-    var t=Date.now(),s=stored();
-    if(s?s.id!==session:t-last>=GAP)return;
-    last=t;
-    try{localStorage.setItem(KEY,JSON.stringify({id:session,last:t}));return true}catch(e){}
-  }
-  return {id:session,touch:touch};
-}
-// Adds the time since the last count, if the page was in view and the visitor wasn't idle.
-function count(){
-  var t=performance.now();
-  if(on)total+=Math.max(0,Math.min(t,input+IDLE)-mark);
-  mark=t;
-}
-function active(){
-  count();
-  input=mark;
-  if(mark-checked<CHECK)return;
-  checked=mark;
-  visit.touch();
-  // The time so far, so someone still reading doesn't look like a bounce.
-  if(!timer)timer=setTimeout(flush,1000);
-}
-function flush(){
-  clearTimeout(timer);timer=0;
-  count();
-  var ms=Math.round(total),now=Date.now();
-  if(!q.length&&ms===sent)return;
-  var body=JSON.stringify({v:V,s:visit.id,d:ms,e:q.map(function(e){return {i:e.i,n:e.n,p:e.p,a:now-e.t}})});
-  q=[];size=0;sent=ms;
-  report(U,body);
-}
-function prepare(name,props){
-  try{
-    // Take a snapshot once, including for scripts that load after the page changes props.
-    var json=JSON.stringify(props||{});
-    if(typeof name!=='string'||!${EVENT_NAME_RE}.test(name)||json.length>2000)return;
-    // In bytes, with room for the event's id and time: the server refuses a body over 16 KB.
-    return {n:name,p:JSON.parse(json),t:Date.now(),bytes:new TextEncoder().encode(name+json).length+100};
-  }catch(e){}
-}
-function add(event,replay){
-  if(!event)return;
-  try{
-    q.push({i:id(),n:event.n,p:event.p,t:event.t});
-    size+=event.bytes;
-    if(!replay)visit.touch();
-    if(q.length>=20||size>3000)flush();
-    else if(!timer)timer=setTimeout(flush,1000);
-  }catch(e){}
-}
-function shown(change){
-  count();
-  on=d.visibilityState==='visible';
-  if(on){input=mark;if(change)visit.touch()}else flush();
-}
-function pressed(e){
-  if(e.type==='auxclick'&&e.button!==1)return;
-  var el=e.target&&e.target.closest&&e.target.closest('a[href],[data-track]');
-  if(!el)return;
-  var url=typeof el.href==='string'?el.href:'',img=el.querySelector('img[alt]');
-  var label=el.getAttribute('data-track')||el.getAttribute('aria-label')||(el.innerText||el.textContent||'').replace(/\s+/g,' ').trim()||(img&&img.alt)||el.title||(/^http/.test(url)?url.replace(/[?#].*/,''):el.protocol)||'';
-  add(prepare(url?'link_click':'button_click',{label:label.slice(0,200),url:url.replace(/#.*/,'').slice(0,1000)}));
-}
-// One queue per page. Each pixel has its own view, timers and automatic listeners.
-// Only custom events need replay: scripts are async and can load in either order.
-function makeQueue(){
-  var pixels=new Map(),past=[],shared;
-  function push(entry){
-    if(!entry)return;
-    var target=entry[2];
-    if(entry.length>2){
-      if(typeof target!=='string'||!${SLUG_RE}.test(target))return;
-      target=target.toLowerCase();
-    }
-    var event=prepare(entry[0],entry[1]);
-    if(!event)return;
-    if(target&&pixels.has(target))return pixels.get(target).add(event);
-    // Keep broadcasts and undelivered events for late pixels, up to one view's limit.
-    if(past.length<${MAX_EVENTS_PER_VIEW})past.push({target:target,event:event});
-    if(!target)pixels.forEach(function(pixel){pixel.add(event)});
-  }
-  return {
-    push:function(){for(var i=0;i<arguments.length;i++)push(arguments[i])},
-    viewFor:function(slug){
-      var pixel=typeof slug==='string'&&pixels.get(slug.toLowerCase());
-      if(pixel)return pixel.view;
-    },
-    register:function(slug,view,connect){
-      if(pixels.has(slug))return false;
-      // With storage blocked, keep the existing per-view fallback.
-      var current=shared||startVisit();
-      if(!shared&&current.touch())shared=current;
-      var send=connect(current);
-      pixels.set(slug,{view:view,add:send});
-      // A checkout on a multi-pixel page must pick its pixel explicitly.
-      this.view=pixels.size===1?view:undefined;
-      past=past.filter(function(e){
-        if(!e.target||e.target===slug)send(e.event,true);
-        return e.target!==slug;
-      });
-      return true;
-    }
-  };
-}
-var early=w.pixelq;
-if(!early||typeof early.register!=='function')w.pixelq=makeQueue();
-if(!w.pixelq.register(P,V,function(current){visit=current;return add}))return;
-d.addEventListener('visibilitychange',shown);
-w.addEventListener('pageshow',shown);
-w.addEventListener('pagehide',flush);
-['pointerdown','pointermove','keydown','scroll'].forEach(function(t){w.addEventListener(t,active,{passive:true,capture:true})});
-d.addEventListener('click',pressed,true);
-d.addEventListener('auxclick',pressed,true);
-shown();
-if(!timer)timer=setTimeout(flush,1000);
-// Pages queue events in an array until this loads (or forever, if it's blocked).
-if(Array.isArray(early))early.forEach(function(e){w.pixelq.push(e)});
-`;
-
-const MIN_SCRIPT = new Bun.Transpiler({ loader: 'js', minifyWhitespace: true }).transformSync(
-    SCRIPT
-);
+const SCRIPT = REPORT_JS + clientScript('events.client.ts');
 
 /**
  * Collects a page's events for the view with this id: links and `data-track` elements
@@ -265,5 +123,5 @@ export function collectorJs(
     slug: string,
     sameSite: boolean
 ): string {
-    return `(function(V,U,P,S){try{${MIN_SCRIPT}}catch(e){}})(${JSON.stringify(view)},${JSON.stringify(eventsUrl)},${JSON.stringify(slug.toLowerCase())},${sameSite});`;
+    return `(function(V,U,P,S){try{${SCRIPT}}catch(e){}})(${JSON.stringify(view)},${JSON.stringify(eventsUrl)},${JSON.stringify(slug.toLowerCase())},${sameSite});`;
 }

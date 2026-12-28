@@ -8,9 +8,8 @@
 // The same script runs on tracked sites' own pages (trackerJs), with no destination:
 // it probes once the page has painted and reports, and the visitor stays put.
 
-// Not used here: `bun --watch` doesn't see what a macro reads.
 import './interstitial.client.ts' with { type: 'text' };
-import { clientScript } from './interstitial.macro.ts' with { type: 'macro' };
+import { clientScript } from './client.macro.ts' with { type: 'macro' };
 import { REPORT_JS } from './report.ts';
 
 /** Where the page posts its signals. Not a valid slug, so it can't shadow a link. */
@@ -21,7 +20,7 @@ export const MAX_SIGNALS_BODY = 16_384;
 
 // The device probes (interstitial.client.ts), built while Bun compiles this file. They use
 // the variables the page defines around them; `report` comes from report.ts.
-const SCRIPT = clientScript();
+const SCRIPT = clientScript('interstitial.client.ts');
 
 const XOR_KEY = 'k7Qd';
 
