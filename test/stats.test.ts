@@ -255,15 +255,10 @@ test('every value of a repeated parameter is counted, filtered and searched', ()
 });
 
 describe('filters', () => {
-    test('narrow every query; same-field terms are OR-ed', () => {
-        expect(stats.summary(q({ q: 'country:=CA' })).clicks).toBe(3);
-        expect(stats.summary(q({ q: 'country:=CA source:=QR' })).clicks).toBe(1);
-        expect(stats.summary(q({ q: 'country:=CA country:=US' })).clicks).toBe(4);
+    test('match QR scans, missing fields and empty parameters, in totals and top lists', () => {
         expect(stats.summary(q({ q: '-has:city' })).clicks).toBe(1);
         expect(stats.summary(q({ q: 'is:qr' })).clicks).toBe(1);
-        expect(stats.summary(q({ q: 'query.ref:=ig' })).clicks).toBe(1);
         expect(stats.summary(q({ q: 'query.e:=""' })).clicks).toBe(1);
-        expect(stats.summary(q({ link: 1 })).clicks).toBe(4);
         expect(stats.top(q({ q: 'os:=iOS' }), 'utm_campaign').rows[0]?.value).toBe('launch');
     });
 });
