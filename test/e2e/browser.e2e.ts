@@ -24,12 +24,13 @@ const dashOrigin = `http://localhost:${t.app.dash.port}`;
 
 /** Where links lead, and the tracked site. Links can't point at the short host, so not localhost. */
 let siteHtml = '';
+let siteHeaders: Record<string, string> = {};
 const site = Bun.serve({
     port: 0,
     hostname: '127.0.0.1',
     fetch: () =>
         new Response(`<!doctype html><title>Landed</title><h1>Landed</h1>${siteHtml}`, {
-            headers: { 'Content-Type': 'text/html' }
+            headers: { 'Content-Type': 'text/html', ...siteHeaders }
         })
 });
 const siteOrigin = `http://127.0.0.1:${site.port}`;
@@ -416,6 +417,28 @@ describe('tracking page', () => {
                 expect(left()).toEqual([{ js: 1, name: 'leaving' }]);
             }));
     }
+
+    test('an isolated page on another site sends each report once', () =>
+        withPage('isolated', async page => {
+            const pixel = await createLink({ kind: 'pixel', title: 'Isolated', slug: 'isolated' });
+            // It rejects a response without a resource policy, and a rejected report is sent again.
+            siteHeaders = { 'Cross-Origin-Embedder-Policy': 'require-corp' };
+            siteHtml = scriptSnippet(shortOrigin, 'isolated');
+            const sent: string[] = [];
+            page.on('request', request => {
+                if (request.method() === 'POST') sent.push(new URL(request.url()).pathname);
+            });
+            const events = page.waitForRequest(`${shortOrigin}/_/events`);
+            await page.goto(`${siteOrigin}/isolated`);
+            await events;
+            const report = await reportFor(pixel);
+            expect(report.screen).toMatch(/^\d+x\d+@/);
+            // Time for a second try.
+            await page.waitForTimeout(500);
+            expect(sent.toSorted()).toEqual(['/_/events', '/_/signals']);
+            siteHeaders = {};
+            siteHtml = '';
+        }));
 
     test('a session lasts while the visitor is active and ends after 30 idle minutes', () =>
         withPage('site-session', async page => {
