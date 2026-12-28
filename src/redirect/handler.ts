@@ -8,6 +8,7 @@ import type { CachedLink, LinkCache } from './cache.ts';
 import { collectorJs, EVENTS_PATH, parseEvents } from './events.ts';
 import { interstitialHtml, SIGNALS_PATH, trackerJs } from './interstitial.ts';
 import type { LinkLookup } from './lookup.ts';
+import { isSameSite } from './report.ts';
 import { scrub } from './scrub.ts';
 
 export interface RedirectHandlerOptions {
@@ -158,7 +159,7 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         const batch = parseEvents(await req.text(), now(), auth !== null);
         if (!batch) return text('Not an event batch', 400);
         if (!(await clicks.pushEvents(batch))) return text('Busy, try again later', 503);
-        return new Response(null, { status: 204, headers: { 'Cache-Control': NO_STORE } });
+        return new Response(null, { status: 204, headers: EMBED_HEADERS });
     }
 
     /** The site with this slug; null for a short link, an unknown slug or an expired site. */
@@ -240,7 +241,10 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         if (!token) return javascript('');
         const signals = signalsUrlFor(req);
         const events = signals.slice(0, -SIGNALS_PATH.length) + EVENTS_PATH;
-        return javascript(`${trackerJs(token, signals)}\n${collectorJs(token, events, slug)}`);
+        const sameSite = isSameSite(req);
+        return javascript(
+            `${trackerJs(token, signals, sameSite)}\n${collectorJs(token, events, slug, sameSite)}`
+        );
     }
 
     return function handleRedirect(req: Request, server?: PeerInfo): Response | Promise<Response> {
@@ -353,7 +357,11 @@ function parseUrl(value: string, app = false): URL | null {
     }
 }
 
-/** Embedded in other sites' pages, so it opts in to being loaded from them. */
+/**
+ * Used in other sites' pages, so it opts in to being loaded from them. Without the policy, a
+ * page with `Cross-Origin-Embedder-Policy: require-corp` would see its reports as failed and
+ * send them again.
+ */
 const EMBED_HEADERS = {
     'Cache-Control': NO_STORE,
     'Cross-Origin-Resource-Policy': 'cross-origin',
@@ -380,7 +388,7 @@ async function receiveSignals(req: Request, clicks: ClickSink, ts: number): Prom
     // The token is checked against the clicks table at flush time; just find it here.
     const token = /"t":"([\w-]{1,64})"/.exec(body)?.[1];
     if (token) clicks.pushSignals(token, body, ts);
-    return new Response(null, { status: 204, headers: { 'Cache-Control': NO_STORE } });
+    return new Response(null, { status: 204, headers: EMBED_HEADERS });
 }
 
 function interstitial(
