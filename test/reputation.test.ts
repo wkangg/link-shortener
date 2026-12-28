@@ -397,7 +397,6 @@ describe('abuse filter', () => {
         from: T0 - HOUR,
         to: T0 + HOUR,
         tz: 0,
-        filters: [],
         ...overrides
     });
 

@@ -17,7 +17,7 @@ export function startDashboardServer(opts: DashboardServerOptions) {
         idleTimeout: DASHBOARD_IDLE_TIMEOUT_SECONDS,
         routes: {
             // Container health check (Docker HEALTHCHECK, load balancers). Not behind auth.
-            '/healthz': () =>
+            '/api/health': () =>
                 pingDatabase(opts.db)
                     ? new Response('ok', { headers: { 'Cache-Control': 'no-store' } })
                     : new Response('db unavailable', { status: 503 }),

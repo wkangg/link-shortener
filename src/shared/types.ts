@@ -3,12 +3,6 @@
 
 import type { EventBatch } from './events.ts';
 
-export interface HealthResponse {
-    ok: boolean;
-    version: string;
-    db: boolean;
-}
-
 export interface ConfigResponse {
     shortOrigin: string;
     dashOrigin: string;
@@ -172,8 +166,6 @@ export interface StatsQuery {
     vpn?: boolean;
     /** Include clicks from IPs reported for abuse (hidden by default). */
     abusive?: boolean;
-    /** `dim:value`, or `param:key=value` / `param:key` for query params. */
-    filters: string[];
     /** Search over click properties (see analytics/search.ts). */
     q?: string;
 }
@@ -475,8 +467,6 @@ export type TraitRecord = Record<string, string | number | boolean | string[]>;
 
 export interface ClickHistoryResponse {
     clicks: ClickHistoryRow[];
-    /** Pass as `before` to get the next (older) page; null when there are no more. */
-    next: string | null;
     /** Clicks matching the query in total (all pages). */
     total: number;
 }

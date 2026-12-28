@@ -1,6 +1,6 @@
 # Development
 
-Follow the [quick start](../README.md#quick-start) to run locally. Short links use `http://localhost:3000/<slug>`, and the dashboard serves the [health check](http://localhost:3001/healthz).
+Follow the [quick start](../README.md#quick-start) to run locally. Short links use `http://localhost:3000/<slug>`, and the dashboard serves the [health check](http://localhost:3001/api/health).
 
 Without Cloudflare Access, the dashboard accepts only local and private network connections. It rejects requests with `X-Forwarded-For`, `Forwarded`, `X-Real-IP` or `CF-Connecting-IP`. A tunnel that adds none of these headers still looks local. [Configure Access](./deployment.md#cloudflare) before using a tunnel or proxy.
 

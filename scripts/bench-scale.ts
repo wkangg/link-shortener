@@ -37,7 +37,7 @@ if (available < clicks * 600 + 100_000_000)
         `Not enough free disk space for this fixture (${mib(available)} MiB available)`
     );
 
-const month = { from: NOW - 30 * DAY, to: NOW, tz: 0, filters: [] };
+const month = { from: NOW - 30 * DAY, to: NOW, tz: 0 };
 
 function resources(label: string, start: number, cpu: NodeJS.CpuUsage) {
     const { user, system } = process.cpuUsage(cpu);

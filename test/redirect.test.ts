@@ -654,8 +654,8 @@ describe('redirect handler', () => {
         expect(res.headers.get('allow')).toBe('GET, HEAD');
     });
 
-    test('/healthz is not special on the short domain', () => {
-        expect(setup({ abc: LINK }).get('/healthz').status).toBe(404);
+    test('/api/health is not special on the short domain', () => {
+        expect(setup({ abc: LINK }).get('/api/health').status).toBe(404);
     });
 
     test('records language and timezone headers', () => {

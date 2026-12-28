@@ -298,7 +298,7 @@ describe('ClickClassifier', () => {
         expect(classifier.all()).toBe(0);
 
         const ips = (query: Record<string, unknown>) => {
-            const where = whereClause({ from: 0, to: NOW + 1, tz: 0, filters: [], ...query });
+            const where = whereClause({ from: 0, to: NOW + 1, tz: 0, ...query });
             return db
                 .query<{ ip: string }, (string | number)[]>(
                     `SELECT ip FROM clicks c WHERE ${where.sql} ORDER BY ip`
@@ -335,7 +335,7 @@ describe('ClickClassifier', () => {
         expect(vpn('5.5.5.5')).toBe('Tor');
         expect(vpn('6.6.6.6')).toBeNull();
 
-        const where = whereClause({ from: 0, to: NOW + 1, tz: 0, filters: [] });
+        const where = whereClause({ from: 0, to: NOW + 1, tz: 0 });
         const shown = db
             .query<{ ip: string }, (string | number)[]>(
                 `SELECT ip FROM clicks c WHERE ${where.sql}`

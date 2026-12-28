@@ -97,7 +97,7 @@ describe('local days across a daylight saving change', () => {
         const to = Date.UTC(2026, 10, 15, 5);
         const days = (zone: { tz: number; zone?: string }) =>
             stats
-                .timeseries({ from, to, filters: [], ...zone })
+                .timeseries({ from, to, ...zone })
                 .points.filter(p => p.clicks > 0)
                 .map(p => p.t);
 
@@ -114,7 +114,6 @@ describe('local days across a daylight saving change', () => {
         const { points } = new Stats(database()).timeseries({
             from: Date.UTC(2026, 10, 1, 12),
             to: Date.UTC(2026, 10, 6, 5),
-            filters: [],
             tz: -300,
             zone: TORONTO
         });

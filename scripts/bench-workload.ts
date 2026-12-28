@@ -4,7 +4,6 @@ import { computeFingerprint } from '../src/analytics/fingerprint.ts';
 import { deriveSource } from '../src/analytics/source.ts';
 import type { Stats } from '../src/analytics/stats.ts';
 import type { LinkRepo } from '../src/dashboard/links.ts';
-import type { StatsQuery } from '../src/shared/types.ts';
 
 export const NOW = Date.UTC(2026, 0, 15, 12);
 export const DAY = 86_400_000;
@@ -263,7 +262,8 @@ export function fill(
 }
 
 export function queryCases(stats: Stats, links: LinkRepo) {
-    const month: StatsQuery = { from: NOW - 30 * DAY, to: NOW, tz: 0, filters: [] };
+    // bench-queries also runs these against older code, which needs `filters`.
+    const month = { from: NOW - 30 * DAY, to: NOW, tz: 0, filters: [] };
     const zoned = { ...month, zone: 'America/Toronto' };
     const all = { ...month, from: NOW - 180 * DAY };
     const person = identity(50);

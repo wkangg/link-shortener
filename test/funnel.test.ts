@@ -34,7 +34,7 @@ function view(
 }
 
 const report = (steps: string[], overrides: Partial<StatsQuery> = {}) =>
-    stats.funnel({ link: 1, from: 0, to: 100, tz: 0, filters: [], ...overrides }, steps);
+    stats.funnel({ link: 1, from: 0, to: 100, tz: 0, ...overrides }, steps);
 /** Sessions that reached each step. */
 const counts = (steps: string[], overrides?: Partial<StatsQuery>) =>
     report(steps, overrides).steps.map(s => s.sessions);
