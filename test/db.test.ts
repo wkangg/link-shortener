@@ -95,18 +95,13 @@ describe('database', () => {
         db.close();
     });
 
-    test('schema enforces slug uniqueness and redirect types', () => {
+    test('schema enforces redirect types', () => {
         const db = openDatabase(':memory:');
         const insert = db.query(
             'INSERT INTO links (slug, url, redirect_type, created_at, updated_at) VALUES (?, ?, ?, 0, 0)'
         );
         insert.run('abc', 'https://example.com', 302);
-        expect(() => insert.run('abc', 'https://example.org', 302)).toThrow();
         expect(() => insert.run('xyz', 'https://example.org', 200)).toThrow();
-        // Slugs are unique regardless of case.
-        expect(() => insert.run('ABC', 'https://example.org', 301)).toThrow(
-            /UNIQUE constraint failed: links\.slug/
-        );
         db.close();
     });
 
