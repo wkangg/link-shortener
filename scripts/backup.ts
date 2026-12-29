@@ -4,9 +4,9 @@ import { Database } from 'bun:sqlite';
 import { mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 
-const dbPath = process.env.DB_PATH || './data/links.db';
-const dir = process.env.BACKUP_DIR || path.join(path.dirname(dbPath), 'backups');
-const retention = (process.env.BACKUP_KEEP || '14').trim();
+const dbPath = process.env.DB_PATH?.trim() || './data/links.db';
+const dir = process.env.BACKUP_DIR?.trim() || path.join(path.dirname(dbPath), 'backups');
+const retention = process.env.BACKUP_KEEP?.trim() || '14';
 const keep = Number(retention);
 if (!/^\d+$/.test(retention) || !Number.isSafeInteger(keep) || keep < 1) {
     throw new Error('BACKUP_KEEP must be a positive integer');
