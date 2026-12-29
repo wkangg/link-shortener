@@ -18,7 +18,7 @@ console.log(
         ? `  reputation  → AbuseIPDB, hiding scores ≥ ${config.abuseMinScore} by default`
         : '  reputation  → off (set ABUSEIPDB_API_KEY to hide reported IPs)'
 );
-if (config.isProd && !process.env.VISITOR_SALT) {
+if (config.isProd && !process.env.VISITOR_SALT?.trim()) {
     console.warn('  warning     → VISITOR_SALT is unset; unique visitors reset on every restart');
 }
 
