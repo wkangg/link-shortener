@@ -411,12 +411,7 @@ export class EndpointRepo {
 }
 
 /** A bad filter (400, shown under the field). */
-export class WebhookFilterError extends Error {
-    constructor(message: string) {
-        super(message);
-        this.name = 'WebhookFilterError';
-    }
-}
+export class WebhookFilterError extends Error {}
 
 /** The filter to save (null for every click); throws for one the search can't run. */
 function checkFilter(filter: string | null): string | null {

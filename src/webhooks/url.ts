@@ -13,12 +13,7 @@ export const resolveHost: ResolveHost = async hostname => {
     return addresses.map(a => a.address);
 };
 
-export class WebhookUrlError extends Error {
-    constructor(message: string) {
-        super(message);
-        this.name = 'WebhookUrlError';
-    }
-}
+export class WebhookUrlError extends Error {}
 
 /** Throws a WebhookUrlError unless `raw` is an http(s) URL without credentials. */
 function parseWebhookUrl(raw: string): URL {
