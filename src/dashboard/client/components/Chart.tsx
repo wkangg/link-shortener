@@ -12,7 +12,7 @@ import {
     yTop
 } from '../chartTransition.ts';
 import { plural, whole } from '../format.ts';
-import { animate, useReducedMotion } from '../motion.ts';
+import { animate, mediaQuery, useReducedMotion } from '../motion.ts';
 
 const SERIES = [
     { label: 'Clicks', css: '--series-1' },
@@ -24,18 +24,7 @@ function cssVar(el: Element, name: string): string {
 }
 
 // The canvas reads its colors from CSS once, so it's rebuilt when the color scheme flips.
-// matchMedia is called lazily so importing this module without a DOM (tests) doesn't throw.
-const darkQuery = () => matchMedia('(prefers-color-scheme: dark)');
-
-function subscribeToScheme(onChange: () => void): () => void {
-    const query = darkQuery();
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-}
-
-function useDarkScheme(): boolean {
-    return useSyncExternalStore(subscribeToScheme, () => darkQuery().matches);
-}
+const darkScheme = mediaQuery('(prefers-color-scheme: dark)');
 
 /** The longest span charted in hours (the server's cutoff), in seconds. */
 const HOURLY_SPAN_S = 3 * 86_400;
@@ -87,7 +76,7 @@ export function Chart({
 }) {
     const host = useRef<HTMLDivElement>(null);
     const tooltip = useRef<HTMLDivElement>(null);
-    const dark = useDarkScheme();
+    const dark = useSyncExternalStore(darkScheme.subscribe, darkScheme.matches);
     const reduce = useReducedMotion();
     // What's on screen now, zoom included, so new data and zooms ease from there.
     const drawn = useRef<ChartSnapshot | null>(null);
