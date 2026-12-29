@@ -14,7 +14,8 @@ const schema = z.object({
     DASH_PORT: port.default(3001),
     SHORT_ORIGIN: origin.optional(),
     DASH_ORIGIN: origin.optional(),
-    DB_PATH: z.string().min(1).default('./data/links.db'),
+    // bun:sqlite trims it too, so its folder has to match.
+    DB_PATH: z.string().trim().min(1).default('./data/links.db'),
     // The bare domain, also when pasted as a URL.
     CF_ACCESS_TEAM_DOMAIN: z
         .string()
