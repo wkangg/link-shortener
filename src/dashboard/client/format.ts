@@ -3,6 +3,10 @@ const whole = new Intl.NumberFormat();
 
 export const formatCount = (n: number) => (n >= 10_000 ? compact.format(n) : whole.format(n));
 
+/** "1 click", "1,234 clicks". */
+export const plural = (n: number, word: string) =>
+    `${whole.format(n)} ${word}${n === 1 ? '' : 's'}`;
+
 const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const;
 
 /** "512 B", "1.4 MB" (1 KB = 1024 B). */

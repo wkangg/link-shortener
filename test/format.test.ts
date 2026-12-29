@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { isExpired } from '../src/dashboard/client/format.ts';
+import { isExpired, plural } from '../src/dashboard/client/format.ts';
 
 describe('isExpired', () => {
     test('compares the expiry with now, as the redirect does', () => {
@@ -10,4 +10,9 @@ describe('isExpired', () => {
         expect(isExpired(now, now)).toBe(true);
         expect(isExpired(now - 1, now)).toBe(true);
     });
+});
+
+test('plural', () => {
+    expect(plural(1, 'click')).toBe('1 click');
+    expect(plural(0, 'click')).toBe('0 clicks');
 });

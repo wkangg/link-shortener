@@ -11,6 +11,7 @@ import {
     type Span,
     yTop
 } from '../chartTransition.ts';
+import { plural } from '../format.ts';
 import { animate, useReducedMotion } from '../motion.ts';
 
 const SERIES = [
@@ -242,7 +243,7 @@ export function Chart({
                                     textContent: tipFmt.format(point.t)
                                 }),
                                 Object.assign(document.createElement('span'), {
-                                    textContent: `${point.clicks} ${unit.toLowerCase()}, ${point.visitors} unique`
+                                    textContent: `${plural(point.clicks, unit === 'Clicks' ? 'click' : 'page view')}, ${point.visitors} unique`
                                 })
                             );
                             const left = u.valToPos(x, 'x');

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 import { type ClickHistoryRow, PIXEL_VIA_LABELS, type TraitRecord } from '../../../shared/types.ts';
-import { formatBytes, formatSeconds, gpuName, screenLabel } from '../format.ts';
+import { formatBytes, formatSeconds, gpuName, plural, screenLabel } from '../format.ts';
 
 /** Known layouts by their top letter row; anything else shows its first keys. */
 function layoutName(keys: string): string {
@@ -12,10 +12,6 @@ function layoutName(keys: string): string {
     if (row.startsWith("',.py")) return 'Dvorak';
     if (row === 'qwfpgj' || row === 'qwfpbj') return 'Colemak';
     return `Other (${keys.slice(0, 10)}…)`;
-}
-
-function plural(n: number, word: string): string {
-    return `${n} ${word}${n === 1 ? '' : 's'}`;
 }
 
 function text(value: unknown): string | null {
