@@ -132,6 +132,15 @@ describe('LinkRepo', () => {
         expect(bySort.total).toBe(2);
         expect(repo.allTags()).toEqual([{ tag: 'work', count: 1 }]);
         expect(a.tags).toEqual(['work']);
+
+        repo.create({ kind: 'pixel', title: 'Blog', tags: ['work', 'site'] });
+        repo.update(c.id, { tags: ['old'] });
+        const tags = (opts: Parameters<typeof repo.allTags>[0]) =>
+            repo.allTags(opts).map(t => `${t.tag} ${t.count}`);
+        expect(tags({})).toEqual(['work 2', 'old 1', 'site 1']);
+        expect(tags({ kind: 'link', archived: false })).toEqual(['work 1']);
+        expect(tags({ kind: 'link', archived: true })).toEqual(['old 1']);
+        expect(tags({ kind: 'pixel' })).toEqual(['site 1', 'work 1']);
     });
 
     test('list counts only the clicks analytics shows by default', () => {

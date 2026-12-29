@@ -421,7 +421,11 @@ export function apiRoutes(deps: ApiDeps) {
         },
 
         '/api/tags': {
-            GET: guard(() => json(links.allTags()))
+            GET: guard(req => {
+                const { kind, archived } = parseListQuery(req);
+                const all = !new URL(req.url).searchParams.has('archived');
+                return json(links.allTags({ kind, archived: all ? undefined : archived }));
+            })
         },
 
         '/api/stats/summary': {

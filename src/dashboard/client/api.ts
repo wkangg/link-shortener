@@ -131,7 +131,12 @@ export const api = {
         getJson<LinkListResponse>(`/api/links?${params}`, signal),
     linkBySlug: (kind: LinkKind, slug: string, signal?: AbortSignal) =>
         getJson<Link>(`/api/links/by-slug?${new URLSearchParams({ kind, slug })}`, signal),
-    tags: () => getJson<{ tag: string; count: number }[]>('/api/tags'),
+    /** Tags of one kind of link: archived ones, the others, or both when left out. */
+    tags: (kind: LinkKind, archived?: boolean) => {
+        const params = new URLSearchParams({ kind });
+        if (archived !== undefined) params.set('archived', archived ? '1' : '0');
+        return getJson<{ tag: string; count: number }[]>(`/api/tags?${params}`);
+    },
     createLink: (input: LinkInput) => request<Link>('POST', '/api/links', input),
     updateLink: (id: number, input: Partial<LinkInput>) =>
         request<Link>('PATCH', `/api/links/${id}`, input),

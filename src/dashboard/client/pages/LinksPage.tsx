@@ -114,7 +114,11 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
         signal => loadLinks(params, limit, signal),
         atDefaults ? `${kind}s` : undefined
     );
-    const tags = useApi(`tags|${version}`, () => api.tags(), 'tags');
+    const tags = useApi(
+        `tags|${version}|${archived}`,
+        () => api.tags(kind, archived),
+        archived ? undefined : `${kind}-tags`
+    );
 
     // The tag filtered by stays listed once nothing has it any more, so it can be turned off.
     const shownTags = [...(tags.data ?? [])];
@@ -290,7 +294,7 @@ function loadValues(kind: LinkKind): SearchSyntax['loadValues'] {
     return async (field, text) => {
         const typed = text.toLowerCase();
         if (field === 'tag') {
-            const tags = await api.tags();
+            const tags = await api.tags(kind);
             return tags
                 .filter(t => t.tag.includes(typed.replace(/^#/, '')))
                 .map(t => ({

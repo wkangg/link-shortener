@@ -233,12 +233,16 @@ export class LinkRepo {
         return { links, total, orderToken: fingerprint.toString() };
     }
 
-    allTags(): { tag: string; count: number }[] {
+    /** Tags and how many links have each, most used first: of one kind, and archived or not, when given. */
+    allTags(opts: Pick<ListOptions, 'kind' | 'archived'> = {}): { tag: string; count: number }[] {
+        const archived = opts.archived === undefined ? null : Number(opts.archived);
         return this.#db
-            .query<{ tag: string; count: number }, []>(
-                'SELECT tag, COUNT(*) AS count FROM link_tags GROUP BY tag ORDER BY count DESC, tag'
+            .query<{ tag: string; count: number }, [string | null, number | null]>(
+                `SELECT t.tag, COUNT(*) AS count FROM link_tags t JOIN links l ON l.id = t.link_id
+                 WHERE (?1 IS NULL OR l.kind = ?1) AND (?2 IS NULL OR l.archived = ?2)
+                 GROUP BY t.tag ORDER BY count DESC, t.tag`
             )
-            .all();
+            .all(opts.kind ?? null, archived);
     }
 
     create(input: CreateLinkInput): Link {
