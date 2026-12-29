@@ -149,8 +149,6 @@ export function startApp(opts: AppOptions) {
         short,
         dash,
         clicks,
-        reputation,
-        vpnLists,
         outbox,
         webhooks,
         async stop() {
