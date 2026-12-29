@@ -440,9 +440,7 @@ function LinkRow({
                         type="button"
                         className="destination"
                         title={`Copy ${link.url}`}
-                        onClick={() =>
-                            void copy(link.url, site ? 'Copied address' : 'Copied destination')
-                        }
+                        onClick={() => void copy(link.url, 'Copied destination')}
                     >
                         {link.title && <strong>{link.title} </strong>}
                         {link.url}
