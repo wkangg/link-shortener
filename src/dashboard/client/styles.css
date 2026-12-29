@@ -1944,11 +1944,6 @@ button.badge {
     cursor: pointer;
 }
 
-.ip-lookup:hover {
-    color: var(--accent-text);
-    text-decoration: none;
-}
-
 /* ---------- dialogs ---------- */
 
 .dialog {
