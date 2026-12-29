@@ -398,7 +398,9 @@ export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }:
         const after = value.slice(end);
         const next = value.slice(0, start) + s.insert + (s.partial ? after : after.trimStart());
         const at = start + s.insert.length;
-        nextCaret.current = at;
+        // The caret moves once the new value has rendered, or now if it's the same.
+        if (next === value) input.current?.setSelectionRange(at, at);
+        else nextCaret.current = at;
         update(next, at);
         if (!s.partial) onCommit(next);
     };
