@@ -138,7 +138,7 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
     // or tracking token. Eviction or a dashboard edit releases the template.
     const redirects = new WeakMap<CachedLink, Response>();
     const signalsUrl = opts.signalsUrl ?? SIGNALS_PATH;
-    const signalsProtocol = URL.canParse(signalsUrl) ? new URL(signalsUrl).protocol : null;
+    const signals = URL.parse(signalsUrl);
 
     /**
      * Where the script served for `req` reports: the host it was loaded from, so a site
@@ -146,8 +146,10 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
      */
     function signalsUrlFor(req: Request): string {
         const host = hostOf(req.url);
-        if (!signalsProtocol || !HOST_RE.test(host)) return signalsUrl;
-        return `${signalsProtocol}//${host}${SIGNALS_PATH}`;
+        // The short domain's own URL can have a path in front, which other hosts don't.
+        if (!signals || !HOST_RE.test(host) || host.toLowerCase() === signals.host)
+            return signalsUrl;
+        return `${signals.protocol}//${host}${SIGNALS_PATH}`;
     }
 
     /** Events from a page, or from a site's server when they carry the key. */
@@ -286,7 +288,13 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
             if (link.track && !isBot(click.ua)) click.token = crypto.randomUUID();
             clicks.push(click);
             if (click.token)
-                return interstitial(destination, click.token, link.complete, link.blank);
+                return interstitial(
+                    destination,
+                    click.token,
+                    link.complete,
+                    link.blank,
+                    URL.parse(signalsUrlFor(req))?.pathname
+                );
         }
 
         if (query) return redirect(destination, link.status);
@@ -395,9 +403,10 @@ function interstitial(
     destination: string,
     token: string,
     complete: boolean,
-    blank: boolean
+    blank: boolean,
+    signalsPath?: string
 ): Response {
-    return new Response(interstitialHtml(destination, token, complete, blank), {
+    return new Response(interstitialHtml(destination, token, complete, blank, signalsPath), {
         status: 200,
         headers: {
             'Content-Type': 'text/html; charset=utf-8',

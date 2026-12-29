@@ -891,6 +891,26 @@ describe('site tracking', () => {
         expect(await own.text()).toContain('P="https://t.blog.example/_/signals"');
     });
 
+    test('reports keep a path in front of the short domain, but not on other hosts', async () => {
+        const handle = createRedirectHandler({
+            cache: new LinkCache(),
+            lookup: slug => (slug === 'site1' ? SITE : { ...LINK, track: true }),
+            clicks: { push: () => true, pushSignals: () => {}, pushEvents: () => true },
+            signalsUrl: 'https://s.example/go/_/signals'
+        });
+        const body = async (url: string) => {
+            const res = await handle(new Request(url));
+            return res.text();
+        };
+        const own = await body('http://s.example/_/t/site1.js');
+        expect(own).toContain('P="https://s.example/go/_/signals"');
+        expect(own).toContain('"https://s.example/go/_/events"');
+        expect(await body('http://t.blog.example/_/t/site1.js')).toContain(
+            'P="https://t.blog.example/_/signals"'
+        );
+        expect(await body('http://s.example/tracked')).toContain('P="/go/_/signals"');
+    });
+
     test('a script tag without the loader falls back to the Referer header', () => {
         const { get, recorded } = setup({ site1: SITE });
         get('/_/t/site1.js', { headers: { referer: 'https://blog.example/about' } });

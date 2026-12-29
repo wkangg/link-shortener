@@ -111,7 +111,7 @@ export function startApp(opts: AppOptions) {
         port: config.shortPort,
         db,
         clicks,
-        signalsUrl: new URL(SIGNALS_PATH, config.shortOrigin).href,
+        signalsUrl: `${config.shortOrigin}${SIGNALS_PATH}`,
         eventsKey: config.eventsKey
     });
 

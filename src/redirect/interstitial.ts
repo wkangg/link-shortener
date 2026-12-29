@@ -58,12 +58,14 @@ function jsString(value: string): string {
  * `complete`: finish probing and report before forwarding (the link's track_mode).
  * `blank`: show nothing (no text, no title), so it looks like the browser is still
  * loading; the color scheme follows the visitor's, so dark mode doesn't flash white.
+ * `signalsPath`: SIGNALS_PATH, after the path of SHORT_ORIGIN if it has one.
  */
 export function interstitialHtml(
     destination: string,
     token: string,
     complete = false,
-    blank = false
+    blank = false,
+    signalsPath = SIGNALS_PATH
 ): string {
     const href = escapeHtml(destination);
     // Warm the destination connection while Complete mode collects signals.
@@ -86,7 +88,7 @@ export function interstitialHtml(
 <noscript><meta http-equiv="refresh" content="0;url=${href}"></noscript>
 <meta http-equiv="refresh" content="3;url=${href}">
 ${visible}
-<script>var D=${jsString(destination)},T=${jsString(token)},P=${jsString(SIGNALS_PATH)},S=true,C=${complete ? 1 : 0};${CLOAKED_SCRIPT}</script>
+<script>var D=${jsString(destination)},T=${jsString(token)},P=${jsString(signalsPath)},S=true,C=${complete ? 1 : 0};${CLOAKED_SCRIPT}</script>
 </body></html>`;
 }
 
