@@ -628,7 +628,9 @@ describe('redirect handler', () => {
     });
 
     test('only GET and HEAD', () => {
-        const res = setup({ abc: LINK }).get('/abc', { method: 'POST' });
+        const { get } = setup({ abc: LINK });
+        expect(get('/abc', { method: 'HEAD' }).status).toBe(302);
+        const res = get('/abc', { method: 'POST' });
         expect(res.status).toBe(405);
         expect(res.headers.get('allow')).toBe('GET, HEAD');
     });
