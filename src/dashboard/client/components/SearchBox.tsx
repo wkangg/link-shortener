@@ -304,10 +304,7 @@ export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }:
     const { negate, field, text } = parseTerm(term);
 
     // Values come from the API, a moment after typing stops.
-    const valueField =
-        field !== null && field !== 'is' && field !== 'has' && syntax.hasValues(field)
-            ? field
-            : null;
+    const valueField = field !== null && syntax.hasValues(field) ? field : null;
     const wanted = valueField === null ? null : `${valueField}|${text}`;
     const [asked, setAsked] = useState<string | null>(null);
     useEffect(() => {
