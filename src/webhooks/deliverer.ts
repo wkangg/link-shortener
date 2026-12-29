@@ -148,7 +148,6 @@ export class WebhookDeliverer {
     readonly #losingRetries = new Set<number>();
     #lastMaintenance = 0;
     #pausedUntil = 0;
-    #sent = 0;
 
     constructor(db: Database, opts: DelivererOptions) {
         this.#db = db;
@@ -590,7 +589,6 @@ export class WebhookDeliverer {
                     .run(outcome.reason, now, row.id, row.event_id);
                 return;
             case 'delivered':
-                this.#sent++;
                 this.#db.transaction(() => {
                     const { changes } = this.#db
                         .query(
@@ -683,13 +681,6 @@ export class WebhookDeliverer {
         })();
         if (changed) this.#opts.onDisable?.();
         return changed;
-    }
-
-    get stats() {
-        return {
-            inFlight: this.#inFlight.size + this.#discordBusy.size,
-            sent: this.#sent
-        };
     }
 }
 

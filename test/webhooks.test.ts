@@ -1205,7 +1205,7 @@ describe('delivery', () => {
         });
         const first = deliverer.tick();
         await Bun.sleep(0);
-        expect(deliverer.stats.inFlight).toBe(2);
+        expect(release).toHaveLength(2);
         // A tick while full starts nothing.
         await deliverer.tick();
         expect(release).toHaveLength(2);
@@ -1214,7 +1214,7 @@ describe('delivery', () => {
         await first;
         await deliverer.stop();
         // Each of the two workers drained its endpoint; the third waits for a free slot.
-        expect(deliverer.stats.sent).toBe(10);
+        expect(p.events().filter(e => e.status === 'delivered')).toHaveLength(10);
     });
 
     test('a busy endpoint hands its slot to the next one after a batch', async () => {
