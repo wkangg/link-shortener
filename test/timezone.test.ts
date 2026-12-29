@@ -27,7 +27,7 @@ describe('LocalClock', () => {
     });
 
     test('keeps the minutes of an offset between whole hours', () => {
-        const clock = new LocalClock({ zone: 'Asia/Kathmandu' }, 0, FALL_BACK);
+        const clock = new LocalClock({ zone: 'Asia/Kathmandu' }, FALL_BACK - DAY, FALL_BACK);
         expect(clock.offsetAt(FALL_BACK - 1)).toBe(345);
     });
 
