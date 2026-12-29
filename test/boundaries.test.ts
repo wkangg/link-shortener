@@ -10,7 +10,8 @@ const dir = path.join(import.meta.dir, '..', 'src', 'redirect');
 const files = readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter(f =>
     f.endsWith('.ts')
 );
-const IMPORT_RE = /(?<!["'])\b(?:from|import(?:\s*\()?)\s*["']([^"']+)["']/g;
+const IMPORT_RE =
+    /(?:import|export)\s[^"'\`]*?from\s*["']([^"']+)["']|import\s*\(?\s*["']([^"']+)["']/g;
 
 describe('src/redirect import boundary', () => {
     // An empty test.each passes.
@@ -19,7 +20,7 @@ describe('src/redirect import boundary', () => {
     test.each(files)('%s', file => {
         const src = readFileSync(path.join(dir, file), 'utf8');
         const bad = [...src.matchAll(IMPORT_RE)]
-            .map(m => m[1] ?? '')
+            .map(m => m[1] ?? m[2] ?? '')
             .filter(spec => !ALLOWED.some(re => re.test(spec)));
         expect(bad).toEqual([]);
     });
