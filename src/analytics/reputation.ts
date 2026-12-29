@@ -60,17 +60,13 @@ const ERROR_LOG_INTERVAL_MS = 60_000;
 const DATABASE_RETRY_MS = 60_000;
 
 /** AbuseIPDB's /check endpoint, with a timeout. `baseUrl` is for tests. */
-export function createAbuseIpdb(
-    apiKey: string,
-    opts: { timeoutMs?: number; baseUrl?: string } = {}
-): CheckIp {
+export function createAbuseIpdb(apiKey: string, opts: { baseUrl?: string } = {}): CheckIp {
     const base = opts.baseUrl ?? 'https://api.abuseipdb.com';
-    const timeoutMs = opts.timeoutMs ?? 5000;
     return async ip => {
         const url = `${base}/api/v2/check?ipAddress=${encodeURIComponent(ip)}&maxAgeInDays=90`;
         const res = await fetch(url, {
             headers: { Key: apiKey, Accept: 'application/json' },
-            signal: AbortSignal.timeout(timeoutMs)
+            signal: AbortSignal.timeout(5000)
         });
         if (res.status === 429) {
             const seconds = Number(res.headers.get('retry-after'));
