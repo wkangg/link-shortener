@@ -156,6 +156,8 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
             <div className="list-controls">
                 <div className="field-inline grow">
                     <SearchBox
+                        // A new box, so the other list's suggestions aren't kept while loading.
+                        key={String(archived)}
                         value={q}
                         onChange={setQ}
                         onCommit={setQ}
