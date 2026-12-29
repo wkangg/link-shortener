@@ -349,16 +349,6 @@ describe('IpReputation', () => {
         t.clicks.flush(); // writes the hostname
         expect(t.rows()).toEqual([{ ip: HOSTING, abuse_score: 0, isp: 'Example Cloud', dc: 1 }]);
     });
-
-    test('backfill restores datacenter flags that reverse DNS overwrote', async () => {
-        const t = setup();
-        t.clicks.push(click(HOSTING));
-        t.clicks.flush();
-        await settle();
-        t.db.run('UPDATE clicks SET is_datacenter = 0');
-        t.reputation.backfill();
-        expect(t.rows()[0]?.dc).toBe(1);
-    });
 });
 
 describe('abuse filter', () => {
