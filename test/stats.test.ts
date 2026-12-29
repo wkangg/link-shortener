@@ -242,7 +242,7 @@ describe('csv', () => {
             const whole = reader.csv(q());
             const pages = reader.csvPages(q(), 1);
             try {
-                const parts = [pages.next().value, pages.next().value];
+                const parts = [pages.next().value];
                 writer.run(`
                     UPDATE clicks SET is_datacenter = 1 WHERE id = 2;
                     DELETE FROM clicks WHERE link_id = 2;
