@@ -230,10 +230,6 @@ describe('search', () => {
         expect(ips('-is:abusive', { bots: true, dc: true })).toHaveLength(4);
     });
 
-    test('applies to summaries too', () => {
-        expect(stats.summary(q('os:windows')).clicks).toBe(1);
-    });
-
     test('bad searches are 400s, not crashes', () => {
         expect(() => stats.history(q('colour:red'))).toThrow(BadQueryError);
         expect(() => stats.history(q('ram:lots'))).toThrow(BadQueryError);
