@@ -13,19 +13,6 @@ interface QrDialogProps {
     onClose: () => void;
 }
 
-/** The QR encodes `?qr` so scans show up as their own source in analytics. */
-const qrTarget = (shortUrl: string) => `${shortUrl}?qr`;
-
-function svgFor(text: string, opts: { ecc: Ecc; fg: string; bg: string; margin: number }): string {
-    return renderSVG(text, {
-        ecc: opts.ecc,
-        border: opts.margin,
-        pixelSize: 10,
-        blackColor: opts.fg,
-        whiteColor: opts.bg
-    });
-}
-
 const svgDataUrl = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 
 function pngBlob(svg: string, size: number): Promise<Blob> {
@@ -67,8 +54,15 @@ export function QrDialog({ shortUrl, slug, onClose }: QrDialogProps) {
     const [bg, setBg] = useState('#ffffff');
     const [margin, setMargin] = useState(2);
 
-    const target = qrTarget(shortUrl);
-    const svg = svgFor(target, { ecc, fg, bg, margin });
+    // `?qr` makes scans show up as their own source in analytics.
+    const target = `${shortUrl}?qr`;
+    const svg = renderSVG(target, {
+        ecc,
+        border: margin,
+        pixelSize: 10,
+        blackColor: fg,
+        whiteColor: bg
+    });
     const name = `qr-${slug || 'root'}`;
 
     const savePng = async () => download(await pngBlob(svg, size), `${name}.png`);
