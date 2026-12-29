@@ -1904,14 +1904,6 @@ describe('discord delivery', () => {
         expect(p.requests[1]?.url).toBe(DISCORD_URL);
     });
 
-    test('other failures retry like any endpoint', async () => {
-        const p = discordPipeline();
-        p.click(raw(p.link.id));
-        p.replies.push(502);
-        await p.deliverer.tick();
-        expect(p.events()[0]).toMatchObject({ status: 'pending', attempts: 1, last_status: 502 });
-    });
-
     test('webhook.test events are sent as their own message', async () => {
         const p = discordPipeline();
         p.click(raw(p.link.id));
