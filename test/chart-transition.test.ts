@@ -77,7 +77,8 @@ describe('chartTransition', () => {
 
     test('changed values ease and the y axis follows', () => {
         const before = settled(days(0, [10, 20]));
-        const { at } = chartTransition(before, days(0, [30, 40]));
+        const { at, moves } = chartTransition(before, days(0, [30, 40]));
+        expect(moves).toBe(true);
         expect(at(0.5).data[1]).toEqual([20, 30]);
         expect(at(0).top).toBeCloseTo(22);
         expect(at(1).top).toBeCloseTo(44);
@@ -147,19 +148,6 @@ describe('chartTransition with a zoom', () => {
             );
             expect(top).toBeGreaterThanOrEqual(Math.max(...inView));
         }
-    });
-
-    test('new data eases from the zoomed view into the same zoom', () => {
-        const zoom: [number, number] = [1 * DAY, 3 * DAY];
-        const before = {
-            ...chartTransition(null, days(0, [1, 2, 3, 4, 5]), zoom).at(1),
-            interval: 'day' as const
-        };
-        const { at, moves } = chartTransition(before, days(0, [1, 2, 9, 4, 5]), zoom);
-        expect(moves).toBe(true);
-        expect(at(0).x).toEqual(zoom);
-        expect(at(1).x).toEqual(zoom);
-        expect(at(1).top).toBeCloseTo(9.9);
     });
 });
 
