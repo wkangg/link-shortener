@@ -351,17 +351,12 @@ function capture(
 
 /** An http(s) URL (cut to MAX_PAGE_URL), or null. `app`: also an android-app: referrer. */
 function parseUrl(value: string, app = false): URL | null {
-    if (!value) return null;
-    try {
-        const url = new URL(value.slice(0, MAX_PAGE_URL));
-        return url.protocol === 'https:' ||
-            url.protocol === 'http:' ||
-            (app && url.protocol === 'android-app:')
-            ? url
-            : null;
-    } catch {
-        return null;
-    }
+    const url = URL.parse(value.slice(0, MAX_PAGE_URL));
+    return url?.protocol === 'https:' ||
+        url?.protocol === 'http:' ||
+        (app && url?.protocol === 'android-app:')
+        ? url
+        : null;
 }
 
 /**
