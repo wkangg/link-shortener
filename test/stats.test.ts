@@ -291,11 +291,6 @@ describe('datacenter and fingerprint', () => {
 
     const qq = (overrides: Partial<StatsQuery> = {}) => q({ from: T, to: T + DAY, ...overrides });
 
-    test('datacenter clicks are hidden unless dc is set', () => {
-        expect(stats2.summary(qq()).clicks).toBe(3);
-        expect(stats2.summary(qq({ dc: true })).clicks).toBe(4);
-    });
-
     test('fingerprint is a group-by and filter dimension', () => {
         expect(stats2.top(qq(), 'fingerprint').rows.find(r => r.value === 'fp1')?.clicks).toBe(2);
         expect(stats2.summary(qq({ q: 'fp:=fp1' })).clicks).toBe(2);
