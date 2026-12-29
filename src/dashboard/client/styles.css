@@ -2168,7 +2168,6 @@ input[type='color'] {
     /* The dialog is already --surface; --bg sets the code apart like on a page. */
     background: var(--bg);
     font-size: 0.8125rem;
-    line-height: 1.5;
 }
 
 /* ---------- webhooks ---------- */
@@ -2187,7 +2186,6 @@ input[type='color'] {
     flex-direction: column;
     gap: 0.4rem;
     padding: 0.9rem 1rem;
-    background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--radius-m);
 }
