@@ -1117,7 +1117,7 @@ describe('LinkCache', () => {
         cache.set('c', LINK, 0);
         expect(cache.get('a', 0)).toBe(LINK);
         expect(cache.get('b', 0)).toBeUndefined();
-        expect(cache.size).toBe(2);
+        expect(cache.get('c', 0)).toBe(LINK);
     });
 
     test('misses expire after a minute', () => {

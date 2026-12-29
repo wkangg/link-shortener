@@ -93,8 +93,4 @@ export class LinkCache {
         this.#hits.delete(key);
         this.#misses.delete(key);
     }
-
-    get size(): number {
-        return this.#hits.size;
-    }
 }
