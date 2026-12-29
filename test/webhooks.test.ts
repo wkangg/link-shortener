@@ -1547,7 +1547,8 @@ function discordPipeline(resolve?: ResolveHost) {
         p.click(...clicks);
         p.clock.now = Math.max(p.clock.now, Date.now() + 1);
     };
-    return { ...p, click, link, endpointId: endpoint };
+    const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
+    return { ...p, click, link, endpointId: endpoint, repo };
 }
 
 const embedsOf = (body: string | undefined) => (JSON.parse(body ?? '{}') as DiscordMessage).embeds;
@@ -1601,11 +1602,10 @@ describe('discord delivery', () => {
 
     test.each([401, 404])('ignores a late Discord %i after re-enabling', async status => {
         const p = discordPipeline();
-        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
         p.click(raw(p.link.id));
         p.replies.push(async () => {
-            await repo.update(p.endpointId, { enabled: false });
-            await repo.update(p.endpointId, { enabled: true });
+            await p.repo.update(p.endpointId, { enabled: false });
+            await p.repo.update(p.endpointId, { enabled: true });
             p.click(raw(p.link.id));
             return new Response(null, { status });
         });
@@ -1638,9 +1638,8 @@ describe('discord delivery', () => {
         async action => {
             const p = discordPipeline();
             p.click(raw(p.link.id));
-            const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
             p.replies.push(async () => {
-                if (action === 'disable') await repo.update(p.endpointId, { enabled: false });
+                if (action === 'disable') await p.repo.update(p.endpointId, { enabled: false });
                 else
                     p.db.run(
                         'UPDATE webhook_endpoints SET url = ?, failing_since = 123 WHERE id = ?',
@@ -1654,7 +1653,7 @@ describe('discord delivery', () => {
                 attempts: 1,
                 last_status: 204
             });
-            if (action === 'disable') await repo.update(p.endpointId, { enabled: true });
+            if (action === 'disable') await p.repo.update(p.endpointId, { enabled: true });
             expect(
                 p.db
                     .query('SELECT failing_since FROM webhook_endpoints WHERE id = ?')
@@ -1668,12 +1667,11 @@ describe('discord delivery', () => {
 
     test.each([503, 0])('counts Discord failure %i across credential rotation', async status => {
         const p = discordPipeline();
-        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
         p.click(raw(p.link.id));
         p.db.run('UPDATE webhook_events SET attempts = ?', [RETRY_DELAYS_MS.length]);
         p.click(raw(p.link.id));
         p.replies.push(async () => {
-            await repo.update(p.endpointId, { url: `${DISCORD_URL}-new` });
+            await p.repo.update(p.endpointId, { url: `${DISCORD_URL}-new` });
             if (!status) throw new Error('connection lost');
             return new Response(null, { status });
         });
@@ -1700,10 +1698,9 @@ describe('discord delivery', () => {
 
     test.each([503, 0, 401, 404])('handles Discord failure %i after a query edit', async status => {
         const p = discordPipeline();
-        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
         p.click(raw(p.link.id));
         p.replies.push(async () => {
-            await repo.update(p.endpointId, { url: `${DISCORD_URL}?wait=false` });
+            await p.repo.update(p.endpointId, { url: `${DISCORD_URL}?wait=false` });
             if (!status) throw new Error('connection lost');
             return new Response(null, { status });
         });
@@ -1726,15 +1723,14 @@ describe('discord delivery', () => {
         'Discord success after a query edit respects streak reset %s',
         async reset => {
             const p = discordPipeline();
-            const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
             p.db.run('UPDATE webhook_endpoints SET failing_since = 123 WHERE id = ?', [
                 p.endpointId
             ]);
             p.click(raw(p.link.id));
             p.replies.push(async () => {
-                await repo.update(p.endpointId, { url: `${DISCORD_URL}?wait=false` });
+                await p.repo.update(p.endpointId, { url: `${DISCORD_URL}?wait=false` });
                 if (reset) {
-                    await repo.update(p.endpointId, { enabled: true });
+                    await p.repo.update(p.endpointId, { enabled: true });
                     p.db.run('UPDATE webhook_endpoints SET failing_since = 456 WHERE id = ?', [
                         p.endpointId
                     ]);
@@ -1754,11 +1750,10 @@ describe('discord delivery', () => {
             started.resolve();
             return addresses.promise;
         });
-        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
         p.click(raw(p.link.id));
         const sending = p.deliverer.tick();
         await started.promise;
-        await repo.update(p.endpointId, { enabled: false });
+        await p.repo.update(p.endpointId, { enabled: false });
         addresses.resolve(['93.184.215.14']);
         await sending;
         expect(p.requests).toHaveLength(0);
@@ -1767,10 +1762,9 @@ describe('discord delivery', () => {
 
     test('Discord rechecks scope after a late 404 from a replaced webhook', async () => {
         const p = discordPipeline();
-        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
         p.click(raw(p.link.id));
         p.replies.push(async () => {
-            await repo.update(p.endpointId, {
+            await p.repo.update(p.endpointId, {
                 url: `${DISCORD_URL}-new`,
                 allLinks: false,
                 links: [],
@@ -1782,16 +1776,15 @@ describe('discord delivery', () => {
         await p.deliverer.tick();
         expect(p.requests).toHaveLength(1);
         expect(p.events()[0]?.status).toBe('skipped');
-        expect(repo.get(p.endpointId)?.enabled).toBe(true);
+        expect(p.repo.get(p.endpointId)?.enabled).toBe(true);
     });
 
     test('only a different Discord webhook starts a fresh failure streak', async () => {
         const p = discordPipeline();
-        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
         p.db.run('UPDATE webhook_endpoints SET failing_since = 123 WHERE id = ?', [p.endpointId]);
-        await repo.update(p.endpointId, { url: `${DISCORD_URL}?wait=false` });
+        await p.repo.update(p.endpointId, { url: `${DISCORD_URL}?wait=false` });
         expect(p.endpoint(p.endpointId)?.failing_since).toBe(123);
-        await repo.update(p.endpointId, { url: `${DISCORD_URL}-new` });
+        await p.repo.update(p.endpointId, { url: `${DISCORD_URL}-new` });
         expect(p.endpoint(p.endpointId)?.failing_since).toBeNull();
     });
 
@@ -1829,14 +1822,13 @@ describe('discord delivery', () => {
     test('re-enabling a Discord destination retains its in-flight rate limit', async () => {
         const p = discordPipeline();
         p.click(raw(p.link.id));
-        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
         p.replies.push(async () => {
-            await repo.update(p.endpointId, { enabled: false });
+            await p.repo.update(p.endpointId, { enabled: false });
             p.clock.now += 5000;
             return Response.json({ retry_after: 30 }, { status: 429 });
         });
         await p.deliverer.tick();
-        await repo.update(p.endpointId, { enabled: true });
+        await p.repo.update(p.endpointId, { enabled: true });
         p.click(raw(p.link.id));
         p.clock.now += 1000;
         await p.deliverer.tick();
