@@ -5,9 +5,6 @@ import { prefersReducedMotion } from './motion.ts';
 
 const listeners = new Set<() => void>();
 
-/** The pathname the page last rendered, to tell a page change from a query change. */
-let renderedPath = location.pathname;
-
 // Back and forward restore their scroll position here rather than in the browser, which
 // does it as soon as `popstate` fires: against the page being left, before a transition
 // renders the one it belongs to.
@@ -43,19 +40,18 @@ function entryKey(): number {
 
 let currentKey = entryKey();
 /**
- * The entry whose page is on screen. It trails `currentKey` for the frame before a
- * transition's update runs, when the scroll position still belongs to the page being left.
+ * The location whose page is on screen. It trails the browser's (and `currentKey`) for the frame
+ * before a transition's update runs, when the scroll position still belongs to the page being left.
  */
-let renderedKey = currentKey;
-let renderedLocation = { url: location.pathname + location.search, entry: renderedKey };
+let rendered = { path: location.pathname, search: location.search, entry: currentKey };
 
 /**
  * Remembers how far the page on screen is scrolled, as its entry's most recent position.
  * While a position is still being restored, that's the one it's on its way to.
  */
 function rememberScroll() {
-    scrollOf.delete(renderedKey);
-    scrollOf.set(renderedKey, restoringTo ?? scrollY);
+    scrollOf.delete(rendered.entry);
+    scrollOf.set(rendered.entry, restoringTo ?? scrollY);
 }
 
 // Leaving or reloading the page saves where every entry was, the current one included.
@@ -167,14 +163,12 @@ function notify(top?: number, skipAnimation = false) {
     // where this navigation goes, and this one animates (or doesn't) itself.
     latest?.skipTransition();
     const navigation = ++navigations;
-    const pageChanged = location.pathname !== renderedPath;
+    const pageChanged = location.pathname !== rendered.path;
     const update = () => {
         // A transition's update runs a frame later. If another navigation came in first, that
         // one renders and scrolls; rendering here would put its page into its old snapshot.
         if (navigation !== navigations) return;
-        renderedPath = location.pathname;
-        renderedKey = currentKey;
-        renderedLocation = { url: renderedPath + location.search, entry: renderedKey };
+        rendered = { path: location.pathname, search: location.search, entry: currentKey };
         // Rendered now rather than on React's schedule, so there's a page to scroll.
         flushSync(() => {
             for (const listener of listeners) listener();
@@ -280,7 +274,7 @@ function subscribe(listener: () => void) {
     };
 }
 
-const snapshot = () => renderedLocation;
+const snapshot = () => rendered;
 
 /** Checks the browser's current entry even before a pending navigation renders. */
 export function isCurrentLocation(path: string, entry: number): boolean {
@@ -302,13 +296,8 @@ export function navigate(to: string, replace = false) {
 
 /** Current path + query, re-rendering on navigation. */
 export function useLocation(): { path: string; search: URLSearchParams; entry: number } {
-    const { url, entry } = useSyncExternalStore(subscribe, snapshot);
-    const q = url.indexOf('?');
-    return {
-        path: q === -1 ? url : url.slice(0, q),
-        search: new URLSearchParams(q === -1 ? '' : url.slice(q)),
-        entry
-    };
+    const { path, search, entry } = useSyncExternalStore(subscribe, snapshot);
+    return { path, search: new URLSearchParams(search), entry };
 }
 
 /** onClick for <a href> that navigates client-side (keeps cmd/ctrl-click working). */
