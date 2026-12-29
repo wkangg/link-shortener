@@ -832,6 +832,10 @@ button.chip {
     max-width: 4rem;
     overflow: hidden;
     white-space: nowrap;
+    transition:
+        max-width 300ms ease,
+        margin-right 300ms ease,
+        opacity 200ms ease;
 }
 
 .archived-flag.off {
@@ -842,13 +846,6 @@ button.chip {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .archived-flag {
-        transition:
-            max-width 300ms ease,
-            margin-right 300ms ease,
-            opacity 200ms ease;
-    }
-
     .swap-in {
         display: inline-block;
         animation: swap-in 220ms ease-out;
@@ -1350,14 +1347,9 @@ button.tag {
     background: var(--bar);
     border-radius: 8px;
     z-index: 0;
-}
-
-/* Bars grow in when a row appears and slide to their new width when the data changes. */
-@media (prefers-reduced-motion: no-preference) {
-    .top-bar {
-        transition: width 0.6s cubic-bezier(0.33, 1, 0.68, 1);
-        animation: top-bar-in 0.6s cubic-bezier(0.33, 1, 0.68, 1);
-    }
+    /* Bars grow in when a row appears and slide to their new width when the data changes. */
+    transition: width 0.6s cubic-bezier(0.33, 1, 0.68, 1);
+    animation: top-bar-in 0.6s cubic-bezier(0.33, 1, 0.68, 1);
 }
 
 @keyframes top-bar-in {
@@ -2439,15 +2431,13 @@ input[type='color'] {
     font-weight: 500;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-    .toast {
-        animation: toast-in 280ms cubic-bezier(0.22, 1.2, 0.36, 1);
-    }
+.toast {
+    animation: toast-in 280ms cubic-bezier(0.22, 1.2, 0.36, 1);
+}
 
-    /* LEAVE_MS in Toast.tsx matches this duration. */
-    .toast-leaving {
-        animation: toast-out 200ms ease-in forwards;
-    }
+/* LEAVE_MS in Toast.tsx matches this duration. */
+.toast-leaving {
+    animation: toast-out 200ms ease-in forwards;
 }
 
 @keyframes toast-in {
