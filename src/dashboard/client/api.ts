@@ -9,18 +9,21 @@ import type {
     LinkKind,
     LinkListResponse,
     LinkSuggestion,
-    RedirectType,
     SuggestResponse,
     SummaryResponse,
     TimeseriesResponse,
     TopResponse,
-    TrackMode,
     WebhookEndpoint,
     WebhookEndpointCreated,
     WebhookEventRow,
-    WebhookKind,
     WebhookSecretResponse
 } from '../../shared/types.ts';
+import type {
+    CreateLinkBody,
+    CreateWebhookInput,
+    UpdateLinkInput,
+    UpdateWebhookInput
+} from '../schemas.ts';
 import { forgetKept } from './useApi.ts';
 
 export class ApiRequestError extends Error {
@@ -87,40 +90,6 @@ function getStats<T>(path: string, signal?: AbortSignal): Promise<T> {
     });
 }
 
-interface LinkInput {
-    kind?: LinkKind;
-    /** Required for a short link; a pixel has none. */
-    url?: string;
-    slug?: string;
-    title?: string | null;
-    redirectType?: RedirectType;
-    expiresAt?: number | null;
-    tags?: string[];
-    archived?: boolean;
-    trackDevice?: boolean;
-    trackMode?: TrackMode;
-    blankPage?: boolean;
-    emailImage?: boolean;
-}
-
-interface WebhookInput {
-    url: string;
-    kind?: WebhookKind;
-    description?: string | null;
-    enabled?: boolean;
-    /** Send clicks and page views. */
-    clicks?: boolean;
-    /** Names of the site events to send. */
-    siteEvents?: string[];
-    allLinks?: boolean;
-    /** Link ids. */
-    links?: number[];
-    tags?: string[];
-    includeIp?: boolean;
-    /** A click search; null sends every click. */
-    filter?: string | null;
-}
-
 export const api = {
     behavior: (params: URLSearchParams, signal?: AbortSignal) =>
         getStats<BehaviorResponse>(`/api/stats/behavior?${params}`, signal),
@@ -141,8 +110,8 @@ export const api = {
         if (archived !== undefined) params.set('archived', archived ? '1' : '0');
         return getJson<{ tag: string; count: number }[]>(`/api/tags?${params}`);
     },
-    createLink: (input: LinkInput) => request<Link>('POST', '/api/links', input),
-    updateLink: (id: number, input: Partial<LinkInput>) =>
+    createLink: (input: CreateLinkBody) => request<Link>('POST', '/api/links', input),
+    updateLink: (id: number, input: UpdateLinkInput) =>
         request<Link>('PATCH', `/api/links/${id}`, input),
     deleteLink: (id: number) => request<undefined>('DELETE', `/api/links/${id}`),
     summary: (params: URLSearchParams, signal?: AbortSignal) =>
@@ -155,9 +124,9 @@ export const api = {
     clicks: (params: URLSearchParams, signal?: AbortSignal) =>
         getStats<ClickHistoryResponse>(`/api/stats/clicks?${params}`, signal),
     webhooks: () => getJson<WebhookEndpoint[]>('/api/webhooks'),
-    createWebhook: (input: WebhookInput) =>
+    createWebhook: (input: CreateWebhookInput) =>
         request<WebhookEndpointCreated>('POST', '/api/webhooks', input),
-    updateWebhook: (id: number, input: Partial<Omit<WebhookInput, 'kind'>>) =>
+    updateWebhook: (id: number, input: UpdateWebhookInput) =>
         request<WebhookEndpoint>('PATCH', `/api/webhooks/${id}`, input),
     deleteWebhook: (id: number) => request<undefined>('DELETE', `/api/webhooks/${id}`),
     setWebhookLink: (id: number, linkId: number, on: boolean) =>

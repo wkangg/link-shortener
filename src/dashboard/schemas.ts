@@ -115,6 +115,8 @@ export function linkSchemas(shortHost: string) {
 }
 
 export type LinkSchemas = ReturnType<typeof linkSchemas>;
+/** What a client sends; CreateLinkInput is that once parsed, where an empty slug is null. */
+export type CreateLinkBody = z.input<LinkSchemas['create']>;
 export type CreateLinkInput = z.infer<LinkSchemas['create']>;
 export type UpdateLinkInput = z.infer<LinkSchemas['update']>;
 
