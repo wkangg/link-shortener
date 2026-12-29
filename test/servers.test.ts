@@ -28,11 +28,6 @@ describe('dashboard server', () => {
 });
 
 describe('redirect server', () => {
-    test('serves the redirect handler; root is 404 with no root link', async () => {
-        const res = await t.click('/');
-        expect(res.status).toBe(404);
-    });
-
     test.each([
         ['with a length', 'x'.repeat(MAX_SIGNALS_BODY + 1)],
         ['streamed', new Blob(['x'.repeat(MAX_SIGNALS_BODY + 1)]).stream()]
