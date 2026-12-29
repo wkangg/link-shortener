@@ -210,6 +210,14 @@ export class IpReputation implements ClickAnnotator {
                  WHERE r.ip = clicks.ip AND clicks.abuse_score IS NULL`
             )
             .run(...DATACENTER_USAGE);
+        // Sets flags still missing because the click update failed after the lookup was saved.
+        this.#db
+            .query(
+                `UPDATE clicks SET is_datacenter = 1
+                 WHERE is_datacenter = 0 AND ip IN
+                    (SELECT ip FROM ip_reputation WHERE usage_type IN (${marks}))`
+            )
+            .run(...DATACENTER_USAGE);
         this.#prune(now - KEEP_MS);
         const rows = this.#db
             .query<{ ip: string }, [number, number, number]>(
