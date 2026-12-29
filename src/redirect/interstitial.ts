@@ -42,8 +42,7 @@ const CLOAKED_SCRIPT = cloak(REPORT_JS + SCRIPT);
 
 /** A JS string literal that can't close the surrounding <script>. */
 function jsString(value: string): string {
-    // `<` becomes its JSON escape, so a destination can't close the script tag.
-    return JSON.stringify(value).replaceAll('<', `${String.fromCodePoint(92)}u003c`);
+    return JSON.stringify(value).replaceAll('<', String.raw`\u003c`);
 }
 
 /**
