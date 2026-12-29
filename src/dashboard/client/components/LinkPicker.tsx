@@ -3,6 +3,8 @@ import { useRef, useState } from 'react';
 import { api } from '../api.ts';
 import { useApi } from '../useApi.ts';
 
+const MAX_MATCHES = 8;
+
 export interface PickedLink {
     id: number;
     slug: string;
@@ -23,7 +25,8 @@ export function LinkPicker({ value, onChange }: LinkPickerProps) {
         setQuery(value);
     };
     const results = useApi(q ? `link-picker:${searchVersion}:${q}` : null, () =>
-        api.linkSuggestions(new URLSearchParams({ q, limit: '8' }))
+        // Room for the ones already chosen, which aren't listed.
+        api.linkSuggestions(new URLSearchParams({ q, limit: String(MAX_MATCHES + value.length) }))
     );
     // Picking or removing a link takes its button away, so focus goes back to the search.
     const search = useRef<HTMLInputElement>(null);
@@ -33,7 +36,7 @@ export function LinkPicker({ value, onChange }: LinkPickerProps) {
     };
     const chosen = new Set(value.map(l => l.id));
     const current = q && !results.loading ? results.data : undefined;
-    const matches = (current?.links ?? []).filter(l => !chosen.has(l.id));
+    const matches = (current?.links ?? []).filter(l => !chosen.has(l.id)).slice(0, MAX_MATCHES);
 
     return (
         <div className="link-picker">

@@ -3,7 +3,7 @@ import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'rea
 import { isDiscordWebhookUrl } from '../../../shared/discord.ts';
 import { EVENT_NAMES } from '../../../shared/events.ts';
 import { DEFAULT_WEBHOOK_FILTER, type WebhookEndpoint } from '../../../shared/types.ts';
-import { api, ApiRequestError } from '../api.ts';
+import { api, ApiRequestError, errorMessage } from '../api.ts';
 import { BusyButton } from './BusyButton.tsx';
 import { Dialog, DialogClose, type DialogHandle } from './Dialog.tsx';
 import { LinkPicker, type PickedLink } from './LinkPicker.tsx';
@@ -124,7 +124,7 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
                 if (Object.keys(fieldErrors).length === 0) fieldErrors.form = error.message;
                 setErrors(fieldErrors);
             } else {
-                setErrors({ form: String(error) });
+                setErrors({ form: errorMessage(error) });
             }
         }
     };

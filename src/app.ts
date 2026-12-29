@@ -47,7 +47,7 @@ const BACKFILL_INTERVAL_MS = 6 * 3_600_000;
 /** Wires both servers to one database. Await short.ready before using its address. */
 export function startApp(opts: AppOptions) {
     const { config, db } = opts;
-    const shortHost = new URL(config.shortOrigin).hostname;
+    const shortHost = new URL(config.shortOrigin).hostname.replace(/\.$/, '');
 
     backfillDatacenterHostnames(db);
 
@@ -111,7 +111,7 @@ export function startApp(opts: AppOptions) {
         port: config.shortPort,
         db,
         clicks,
-        signalsUrl: new URL(SIGNALS_PATH, config.shortOrigin).href,
+        signalsUrl: `${config.shortOrigin}${SIGNALS_PATH}`,
         eventsKey: config.eventsKey
     });
 

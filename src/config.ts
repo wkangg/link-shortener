@@ -2,9 +2,9 @@ import { z } from 'zod/v4';
 
 const port = z.coerce.number().int().min(0).max(65535);
 const origin = z.url({ protocol: /^https?$/ }).transform(s => {
+    // Paths are added to it, so it can't keep a query or fragment.
     const url = new URL(s);
-    const base = s.replace(/\/+$/, '');
-    return url.pathname === '/' && !url.search && !url.hash ? url.origin : base;
+    return url.origin + url.pathname.replaceAll(/\/+/g, '/').replace(/\/$/, '');
 });
 
 const schema = z.object({
@@ -14,8 +14,14 @@ const schema = z.object({
     DASH_PORT: port.default(3001),
     SHORT_ORIGIN: origin.optional(),
     DASH_ORIGIN: origin.optional(),
-    DB_PATH: z.string().min(1).default('./data/links.db'),
-    CF_ACCESS_TEAM_DOMAIN: z.string().min(1).optional(),
+    // bun:sqlite trims it too, so its folder has to match.
+    DB_PATH: z.string().trim().min(1).default('./data/links.db'),
+    // The bare domain, also when pasted as a URL.
+    CF_ACCESS_TEAM_DOMAIN: z
+        .string()
+        .transform(s => s.trim().replaceAll(/^https?:\/\/|\/+$/gi, ''))
+        .pipe(z.string().min(1))
+        .optional(),
     CF_ACCESS_AUD: z.string().min(1).optional(),
     VISITOR_SALT: z.string().min(16).optional(),
     ABUSEIPDB_API_KEY: z.string().min(1).optional(),
@@ -51,10 +57,8 @@ export interface Config {
 type Env = Record<string, string | undefined>;
 
 export function loadConfig(env: Env = process.env): Config {
-    // Treat empty strings (common in container platforms and .env files) as unset.
-    const cleaned = Object.fromEntries(
-        Object.entries(env).filter(([, v]) => v !== undefined && v !== '')
-    );
+    // Treat blank strings (common in container platforms and .env files) as unset.
+    const cleaned = Object.fromEntries(Object.entries(env).filter(([, v]) => v?.trim()));
     const parsed = schema.safeParse(cleaned);
     if (!parsed.success) {
         throw new Error(`Invalid environment configuration:\n${z.prettifyError(parsed.error)}`);

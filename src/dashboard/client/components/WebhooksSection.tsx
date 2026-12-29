@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 
 import { eventName } from '../../../shared/events.ts';
 import type { WebhookEndpoint } from '../../../shared/types.ts';
-import { api, ApiRequestError } from '../api.ts';
+import { api, errorMessage } from '../api.ts';
 import { formatCount, formatDateTime, formatRelative } from '../format.ts';
 import { useApi } from '../useApi.ts';
 import { useToast } from './Toast.tsx';
@@ -30,7 +30,7 @@ export function WebhooksSection() {
             toast.show(done);
             reload();
         } catch (error) {
-            toast.show(error instanceof ApiRequestError ? error.message : String(error));
+            toast.show(errorMessage(error));
         }
     };
 
@@ -92,7 +92,7 @@ export function WebhooksSection() {
                                         );
                                         setOpen({ kind: 'secret', secret });
                                     } catch (error) {
-                                        toast.show(String(error));
+                                        toast.show(errorMessage(error));
                                     }
                                 })()
                             }

@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from 'react';
 
 import type { Link, LinkKind } from '../../../shared/types.ts';
-import { api, ApiRequestError } from '../api.ts';
+import { api, ApiRequestError, errorMessage } from '../api.ts';
 import { hostOf } from '../format.ts';
 import { BusyButton } from './BusyButton.tsx';
 import { useToast } from './Toast.tsx';
@@ -58,7 +58,7 @@ export function CreateBar({
             setError(
                 error_ instanceof ApiRequestError
                     ? (error_.issues?.[0]?.message ?? error_.message)
-                    : String(error_)
+                    : errorMessage(error_)
             );
         } finally {
             setBusy(false);

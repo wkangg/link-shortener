@@ -2,7 +2,7 @@ import { Fragment, type ReactNode } from 'react';
 
 import { eventName, formatMoney } from '../../../shared/events.ts';
 import type { BehaviorResponse, CheckoutFunnel, EventRow } from '../../../shared/types.ts';
-import { formatCount, formatSeconds, hostOf } from '../format.ts';
+import { formatCount, formatSeconds, hostOf, plural } from '../format.ts';
 import { Campaigns } from './Campaigns.tsx';
 import { exactTerm } from './SearchBox.tsx';
 
@@ -82,7 +82,7 @@ function eventRows(rows: EventRow[], label: (row: EventRow) => string, filter = 
     return rows.map(row => ({
         key: JSON.stringify([row.value, row.url]),
         label: label(row),
-        title: `${row.url ? `${row.url}\n` : ''}${formatCount(row.count)} times in ${formatCount(row.sessions)} sessions`,
+        title: `${row.url ? `${row.url}\n` : ''}${plural(row.count, 'time')} in ${plural(row.sessions, 'session')}`,
         share: row.count / max,
         value: formatCount(row.count),
         ...(filter && row.value !== null && { term: exactTerm('event', row.value) })
@@ -185,7 +185,7 @@ export function BehaviorPanels({ data, search }: { data: BehaviorResponse; searc
                 rows={data.pages.map(p => ({
                     key: p.page,
                     label: p.page,
-                    title: `Average of ${formatCount(p.views)} views`,
+                    title: `Average of ${plural(p.views, 'view')}`,
                     share: p.avgEngagedMs / slowest,
                     value: formatSeconds(p.avgEngagedMs / 1000),
                     term: exactTerm('page', p.page)

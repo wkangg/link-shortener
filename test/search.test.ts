@@ -209,6 +209,10 @@ describe('search', () => {
         expect(ips('ip:')).toEqual(ips(''));
         expect(ips('query.ref:')).toEqual(ips(''));
         expect(ips('-ip:= is:')).toEqual(ips(''));
+        expect(ips('country:= ram:=')).toEqual(ips(''));
+        expect(ips('country:=""')).toEqual([]);
+        // In quotes it's text.
+        expect(ips('"nothing:"')).toEqual([]);
         expect(ips('isp:rogers has:')).toEqual(['198.51.100.7']);
     });
 
@@ -280,6 +284,8 @@ describe('describeSearch', () => {
             'NOT os:windows AND NOT (is:bot OR is:dc)'
         );
         expect(described('"san francisco" ip:')).toBe('"san francisco"');
+        expect(described('"os:ios" "-a" "http:"')).toBe('"os:ios" AND "-a" AND "http:"');
+        expect(described('https://x.com/a "=b"')).toBe('https://x.com/a AND =b');
         expect(described('')).toBeNull();
     });
 });
@@ -307,6 +313,9 @@ describe('same-field OR edge cases', () => {
 
 describe('second review', () => {
     test('field:"" is an exact empty value; field:" is still being typed', () => {
+        expect(tokenize('query.ref:==')).toEqual([
+            { negate: false, field: 'query.ref', value: '==' }
+        ]);
         expect(tokenize('query.ref:=""')).toEqual([
             { negate: false, field: 'query.ref', value: '=' }
         ]);
@@ -324,6 +333,15 @@ describe('second review', () => {
         expect(withTerm('-(is:bot', 'country:=CA')).toBe('-(is:bot) country:=CA');
         expect(withTerm('(a || (b', 'c')).toBe('(a || (b)) c');
         expect(withTerm('os:"a (b"', 'c')).toBe('os:"a (b" c');
+    });
+
+    test('a clicked term goes after an open quote', () => {
+        expect(withTerm('city:"New', 'c')).toBe('city:"New" c');
+        expect(withTerm('(city:"New (', 'c')).toBe('(city:"New (") c');
+        expect(withTerm('ua:"C:\\', 'c')).toBe(String.raw`ua:"C:\\" c`);
+        // Nothing after the quote yet: the search skips it.
+        expect(withTerm('os:ios city:"', 'c')).toBe('os:ios c');
+        expect(withTerm('city:"', 'c')).toBe('c');
     });
 
     test('a clicked term is skipped only when it already filters all of the search', () => {
@@ -397,6 +415,11 @@ describe('second review', () => {
         expect(hasTerm('os:"x country:=CA y"', 'country:=CA')).toBe(false);
         expect(toggleTerm('(a || b) country:=CA', 'country:=CA')).toBe('(a || b)');
         expect(hasTerm('-country:=CA', 'country:=CA')).toBe(false);
+    });
+
+    test('a term typed with another name for its field is the same term', () => {
+        expect(hasTerm('slug:=promo', 'link:=promo')).toBe(true);
+        expect(toggleTerm('os:ios ref:=x.com', 'referrer:=x.com')).toBe('os:ios');
     });
 
     test('shift-click toggles the opposite of a row filter', () => {

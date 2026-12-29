@@ -139,6 +139,8 @@ export interface Term {
     negate: boolean;
     field: string | null;
     value: string;
+    /** Text in quotes that would otherwise read as a field with no value yet (`"http:"`). */
+    quoted?: true;
 }
 
 /** `-(` opens a negated group. */
@@ -206,6 +208,8 @@ export function tokenize(q: string): Token[] {
         if (quoted === '' && !closed) continue;
         const value = eq + (quoted?.replaceAll(/\\(["\\])/g, '$1') ?? bare ?? '');
         if (!field && value === '') continue;
+        // `ip:=` is still being typed; `ip:=""` is an empty value.
+        if (field && !eq && bare === '=') continue;
         // A URL ("https://…") or IPv6 address ("abcd:ef01::1") is text, not a field.
         if (field && bare !== undefined && looksLikeText(field, bare)) {
             tokens.push({ negate: minus === '-', field: null, value: `${field}:${eq}${bare}` });
@@ -215,10 +219,22 @@ export function tokenize(q: string): Token[] {
             negate: minus === '-',
             // Query parameter keys keep their case: `?Ref=` isn't `?ref=`.
             field: field ? field.replace(/^[^.]*/, name => name.toLowerCase()) : null,
-            value
+            value,
+            ...(!field && quoted !== undefined && UNFINISHED_RE.test(value) && { quoted: true })
         });
     }
     return tokens;
+}
+
+/** `q` with a quote still open at its end closed, or dropped when nothing follows it yet. */
+export function closeQuote(q: string): string {
+    const last = [...q.matchAll(TOKEN_RE)].at(-1);
+    const quoted = last?.[5];
+    if (!last || quoted === undefined || last[6]) return q;
+    if (quoted === '') return q.slice(0, last.index).trimEnd();
+    // A lone backslash at the end would escape the closing quote.
+    const escaping = (/\\*$/.exec(quoted)?.[0].length ?? 0) % 2 === 1;
+    return `${q}${escaping ? '\\' : ''}"`;
 }
 
 type SearchNode =
@@ -356,7 +372,12 @@ export function quoteValue(value: string): string {
 /** A term as it would be typed. */
 function termText({ field, value }: Term): string {
     const eq = value.startsWith('=') ? '=' : '';
-    return `${field ? `${field}:` : ''}${eq}${quoteValue(value.slice(eq.length))}`;
+    const text = `${field ? `${field}:` : ''}${eq}${quoteValue(value.slice(eq.length))}`;
+    if (field) return text;
+    // Text that would read as something else without its quotes keeps them ("os:ios", "-a").
+    const [term] = tokenize(text);
+    const same = term && !('op' in term) && !term.negate && term.value === value;
+    return same && term.field === null && !isUnfinished(term) ? text : `"${text}"`;
 }
 
 /**
@@ -557,10 +578,10 @@ function termCondition(
 
 /**
  * A field with nothing after it yet (`ip:`, `ip:=`), so results filter as you type.
- * The tokenizer reads these as text, and skips `ip:"`; `ip:=""` is an empty value.
+ * The tokenizer reads `ip:` as text, and skips `ip:=` and `ip:"`; `ip:=""` is an empty value.
  */
 function isUnfinished(term: Term): boolean {
-    return term.field === null && UNFINISHED_RE.test(term.value);
+    return term.field === null && !term.quoted && UNFINISHED_RE.test(term.value);
 }
 
 /** Compiles a search into one SQL condition over `clicks c`. */

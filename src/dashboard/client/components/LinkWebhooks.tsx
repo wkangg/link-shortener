@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type { Link, WebhookEndpoint } from '../../../shared/types.ts';
-import { api, ApiRequestError } from '../api.ts';
+import { api, errorMessage } from '../api.ts';
 import { linkClick } from '../router.ts';
 import { useApi } from '../useApi.ts';
 import { Dialog } from './Dialog.tsx';
@@ -38,7 +38,7 @@ export function LinkWebhooks({ link, onClose }: { link: Link; onClose: () => voi
             toast.show(on ? `On for /${link.slug}` : `Off for /${link.slug}`);
             setVersion(v => v + 1);
         } catch (error) {
-            toast.show(error instanceof ApiRequestError ? error.message : String(error));
+            toast.show(errorMessage(error));
         }
     };
 

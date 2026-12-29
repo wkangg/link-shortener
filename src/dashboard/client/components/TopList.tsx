@@ -2,7 +2,7 @@ import { type KeyboardEvent, useRef, useState } from 'react';
 
 import type { TopRow } from '../../../shared/types.ts';
 import { api } from '../api.ts';
-import { countryLabel, formatCount } from '../format.ts';
+import { countryLabel, formatCount, plural } from '../format.ts';
 import { useApi } from '../useApi.ts';
 import { useCountUp } from '../useCountUp.ts';
 
@@ -143,7 +143,7 @@ export function TopList({
                                 className="top-row"
                                 disabled={!canFilter}
                                 aria-pressed={drills || !canFilter ? undefined : isActive(dim, row)}
-                                title={`${row.clicks} clicks, ${row.visitors} unique visitors`}
+                                title={`${plural(row.clicks, 'click')}, ${plural(row.visitors, 'unique visitor')}`}
                                 onClick={e => {
                                     if (drills) drillInto(row);
                                     else onSelect(dim, row, e.shiftKey);

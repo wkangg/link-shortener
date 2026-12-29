@@ -445,7 +445,8 @@ describe('url helpers', () => {
         ['https://s.example/abc', '/abc', ''],
         ['https://s.example/abc?qr', '/abc', 'qr'],
         ['http://localhost:3000/a/b?x=1&y=2', '/a/b', 'x=1&y=2'],
-        ['https://s.example', '/', '']
+        ['https://s.example', '/', ''],
+        ['/abc?x=1', '/abc', 'x=1']
     ])('splitUrl(%s)', (url, path, query) => {
         expect(splitUrl(url)).toEqual([path, query]);
         expect(pathOf(url)).toBe(path);
@@ -558,6 +559,11 @@ describe('redirect handler', () => {
     test('uses the configured redirect status', () => {
         const { get } = setup({ p: { ...LINK, status: 301 } });
         expect(get('/p').status).toBe(301);
+    });
+
+    test('control characters in a stored destination are encoded', () => {
+        const { get } = setup({ nul: { ...LINK, url: 'https://example.com/a\u{0}b' } });
+        expect(get('/nul').headers.get('location')).toBe('https://example.com/a%00b');
     });
 
     test('HEAD redirects but is not counted', () => {
@@ -884,6 +890,26 @@ describe('site tracking', () => {
         const own = handle(new Request('http://t.blog.example/_/t/site1.js')) as Response;
         // The protocol stays the short domain's: a proxy in front terminates TLS.
         expect(await own.text()).toContain('P="https://t.blog.example/_/signals"');
+    });
+
+    test('reports keep a path in front of the short domain, but not on other hosts', async () => {
+        const handle = createRedirectHandler({
+            cache: new LinkCache(),
+            lookup: slug => (slug === 'site1' ? SITE : { ...LINK, track: true }),
+            clicks: { push: () => true, pushSignals: () => {}, pushEvents: () => true },
+            signalsUrl: 'https://s.example/go/_/signals'
+        });
+        const body = async (url: string) => {
+            const res = await handle(new Request(url));
+            return res.text();
+        };
+        const own = await body('http://s.example/_/t/site1.js');
+        expect(own).toContain('P="https://s.example/go/_/signals"');
+        expect(own).toContain('"https://s.example/go/_/events"');
+        expect(await body('http://t.blog.example/_/t/site1.js')).toContain(
+            'P="https://t.blog.example/_/signals"'
+        );
+        expect(await body('http://s.example/tracked')).toContain('P="/go/_/signals"');
     });
 
     test('a script tag without the loader falls back to the Referer header', () => {

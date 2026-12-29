@@ -316,7 +316,7 @@ h3 {
     margin: 0 0 0.75rem;
 }
 
-.prose section > :last-child {
+.prose section > :last-child:not(dialog) {
     margin-bottom: 0;
 }
 
@@ -775,10 +775,11 @@ button.chip {
     outline: none;
 }
 
-/* Keep the row's own controls above the row link. */
+/* Keep the row's own controls, and text with a title to hover, above the row link. */
 .link-row .slug,
 .link-row .destination,
 .link-row .tag,
+.link-row .link-meta [title],
 .link-row .link-actions {
     position: relative;
     z-index: 1;

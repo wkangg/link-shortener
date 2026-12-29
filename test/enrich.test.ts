@@ -547,6 +547,7 @@ describe('user agents', () => {
 describe('sources', () => {
     test('referrer hosts', () => {
         expect(referrerHost('https://www.reddit.com/r/x')).toBe('reddit.com');
+        expect(referrerHost('https://www.google.com./x')).toBe('google.com');
         expect(referrerHost('android-app://com.slack/')).toBe('com.slack');
         expect(referrerHost('nonsense')).toBeNull();
         expect(referrerHost('')).toBeNull();
@@ -581,6 +582,12 @@ describe('enrichClick', () => {
             source: 's.example',
             page: '/pricing'
         });
+        expect(
+            enrichClick(
+                { ...base, referrer: 'https://www.s.example/promo' },
+                { ...opts, shortHost: 'www.s.example' }
+            ).source
+        ).toBe('Direct');
     });
 
     test('UTM from the click wins; other params become JSON', () => {

@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 import { eventName } from '../../../shared/events.ts';
 import type { WebhookEndpoint, WebhookEventRow } from '../../../shared/types.ts';
-import { api, ApiRequestError } from '../api.ts';
+import { api, errorMessage } from '../api.ts';
 import { formatDateTime, formatRelative } from '../format.ts';
 import { useApi } from '../useApi.ts';
 import { Dialog } from './Dialog.tsx';
@@ -29,7 +29,12 @@ function result(event: WebhookEventRow): string {
         event.error && event.error !== `HTTP ${event.httpStatus}` ? event.error : null
     ].filter(Boolean);
     if (event.status === 'pending' && event.attempts > 0) {
-        parts.push(`retrying ${formatRelative(event.dueAt)}`);
+        const wait = event.dueAt - Date.now();
+        if (wait < 0) parts.push('retry queued');
+        else
+            parts.push(
+                `retrying ${wait < 60_000 ? 'within a minute' : formatRelative(event.dueAt)}`
+            );
     }
     return parts.join(' · ') || '—';
 }
@@ -54,7 +59,7 @@ export function WebhookLog({
             toast.show('Queued to send again');
             setVersion(v => v + 1);
         } catch (error) {
-            toast.show(error instanceof ApiRequestError ? error.message : String(error));
+            toast.show(errorMessage(error));
         }
     };
 

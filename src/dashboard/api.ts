@@ -289,12 +289,21 @@ export function apiRoutes(deps: ApiDeps) {
 
     function guard<Path extends string>(handler: Handler<Path>): Handler<Path> {
         return async (req, server) => {
+            // Without Access, a site could point its own name at this machine to read the API.
+            const host = req.headers.get('host');
+            if (
+                deps.dev === true &&
+                host !== new URL(dashOrigin).host &&
+                !isOwnAddress(`http://${host}`, host)
+            ) {
+                return error('Open the dashboard at localhost, an IP address or DASH_ORIGIN', 403);
+            }
             if (req.method !== 'GET' && req.method !== 'HEAD') {
                 const origin = req.headers.get('origin');
                 const allowed =
                     !origin ||
                     origin === dashOrigin ||
-                    (deps.dev === true && isOwnAddress(origin, req.headers.get('host')));
+                    (deps.dev === true && isOwnAddress(origin, host));
                 if (!allowed) return error('Cross-origin request', 403);
             }
             const identity = await deps.authenticate(req, server.requestIP(req)?.address ?? '');
@@ -421,7 +430,11 @@ export function apiRoutes(deps: ApiDeps) {
         },
 
         '/api/tags': {
-            GET: guard(() => json(links.allTags()))
+            GET: guard(req => {
+                const { kind, archived } = parseListQuery(req);
+                const all = !new URL(req.url).searchParams.has('archived');
+                return json(links.allTags({ kind, archived: all ? undefined : archived }));
+            })
         },
 
         '/api/stats/summary': {

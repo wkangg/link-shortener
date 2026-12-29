@@ -74,10 +74,11 @@ function hostOf(url: string): string {
 
 /**
  * Splits an absolute request URL into path and query without allocating a URL
- * object. Request URLs from Bun.serve are always absolute (`http://host/path?q`).
+ * object. Request URLs from Bun.serve are absolute (`http://host/path?q`), or only the path
+ * without a valid Host header.
  */
 export function splitUrl(url: string): [path: string, query: string] {
-    const start = url.indexOf('/', url.indexOf('//') + 2);
+    const start = url.startsWith('/') ? 0 : url.indexOf('/', url.indexOf('//') + 2);
     if (start === -1) return ['/', ''];
     const q = url.indexOf('?', start);
     return q === -1 ? [url.slice(start), ''] : [url.slice(start, q), url.slice(q + 1)];
@@ -138,16 +139,20 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
     // or tracking token. Eviction or a dashboard edit releases the template.
     const redirects = new WeakMap<CachedLink, Response>();
     const signalsUrl = opts.signalsUrl ?? SIGNALS_PATH;
-    const signalsProtocol = URL.canParse(signalsUrl) ? new URL(signalsUrl).protocol : null;
+    const signals = URL.parse(signalsUrl);
 
     /**
      * Where the script served for `req` reports: the host it was loaded from, so a site
      * that serves it from its own subdomain keeps the report first-party too.
      */
     function signalsUrlFor(req: Request): string {
+        // Only a path, so there's no valid Host to report to.
+        if (req.url.startsWith('/')) return signalsUrl;
         const host = hostOf(req.url);
-        if (!signalsProtocol || !HOST_RE.test(host)) return signalsUrl;
-        return `${signalsProtocol}//${host}${SIGNALS_PATH}`;
+        // The short domain's own URL can have a path in front, which other hosts don't.
+        if (!signals || !HOST_RE.test(host) || host.toLowerCase() === signals.host)
+            return signalsUrl;
+        return `${signals.protocol}//${host}${SIGNALS_PATH}`;
     }
 
     /** Events from a page, or from a site's server when they carry the key. */
@@ -286,7 +291,13 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
             if (link.track && !isBot(click.ua)) click.token = crypto.randomUUID();
             clicks.push(click);
             if (click.token)
-                return interstitial(destination, click.token, link.complete, link.blank);
+                return interstitial(
+                    destination,
+                    click.token,
+                    link.complete,
+                    link.blank,
+                    URL.parse(signalsUrlFor(req))?.pathname
+                );
         }
 
         if (query) return redirect(destination, link.status);
@@ -395,9 +406,10 @@ function interstitial(
     destination: string,
     token: string,
     complete: boolean,
-    blank: boolean
+    blank: boolean,
+    signalsPath?: string
 ): Response {
-    return new Response(interstitialHtml(destination, token, complete, blank), {
+    return new Response(interstitialHtml(destination, token, complete, blank, signalsPath), {
         status: 200,
         headers: {
             'Content-Type': 'text/html; charset=utf-8',
@@ -410,8 +422,9 @@ function interstitial(
 }
 
 function redirect(location: string, status: number): Response {
-    // Legacy destinations can still contain Unicode when there was no query to merge.
-    if (/[^\p{ASCII}]/u.test(location)) location = URL.parse(location)?.href ?? location;
+    // Older destinations can still contain Unicode or control characters when there was no
+    // query to merge.
+    if (/[^ -~]/.test(location)) location = URL.parse(location)?.href ?? location;
     return new Response(null, {
         status,
         headers: { Location: location, 'Cache-Control': NO_STORE }

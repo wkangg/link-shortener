@@ -2,6 +2,7 @@ import { type CSSProperties, useEffect, useId, useLayoutEffect, useRef, useState
 
 import {
     CLICK_DIALECT,
+    closeQuote,
     describeSearch,
     parseSearch,
     quoteValue,
@@ -94,8 +95,9 @@ export function termAt(text: string, caret: number) {
 export function withTerm(search: string, term: string): string {
     let current = search.trim();
     if (hasTerm(current, term)) return current;
+    // Close a quote and brackets still open while typing (`-(is:bot`), so the term isn't added inside them.
+    current = closeQuote(current);
     if (current === '') return term;
-    // Close brackets still open while typing (`-(is:bot`), so the term isn't added inside them.
     let open = 0;
     for (const token of tokenize(current)) {
         if ('op' in token && token.op !== '||' && token.op !== '&&')
@@ -136,16 +138,16 @@ function topLevelTerms(search: string): string[] | null {
 
 /**
  * How the search reads a term, so `Country:=ca` and `os:="iOS"` match `country:=CA` and
- * `os:=iOS`. Values ignore case like the server's NOCASE and LIKE, which fold only A–Z;
- * query parameter keys keep theirs (they're in `field`).
+ * `os:=iOS`, and `slug:` matches `link:`. Values ignore case like the server's NOCASE and
+ * LIKE, which fold only A–Z; query parameter keys keep theirs (they're in `field`).
  */
-function parsedTerm(text: string, resolveAlias = false): string {
+function parsedTerm(text: string): string {
     return JSON.stringify(
         tokenize(text).map(token => {
             if ('op' in token) return token;
             let { field, value } = token;
             value = value.replaceAll(/[A-Z]/g, c => c.toLowerCase());
-            if (resolveAlias && field !== null) {
+            if (field !== null) {
                 field = CLICK_DIALECT.aliases?.[field] ?? field.replace(/^param\./, 'query.');
                 if (field === 'is' || field === 'has')
                     value = CLICK_DIALECT.aliases?.[value] ?? value;
@@ -169,12 +171,12 @@ function reverseTerm(search: string, term: string): string {
     const runs = searchAndRuns(current);
     if (!runs) return withTerm(search, inverse);
 
-    const originalKey = parsedTerm(term, true);
-    const inverseKey = parsedTerm(inverse, true);
+    const originalKey = parsedTerm(term);
+    const inverseKey = parsedTerm(inverse);
     const terms = runs.flatMap((terms, run) =>
         terms.map(span => {
             const text = current.slice(span.start, span.end);
-            return { ...span, run, text, key: parsedTerm(text, true) };
+            return { ...span, run, text, key: parsedTerm(text) };
         })
     );
     const hasOriginal = terms.some(({ key }) => key === originalKey);
@@ -335,7 +337,7 @@ export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }:
     const values = useApi(open && asked !== null ? `suggest|${syntax.key}|${asked}` : null, () =>
         syntax
             .loadValues(askedField, asked?.slice(bar + 1) ?? '')
-            .then(list => ({ field: askedField, values: list }))
+            .then(list => ({ asked, values: list }))
     );
 
     let suggestions: Suggestion[] = [];
@@ -355,7 +357,7 @@ export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }:
         suggestions = options
             .filter(f => f.name.startsWith(text.toLowerCase()) && f.name !== text.toLowerCase())
             .map(f => ({ insert: `${negate}${field}:${f.name} `, label: f.name, hint: f.hint }));
-    } else if (values.data?.field === field && asked === wanted) {
+    } else if (values.data && values.data.asked === wanted) {
         suggestions = values.data.values
             .filter(v => v.value !== text)
             .slice(0, MAX_SUGGESTIONS)
@@ -396,7 +398,9 @@ export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }:
         const after = value.slice(end);
         const next = value.slice(0, start) + s.insert + (s.partial ? after : after.trimStart());
         const at = start + s.insert.length;
-        nextCaret.current = at;
+        // The caret moves once the new value has rendered, or now if it's the same.
+        if (next === value) input.current?.setSelectionRange(at, at);
+        else nextCaret.current = at;
         update(next, at);
         if (!s.partial) onCommit(next);
     };
@@ -450,8 +454,9 @@ export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }:
                             return;
                         }
                         e.preventDefault();
-                        const step = e.key === 'ArrowDown' ? 1 : -1;
-                        setActive((highlighted + step + suggestions.length) % suggestions.length);
+                        const next =
+                            e.key === 'ArrowDown' ? highlighted + 1 : Math.max(highlighted, 0) - 1;
+                        setActive((next + suggestions.length) % suggestions.length);
                     } else if (
                         shown &&
                         // Enter takes the highlighted suggestion. Tab completes only what's being

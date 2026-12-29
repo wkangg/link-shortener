@@ -44,6 +44,10 @@ const tor = (ip: string) => (ip === '203.0.113.9' ? 'Tor' : null);
 const reason = (over: Partial<ClickFacts>) => classify(facts(over), noLists, NOW).scraper;
 
 describe('RangeSet', () => {
+    test('a prefix that was cut off is skipped, not read as every address', () => {
+        expect(RangeSet.fromCidrs(['172.224.226.0/', '2a02:26f7::/']).size).toBe(0);
+    });
+
     test('matches IPv4 and IPv6 CIDRs, bare addresses and mapped IPv4', () => {
         const set = RangeSet.fromCidrs([
             '172.224.226.0/27',
@@ -78,7 +82,8 @@ describe('RangeSet', () => {
 
 describe('VpnLists', () => {
     const TOR = '# exit list\n171.25.193.25\n80.67.167.81\n';
-    const RELAY = '104.28.0.0/24,US,US-CA,Los Angeles,\n2a02:26f7::/32,GB,GB-EN,London,\n';
+    const RELAY =
+        '104.28.0.0/24,US,US-CA,Los Angeles,\n2a02:26f7::/32,GB,GB-EN,London,\n172.224.226.0/27';
 
     test('downloads, labels and stores the lists; WARP is built in', async () => {
         const db = openDatabase(':memory:');
@@ -99,6 +104,8 @@ describe('VpnLists', () => {
         expect(lists.lookup('104.28.1.7')).toBe('Cloudflare WARP');
         expect(lists.lookup('2a09:bac1::5')).toBe('Cloudflare WARP');
         expect(lists.lookup('8.8.8.8')).toBeNull();
+        // The line without commas is skipped, neither read as a /2 nor as written.
+        expect(lists.lookup('172.224.226.1')).toBeNull();
 
         // Fresh lists aren't fetched again, and a restart reads them from the database.
         expect(await lists.refresh()).toBe(false);

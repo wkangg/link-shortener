@@ -87,10 +87,19 @@ describe('loadConfig', () => {
         expect(dev({ SHORT_ORIGIN: 'https://s.example/short/' }).shortOrigin).toBe(
             'https://s.example/short'
         );
+        expect(dev({ SHORT_ORIGIN: 'https://s.example//short//' }).shortOrigin).toBe(
+            'https://s.example/short'
+        );
+        expect(dev({ SHORT_ORIGIN: 'https://s.example?x=1#y' }).shortOrigin).toBe(
+            'https://s.example'
+        );
     });
 
     test('empty strings count as unset', () => {
         expect(dev({ SHORT_PORT: '', DB_PATH: '' }).shortPort).toBe(3000);
+        expect(dev({ SHORT_PORT: ' ' }).shortPort).toBe(3000);
+        expect(dev({ DB_PATH: ' ' }).dbPath).toBe('./data/links.db');
+        expect(dev({ DB_PATH: ' new/links.db' }).dbPath).toBe('new/links.db');
     });
 
     test('rejects bad values', () => {
@@ -106,5 +115,10 @@ describe('loadConfig', () => {
             CF_ACCESS_AUD: 'aud'
         });
         expect(c.cfAccess).toEqual({ teamDomain: 'me.cloudflareaccess.com', aud: 'aud' });
+        const pasted = dev({
+            CF_ACCESS_TEAM_DOMAIN: 'https://me.cloudflareaccess.com/',
+            CF_ACCESS_AUD: 'aud'
+        });
+        expect(pasted.cfAccess).toEqual(c.cfAccess);
     });
 });

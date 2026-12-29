@@ -329,7 +329,7 @@ export function enrichClick(click: RawClick, opts: EnrichOptions): ClickRow {
     let host = referrerHost(click.referrer);
     // A click referred by the short domain itself is Direct. A site's page view isn't: it
     // came through one of our tracked short links, whose device page is the referrer.
-    if (host === opts.shortHost && click.page === undefined) host = null;
+    if (host === opts.shortHost.replace(/^www\./, '') && click.page === undefined) host = null;
 
     const ua = parseUserAgent(click.ua);
     const lang = language(click.language.split(',')[0]?.split(';')[0] ?? '');
