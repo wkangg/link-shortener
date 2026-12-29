@@ -507,6 +507,24 @@ describe('dashboard keyboard focus', () => {
             STILL
         ));
 
+    test('shows why a tag was refused', () =>
+        withPage(
+            'refused-tag',
+            async page => {
+                await createLink({ url: siteOrigin, slug: 'tagged' });
+                await page.goto(`${dashOrigin}/links/tagged`);
+                await page.getByRole('button', { name: 'Edit', exact: true }).click();
+                const dialog = page.getByRole('dialog');
+                await dialog.getByLabel('Tags').fill('a b');
+                await dialog.getByRole('button', { name: 'Save changes' }).click();
+                await dialog.getByRole('alert').waitFor();
+                expect(await dialog.locator('.field-error').allInnerTexts()).toEqual([
+                    'Tags are 1-32 letters, digits, `-` or `_`'
+                ]);
+            },
+            STILL
+        ));
+
     test('follows a confirmation there and back', () =>
         withPage(
             'focus-confirm',
