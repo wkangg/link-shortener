@@ -4,7 +4,7 @@ import { computeFingerprint } from './fingerprint.ts';
 import { deriveSource, referrerHost } from './source.ts';
 import { parseUserAgent } from './ua.ts';
 
-/** Column values for one row of `clicks`, in INSERT order. */
+/** Column values for one row of `clicks`. */
 export interface ClickRow {
     link_id: number;
     ts: number;
