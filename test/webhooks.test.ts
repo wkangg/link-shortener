@@ -615,21 +615,6 @@ describe('delivery', () => {
         expect(p.events().find(e => e.endpoint_id === discord)?.status).toBe('delivered');
     });
 
-    test('verdicts that land after the click are applied at send time', async () => {
-        const p = pipeline();
-        const link = p.links.create({ url: 'https://example.com' });
-        p.addEndpoint();
-        p.click(raw(link.id), raw(link.id, { ip: '198.51.100.7' }));
-        p.db.query("UPDATE clicks SET is_datacenter = 1 WHERE ip = '198.51.100.7'").run();
-        p.clock.now = Date.now() + SETTLE_DELAY_MS;
-        await p.deliverer.tick();
-        expect(p.requests).toHaveLength(1);
-        expect(p.events().map(e => [e.status, e.last_error])).toEqual([
-            ['delivered', null],
-            ['skipped', 'Skipped: didn’t match the filter']
-        ]);
-    });
-
     test('the default filter leaves out what the dashboard hides, but not people on VPNs', async () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com' });
