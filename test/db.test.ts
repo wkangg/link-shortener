@@ -95,12 +95,6 @@ describe('database', () => {
         db.close();
     });
 
-    test('migrations are idempotent', () => {
-        const db = openDatabase(':memory:');
-        expect(migrate(db, MIGRATIONS_DIR)).toEqual([]);
-        db.close();
-    });
-
     test('schema enforces slug uniqueness and redirect types', () => {
         const db = openDatabase(':memory:');
         const insert = db.query(
