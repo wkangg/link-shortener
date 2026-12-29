@@ -4,7 +4,8 @@ import {
     carryZoom,
     type ChartSnapshot,
     chartTransition,
-    clampZoom
+    clampZoom,
+    type Span
 } from '../src/dashboard/client/chartTransition.ts';
 import type { TimeseriesResponse } from '../src/shared/types.ts';
 
@@ -31,8 +32,8 @@ function hours(first: number, n: number): TimeseriesResponse {
 }
 
 /** What's on screen once `data` has finished easing in. */
-function settled(data: TimeseriesResponse): ChartSnapshot {
-    return { ...chartTransition(null, data).at(1), interval: data.interval };
+function settled(data: TimeseriesResponse, zoom?: Span): ChartSnapshot {
+    return { ...chartTransition(null, data, zoom).at(1), interval: data.interval };
 }
 
 describe('chartTransition', () => {
@@ -132,11 +133,7 @@ describe('chartTransition with a zoom', () => {
 
     test('zooming out lifts the y axis for a peak the view reaches before the axis would', () => {
         const data = days(0, [10, 100, 10, 20, 30]);
-        const zoomed = {
-            ...chartTransition(null, data, [2 * DAY, 4 * DAY]).at(1),
-            interval: data.interval
-        };
-        const { at } = chartTransition(zoomed, data);
+        const { at } = chartTransition(settled(data, [2 * DAY, 4 * DAY]), data);
         expect(at(0).top).toBeCloseTo(33);
         // Halfway, the view reaches back to day 1 (100 clicks), though the eased top is 71.5.
         expect(at(0.5).x).toEqual([DAY, 4 * DAY]);
