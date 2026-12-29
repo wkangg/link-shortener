@@ -204,11 +204,13 @@ export const LIST_LABELS: ReadonlySet<string> = new Set([
     WARP.label
 ]);
 
-export type FetchText = (url: string) => Promise<string>;
+export type FetchText = (url: string, signal: AbortSignal) => Promise<string>;
 
 export function fetchText(timeoutMs = 60_000): FetchText {
-    return async url => {
-        const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+    return async (url, signal) => {
+        const res = await fetch(url, {
+            signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+        });
         if (!res.ok) throw new Error(`${url} answered ${res.status} ${res.statusText}`);
         return res.text();
     };
@@ -228,6 +230,7 @@ export class VpnLists {
     readonly #upsert;
     #timer: ReturnType<typeof setInterval> | null = null;
     #refreshing: Promise<boolean> | null = null;
+    readonly #stopped = new AbortController();
 
     constructor(db: Database, opts: VpnListsOptions = {}) {
         this.#fetch = opts.fetchText === undefined ? fetchText() : opts.fetchText;
@@ -270,12 +273,13 @@ export class VpnLists {
     async #refresh(): Promise<boolean> {
         const fetch = this.#fetch;
         if (!fetch) return false;
+        const { signal } = this.#stopped;
         let changed = false;
         for (const source of SOURCES) {
             const known = this.#lists.get(source.name);
             if (known && this.#now() - known.fetchedAt < source.maxAgeMs) continue;
             try {
-                const ranges = RangeSet.fromCidrs(source.entries(await fetch(source.url)));
+                const ranges = RangeSet.fromCidrs(source.entries(await fetch(source.url, signal)));
                 // An empty or broken download keeps the last good list.
                 if (ranges.size === 0) throw new Error(`${source.url} had no addresses`);
                 const text = ranges.serialize();
@@ -284,6 +288,7 @@ export class VpnLists {
                 this.#upsert.run(source.name, text, fetchedAt);
                 this.#lists.set(source.name, { ranges, fetchedAt });
             } catch (error) {
+                if (signal.aborted) break;
                 console.error(
                     `[vpn] couldn't update the ${source.label} list:`,
                     error instanceof Error ? error.message : error
@@ -323,5 +328,7 @@ export class VpnLists {
     stop(): void {
         if (this.#timer) clearInterval(this.#timer);
         this.#timer = null;
+        // A download still going would keep the process alive.
+        this.#stopped.abort();
     }
 }
