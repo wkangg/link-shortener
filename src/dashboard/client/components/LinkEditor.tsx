@@ -5,6 +5,7 @@ import { api, ApiRequestError, errorMessage } from '../api.ts';
 import { hostOf } from '../format.ts';
 import { BusyButton } from './BusyButton.tsx';
 import { Dialog, DialogClose, type DialogHandle } from './Dialog.tsx';
+import { commaList } from './WebhookEditor.tsx';
 
 const UTM_FIELDS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'] as const;
 
@@ -105,10 +106,7 @@ export function LinkEditor({
                 // A title-only edit can come from a page opened before another rename finished.
                 slug: enteredSlug === (openedSlug || '/') ? undefined : enteredSlug,
                 title: title.trim() || null,
-                tags: tags
-                    .split(',')
-                    .map(t => t.trim())
-                    .filter(t => t !== ''),
+                tags: commaList(tags),
                 ...(expiresEdited && { expiresAt })
             };
             const saved = await api.updateLink(

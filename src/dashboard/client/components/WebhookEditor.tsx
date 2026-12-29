@@ -23,7 +23,7 @@ function capitalize(text: string): string {
 
 export const KIND_LABELS = { standard: 'Signed JSON', discord: 'Discord' } as const;
 
-function commaList(text: string): string[] {
+export function commaList(text: string): string[] {
     return text
         .split(',')
         .map(t => t.trim())
