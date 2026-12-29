@@ -224,7 +224,7 @@ describe('links API + redirects + analytics, end to end', () => {
 
         const notJson = await t.api('/api/links', {
             method: 'POST',
-            body: 'x',
+            body: JSON.stringify({ url: 'https://a.com' }),
             headers: { Origin: DASH, 'Content-Type': 'text/plain' }
         });
         expect(notJson.status).toBe(400);
