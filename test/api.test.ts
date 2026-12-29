@@ -286,6 +286,14 @@ describe('links API + redirects + analytics, end to end', () => {
         });
         expect(own.status).toBe(201);
 
+        for (const [name, code] of [
+            ['evil.example:3001', 403],
+            ['dash.example', 200],
+            ['localhost:3001', 200]
+        ] as const) {
+            expect(await t.status('/api/links', { headers: { Host: name } })).toBe(code);
+        }
+
         t.auth.identity = null;
         expect(await t.status('/api/links')).toBe(401);
         expect(await t.status('/api/health')).toBe(200);
