@@ -1429,8 +1429,8 @@ describe('discord formatting', () => {
             description: 's.example/gh: 4'
         });
         // The newest nine are shown.
-        expect(many.embeds.slice(1).map(e => e.title)).toEqual(
-            Array.from({ length: 9 }, () => 'Click on s.example/gh')
+        expect(many.embeds.slice(1).map(e => e.url)).toEqual(
+            Array.from({ length: 9 }, (_, i) => `${DASH}/links/gh#${i + 4}`)
         );
     });
 
