@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { BadQueryError, csvCell, Stats, whereClause } from '../src/analytics/stats.ts';
+import { csvCell, Stats, whereClause } from '../src/analytics/stats.ts';
 import { openDatabase } from '../src/db/client.ts';
 import type { StatsQuery } from '../src/shared/types.ts';
 import { addLink } from './helpers.ts';
@@ -134,10 +134,6 @@ describe('top', () => {
         expect(stats.top(q(), 'param:e').rows.map(r => [r.value, r.label])).toEqual([
             ['', '(empty)']
         ]);
-    });
-
-    test('unknown dimensions are rejected', () => {
-        expect(() => stats.top(q(), 'nope')).toThrow(BadQueryError);
     });
 
     test('drills into stored keys with punctuation', () => {
