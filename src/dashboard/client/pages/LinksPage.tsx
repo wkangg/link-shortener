@@ -305,9 +305,12 @@ function loadValues(kind: LinkKind): SearchSyntax['loadValues'] {
         if (field !== 'webhook') return linkValues(kind, field, text);
         // Webhook names, as the rows and the search know them.
         const endpoints = await api.webhooks();
+        const names = new Set<string>();
         return endpoints
             .map(e => ({
-                value: e.description ?? (e.kind === 'discord' ? 'Discord' : hostOf(e.url)),
+                value:
+                    e.description ??
+                    (e.kind === 'discord' ? 'Discord' : (URL.parse(e.url)?.host ?? e.url)),
                 hint: [
                     KIND_LABELS[e.kind],
                     e.allLinks ? 'every link' : null,
@@ -316,7 +319,12 @@ function loadValues(kind: LinkKind): SearchSyntax['loadValues'] {
                     .filter(Boolean)
                     .join(', ')
             }))
-            .filter(v => v.value.toLowerCase().includes(typed));
+            .filter(v => {
+                // Webhooks with the same name are the same search.
+                if (names.has(v.value)) return false;
+                names.add(v.value);
+                return v.value.toLowerCase().includes(typed);
+            });
     };
 }
 
