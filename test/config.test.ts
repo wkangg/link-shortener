@@ -106,5 +106,10 @@ describe('loadConfig', () => {
             CF_ACCESS_AUD: 'aud'
         });
         expect(c.cfAccess).toEqual({ teamDomain: 'me.cloudflareaccess.com', aud: 'aud' });
+        const pasted = dev({
+            CF_ACCESS_TEAM_DOMAIN: 'https://me.cloudflareaccess.com/',
+            CF_ACCESS_AUD: 'aud'
+        });
+        expect(pasted.cfAccess).toEqual(c.cfAccess);
     });
 });

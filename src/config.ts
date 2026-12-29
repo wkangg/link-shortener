@@ -15,7 +15,12 @@ const schema = z.object({
     SHORT_ORIGIN: origin.optional(),
     DASH_ORIGIN: origin.optional(),
     DB_PATH: z.string().min(1).default('./data/links.db'),
-    CF_ACCESS_TEAM_DOMAIN: z.string().min(1).optional(),
+    // The bare domain, also when pasted as a URL.
+    CF_ACCESS_TEAM_DOMAIN: z
+        .string()
+        .transform(s => s.trim().replaceAll(/^https?:\/\/|\/+$/gi, ''))
+        .pipe(z.string().min(1))
+        .optional(),
     CF_ACCESS_AUD: z.string().min(1).optional(),
     VISITOR_SALT: z.string().min(16).optional(),
     ABUSEIPDB_API_KEY: z.string().min(1).optional(),
