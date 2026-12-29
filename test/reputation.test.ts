@@ -463,6 +463,25 @@ describe('hostnames', () => {
         }
         expect(lookups).toEqual([HOME, HOSTING, HOME]);
     });
+
+    test('many clicks from one IP share a lookup and leave room for other IPs', async () => {
+        const lookups: string[] = [];
+        const t = setup({
+            reverseDns: ip => {
+                lookups.push(ip);
+                return Promise.resolve('host.example.net');
+            }
+        });
+        for (let i = 0; i < 40; i++) t.clicks.push(click(HOME));
+        t.clicks.push(click(HOSTING));
+        t.clicks.flush();
+        await settle();
+        t.clicks.flush();
+        expect(lookups).toEqual([HOME, HOSTING]);
+        expect(
+            t.db.query("SELECT count(*) AS n FROM clicks WHERE hostname = 'host.example.net'").get()
+        ).toEqual({ n: 41 });
+    });
 });
 
 describe('backfillDatacenterHostnames', () => {

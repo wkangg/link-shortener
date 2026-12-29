@@ -179,7 +179,8 @@ export class ClickBuffer implements ClickSink {
     #events: EventBatch[] = [];
     #hostnames: { id: number; ip: string; hostname: string; datacenter: 0 | 1 }[] = [];
     readonly #hostnameCache = new Map<string, string | null>();
-    #lookups = 0;
+    /** The IPs being looked up, with the clicks waiting for each. */
+    readonly #lookups = new Map<string, number[]>();
     #timer: ReturnType<typeof setInterval> | null = null;
     #dropped = 0;
     #lastExpiry = Date.now();
@@ -518,19 +519,25 @@ export class ClickBuffer implements ClickSink {
             if (cached) this.#queueHostname(id, ip, cached);
             return;
         }
-        if (this.#lookups >= MAX_LOOKUPS) return;
-        this.#lookups++;
+        const waiting = this.#lookups.get(ip);
+        if (waiting) {
+            waiting.push(id);
+            return;
+        }
+        if (this.#lookups.size >= MAX_LOOKUPS) return;
+        const ids = [id];
+        this.#lookups.set(ip, ids);
         void reverseDns(ip)
             .then(
                 hostname => {
                     if (this.#hostnameCache.size >= MAX_HOSTNAMES) this.#hostnameCache.clear();
                     this.#hostnameCache.set(ip, hostname);
-                    if (hostname) this.#queueHostname(id, ip, hostname);
+                    if (hostname) for (const id of ids) this.#queueHostname(id, ip, hostname);
                 },
                 // Not remembered: the IP's next click looks it up again.
                 () => {}
             )
-            .finally(() => this.#lookups--);
+            .finally(() => this.#lookups.delete(ip));
     }
 
     #queueHostname(id: number, ip: string, hostname: string): void {
