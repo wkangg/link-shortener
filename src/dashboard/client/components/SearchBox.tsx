@@ -108,32 +108,14 @@ export function withTerm(search: string, term: string): string {
 }
 
 /**
- * The terms AND-ed at the top level of `search`: split at whitespace outside quotes and
- * brackets. Null when `||` or `&&` joins them there, since taking one out would leave
- * the operator dangling.
+ * The terms AND-ed at the top level of `search`: split as the server reads them, with a
+ * bracketed group whole. Null when `||` or `&&` joins them there, since taking one out
+ * would leave the operator dangling.
  */
 function topLevelTerms(search: string): string[] | null {
-    const terms: string[] = [];
-    let depth = 0;
-    let quoted = false;
-    let start = 0;
-    for (let i = 0; i < search.length; i++) {
-        const c = search.charAt(i);
-        if (quoted) {
-            if (c === '\\') i++;
-            else if (c === '"') quoted = false;
-        } else if (c === '"') quoted = true;
-        else if (c === '(') depth++;
-        else if (c === ')') depth = Math.max(0, depth - 1);
-        else if (depth > 0) continue;
-        else if (search.startsWith('||', i) || search.startsWith('&&', i)) return null;
-        else if (/\s/.test(c)) {
-            if (i > start) terms.push(search.slice(start, i));
-            start = i + 1;
-        }
-    }
-    if (start < search.length) terms.push(search.slice(start));
-    return terms;
+    const runs = searchAndRuns(search);
+    if (runs?.length !== 1) return null;
+    return runs.flat().map(({ start, end }) => search.slice(start, end));
 }
 
 /**
