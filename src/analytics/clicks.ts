@@ -132,8 +132,9 @@ const SIGNAL_COLUMNS = [
 export const EXPIRE_INTERVAL_MS = 60_000;
 /** Reverse DNS lookups in flight at once; clicks beyond it just get no hostname. */
 const MAX_LOOKUPS = 32;
-/** How many of those can be for IPs whose last lookup failed, so they can't take every slot. */
-const MAX_RETRIES = 8;
+/** Wait before an IP is looked up again: none after one failure, this much more for each further one. */
+const RETRY_STEP_MS = 10_000;
+const MAX_RETRY_WAIT_MS = 60_000;
 const MAX_HOSTNAMES = 5000;
 /** A page may report events for this long after it was opened (a tab left open). */
 const EVENTS_WINDOW_MS = 24 * 3_600_000;
@@ -181,10 +182,8 @@ export class ClickBuffer implements ClickSink {
     #events: EventBatch[] = [];
     #hostnames: { id: number; ip: string; hostname: string; datacenter: 0 | 1 }[] = [];
     readonly #hostnameCache = new Map<string, string | null>();
-    /** IPs whose last lookup failed, and when. */
-    readonly #failedLookups = new Map<string, number>();
-    /** Lookups in flight for those IPs. */
-    #retries = 0;
+    /** IPs whose last lookup failed: how many in a row, and when a click may try again. */
+    readonly #failedLookups = new Map<string, { failures: number; retryAt: number }>();
     /** The IPs being looked up, with the clicks waiting for each. */
     readonly #lookups = new Map<string, number[]>();
     #timer: ReturnType<typeof setInterval> | null = null;
@@ -458,15 +457,7 @@ export class ClickBuffer implements ClickSink {
                 }
                 this.#classifier.ids(touched);
             })();
-            const retries: { id: number; ip: string; failedAt: number }[] = [];
-            for (const row of inserted) {
-                const failedAt = this.#failedLookups.get(row.ip);
-                if (failedAt === undefined) this.#resolve(row.id, row.ip);
-                else retries.push({ ...row, failedAt });
-            }
-            // Oldest failure first, so IPs that always fail don't keep the others from a retry.
-            retries.sort((a, b) => a.failedAt - b.failedAt);
-            for (const row of retries) this.#resolve(row.id, row.ip);
+            for (const row of inserted) this.#resolve(row.id, row.ip);
             return written;
         } catch (error) {
             console.error('[clicks] flush failed, will retry', error);
@@ -525,9 +516,8 @@ export class ClickBuffer implements ClickSink {
             return;
         }
         if (this.#lookups.size >= MAX_LOOKUPS) return;
-        const retry = this.#failedLookups.has(ip);
-        if (retry && this.#retries >= MAX_RETRIES) return;
-        if (retry) this.#retries++;
+        const failed = this.#failedLookups.get(ip);
+        if (failed && Date.now() < failed.retryAt) return;
         const ids = [id];
         this.#lookups.set(ip, ids);
         void reverseDns(ip)
@@ -538,16 +528,16 @@ export class ClickBuffer implements ClickSink {
                     this.#failedLookups.delete(ip);
                     if (hostname) for (const id of ids) this.#queueHostname(id, ip, hostname);
                 },
-                // Not cached, so a later click can try again.
+                // Not cached, so a later click can try again: the next one after a first failure,
+                // then less and less often, so broken DNS doesn't use up the lookups.
                 () => {
+                    const failures = (failed?.failures ?? 0) + 1;
+                    const wait = Math.min((failures - 1) * RETRY_STEP_MS, MAX_RETRY_WAIT_MS);
                     if (this.#failedLookups.size >= MAX_HOSTNAMES) this.#failedLookups.clear();
-                    this.#failedLookups.set(ip, Date.now());
+                    this.#failedLookups.set(ip, { failures, retryAt: Date.now() + wait });
                 }
             )
-            .finally(() => {
-                this.#lookups.delete(ip);
-                if (retry) this.#retries--;
-            });
+            .finally(() => this.#lookups.delete(ip));
     }
 
     #queueHostname(id: number, ip: string, hostname: string): void {

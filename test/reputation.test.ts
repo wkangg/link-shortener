@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from 'bun:test';
+import { describe, expect, setSystemTime, spyOn, test } from 'bun:test';
 
 import { ClickBuffer, type ReverseDns } from '../src/analytics/clicks.ts';
 import { backfillDatacenterHostnames } from '../src/analytics/datacenter.ts';
@@ -462,7 +462,7 @@ describe('hostnames', () => {
         ).toEqual({ n: 41 });
     });
 
-    test('IPs whose lookups keep failing leave room for other IPs', async () => {
+    test('IPs whose lookups keep failing are tried less often, leaving room for others', async () => {
         const broken = Array.from({ length: 32 }, (_, i) => `203.0.113.${i + 1}`);
         let lookups: string[] = [];
         const t = setup({
@@ -471,36 +471,24 @@ describe('hostnames', () => {
                 return Promise.reject(new Error('timeout'));
             }
         });
-        // The first round fills every slot. The third checks that retries gave theirs back.
-        for (const expected of [32, 8, 9]) {
+        t.reputation.stop();
+        const visitAt = async (seconds: number) => {
+            setSystemTime(T0 + seconds * 1000);
             lookups = [];
-            for (const ip of broken) t.clicks.push(click(ip));
-            if (expected === 9) t.clicks.push(click(HOME));
-            t.clicks.flush();
-            expect(lookups).toHaveLength(expected);
-            await settle();
-        }
-        expect(lookups).toContain(HOME);
-    });
-
-    test('IPs that always fail take turns with other retries', async () => {
-        const ips = [...Array.from({ length: 8 }, (_, i) => `203.0.113.${i + 1}`), HOME];
-        let lookups: string[] = [];
-        const t = setup({
-            reverseDns: ip => {
-                lookups.push(ip);
-                return Promise.reject(new Error('timeout'));
-            }
-        });
-        // All fail, then the first 8 are retried. HOME has now waited longest.
-        for (let i = 0; i < 3; i++) {
-            lookups = [];
-            for (const ip of ips) t.clicks.push(click(ip));
+            for (const ip of [...broken, HOME]) t.clicks.push(click(ip));
             t.clicks.flush();
             await settle();
+            return lookups;
+        };
+        try {
+            expect(await visitAt(0)).toEqual(broken);
+            // The first retry doesn't wait.
+            expect(await visitAt(1)).toEqual(broken);
+            expect(await visitAt(2)).toEqual([HOME]);
+            expect(await visitAt(12)).toEqual(broken);
+        } finally {
+            setSystemTime();
         }
-        expect(lookups).toHaveLength(8);
-        expect(lookups[0]).toBe(HOME);
     });
 });
 
