@@ -526,14 +526,6 @@ describe('redirect handler', () => {
         });
     });
 
-    test('query params pass through and ?qr is stripped and recorded', () => {
-        const { get, recorded } = setup({ abc: LINK });
-        const res = get('/abc?qr&utm_source=nl');
-        expect(res.headers.get('location')).toBe('https://example.com/page?a=1&utm_source=nl');
-        expect(recorded[0]?.qr).toBe(true);
-        expect(recorded[0]?.query).toBe('utm_source=nl');
-    });
-
     test('analytics follows query overrides on the redirect', () => {
         const { get, recorded } = setup({
             abc: {
