@@ -7,7 +7,7 @@ import type { StatsInit, StatsMethod, StatsReply, StatsRequest } from './stats-w
 import { BadQueryError, Stats } from './stats.ts';
 
 type Run<M extends StatsMethod> = (...args: Parameters<Stats[M]>) => Promise<ReturnType<Stats[M]>>;
-export type StatsQueries = { [M in StatsMethod]: Run<M> };
+type StatsQueries = { [M in StatsMethod]: Run<M> };
 
 interface Job {
     request: StatsRequest;
@@ -24,7 +24,7 @@ interface Slot {
     idleTimer: ReturnType<typeof setTimeout> | null;
 }
 
-export interface StatsReaderOptions {
+interface StatsReaderOptions {
     abuseMinScore: number;
     /** At most this many workers. Defaults to one per spare core, up to 4. */
     workers?: number;

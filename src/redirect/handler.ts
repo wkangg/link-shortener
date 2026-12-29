@@ -34,13 +34,13 @@ export interface RedirectHandlerOptions {
  * A tracked site's script tag: `/_/t/<slug>.js?u=<page URL>&r=<referrer>`, or with the
  * slug in the query, `/_/t.js?id=<slug>&u=…&r=…`.
  */
-export const TRACKER_PREFIX = '/_/t/';
+const TRACKER_PREFIX = '/_/t/';
 /**
  * A tracked site's image pixel, for emails: `/_/p/<slug>.gif`, or `/_/p.gif?id=<slug>`.
  * Its snippets add `v=e`, or `v=n` for the <noscript> fallback on a site's pages;
  * an image without either is recorded with no `via`.
  */
-export const PIXEL_PREFIX = '/_/p/';
+const PIXEL_PREFIX = '/_/p/';
 const TRACKER_PATH = '/_/t.js';
 const PIXEL_PATH = '/_/p.gif';
 /** Longest page URL or referrer a site's view keeps. */

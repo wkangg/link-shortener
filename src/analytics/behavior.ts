@@ -12,12 +12,12 @@ import type {
 import type { Condition } from './search.ts';
 
 /** A checkout with no purchase after this long counts as abandoned. */
-export const ABANDONED_AFTER_MS = 3_600_000;
+const ABANDONED_AFTER_MS = 3_600_000;
 /** A session with one page view shorter than this, and nothing done, is a bounce. */
 const BOUNCE_MS = 10_000;
 const ROWS = 10;
 
-export function sessionTotals(db: Database, where: Condition): SessionTotals {
+function sessionTotals(db: Database, where: Condition): SessionTotals {
     // Events a page sends by itself (product_viewed) aren't the visitor doing something.
     const row = db
         .query<

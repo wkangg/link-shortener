@@ -7,7 +7,7 @@ import { Campaigns } from './Campaigns.tsx';
 import { exactTerm } from './SearchBox.tsx';
 
 /** What the page's search does with a term, and whether it's already in it. */
-export interface TermSearch {
+interface TermSearch {
     toggle: (term: string, reverse: boolean) => void;
     has: (term: string) => boolean;
 }

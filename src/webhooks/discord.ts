@@ -140,7 +140,7 @@ function codeOf(ip: string): string {
 }
 
 /** One embed for one site event: "Completed checkout · $49.98 · Shop · Toronto, CA · from Instagram". */
-export function siteEventEmbed(event: SiteEventEvent, dashOrigin: string): DiscordEmbed {
+function siteEventEmbed(event: SiteEventEvent, dashOrigin: string): DiscordEmbed {
     const { link, event: e, click } = event.data;
     const { fields, field } = fieldList();
     const place = joined([click.city, click.country], ', ');

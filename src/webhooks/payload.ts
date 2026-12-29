@@ -7,7 +7,7 @@ import { EXPIRE_INTERVAL_MS } from '../analytics/clicks.ts';
 import type { LinkKind, PixelVia } from '../shared/types.ts';
 
 /** A click as stored, with its link. Link fields are null if the link was deleted. */
-export interface ClickSnapshot {
+interface ClickSnapshot {
     id: number;
     ts: number;
     link_id: number;

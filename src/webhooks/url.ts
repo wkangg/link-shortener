@@ -8,7 +8,7 @@ import { isPrivateIp } from '../shared/ip.ts';
 /** Every address a hostname resolves to. */
 export type ResolveHost = (hostname: string) => Promise<string[]>;
 
-export const resolveHost: ResolveHost = async hostname => {
+const resolveHost: ResolveHost = async hostname => {
     const addresses = await lookup(hostname, { all: true });
     return addresses.map(a => a.address);
 };
