@@ -159,7 +159,11 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
                         value={q}
                         onChange={setQ}
                         onCommit={setQ}
-                        syntax={site ? PIXEL_SYNTAX : LINK_SYNTAX}
+                        syntax={{
+                            ...(site ? PIXEL_SYNTAX : LINK_SYNTAX),
+                            loadValues: loadValues(kind, archived),
+                            key: `${kind}s|${archived}`
+                        }}
                     />
                 </div>
                 <label className="field-inline">
@@ -274,9 +278,10 @@ const LINK_VALUE_FIELDS = new Set([
 ]);
 
 /** Slugs, destinations or titles of links (or pixels) matching what's typed, each with a reminder of the link. */
-async function linkValues(kind: LinkKind, typedField: string, text: string) {
+async function linkValues(kind: LinkKind, archived: boolean, typedField: string, text: string) {
     const field = LINK_SEARCH_DIALECT.aliases[typedField] ?? typedField;
     const params = new URLSearchParams({ limit: '20', kind });
+    if (archived) params.set('archived', '1');
     // Search that field only, so the suggestions contain what's typed.
     if (text) params.set('q', `${typedField}:${text.includes(' ') ? `"${text}"` : text}`);
     const { links } = await api.linkSuggestions(params);
@@ -290,11 +295,11 @@ async function linkValues(kind: LinkKind, typedField: string, text: string) {
 }
 
 /** Suggested values for a field of the links (or pixels) search. */
-function loadValues(kind: LinkKind): SearchSyntax['loadValues'] {
+function loadValues(kind: LinkKind, archived: boolean): SearchSyntax['loadValues'] {
     return async (field, text) => {
         const typed = text.toLowerCase();
         if (field === 'tag') {
-            const tags = await api.tags(kind);
+            const tags = await api.tags(kind, archived);
             return tags
                 .filter(t => t.tag.includes(typed.replace(/^#/, '')))
                 .map(t => ({
@@ -302,7 +307,7 @@ function loadValues(kind: LinkKind): SearchSyntax['loadValues'] {
                     hint: `${t.count} ${t.count === 1 ? 'link' : 'links'}`
                 }));
         }
-        if (field !== 'webhook') return linkValues(kind, field, text);
+        if (field !== 'webhook') return linkValues(kind, archived, field, text);
         // Webhook names, as the rows and the search know them.
         const endpoints = await api.webhooks();
         const names = new Set<string>();
@@ -332,26 +337,23 @@ function loadValues(kind: LinkKind): SearchSyntax['loadValues'] {
 }
 
 /** The links search: slug, destination and title, plus webhook and tracking filters. */
-const LINK_SYNTAX: SearchSyntax = {
+const LINK_SYNTAX: Omit<SearchSyntax, 'loadValues' | 'key'> = {
     label: 'Search links',
     placeholder: 'Search links: slug, destination, title, tag:, webhook:, has:tracking, …',
     fields: LINK_SEARCH_FIELDS,
     flags: [],
     has: LINK_SEARCH_HAS,
     dialect: LINK_SEARCH_DIALECT,
-    hasValues: field => LINK_VALUE_FIELDS.has(field),
-    loadValues: loadValues('link'),
-    key: 'links'
+    hasValues: field => LINK_VALUE_FIELDS.has(field)
 };
 
 /** The Pixels page's search: the links search, worded for pixels and their email image. */
-const PIXEL_SYNTAX: SearchSyntax = {
+const PIXEL_SYNTAX: typeof LINK_SYNTAX = {
     ...LINK_SYNTAX,
     label: 'Search pixels',
     placeholder: 'Search pixels: id, label, tag:, webhook:, has:image, …',
     fields: PIXEL_SEARCH_FIELDS,
-    has: PIXEL_SEARCH_HAS,
-    loadValues: loadValues('pixel')
+    has: PIXEL_SEARCH_HAS
 };
 
 /** "→ #clicks", "→ 2 webhooks" or "→ webhook off", naming them all on hover. */
