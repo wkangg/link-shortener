@@ -123,7 +123,7 @@ export class LinkRepo {
         return `(SELECT COUNT(*) FROM clicks c WHERE c.link_id = l.id AND ${this.#shown.sql})`;
     }
 
-    #listQuery(opts: ListOptions, clicks = 'clicks') {
+    #listQuery(opts: ListOptions) {
         const where: string[] = ['l.archived = ?'];
         const params: (string | number)[] = [opts.archived ? 1 : 0];
         if (opts.q) {
@@ -140,20 +140,18 @@ export class LinkRepo {
             params.push(opts.tag);
         }
         const whereSql = where.join(' AND ');
-        const order = opts.sort === 'clicks' ? `${clicks} DESC, l.id DESC` : 'l.id DESC';
+        const order = opts.sort === 'clicks' ? 'clicks DESC, l.id DESC' : 'l.id DESC';
         const limit = Math.min(Math.max(opts.limit ?? 50, 1), 500);
         const offset = Math.max(opts.offset ?? 0, 0);
         return { whereSql, params, order, limit, offset };
     }
 
     suggestions(opts: ListOptions): { links: LinkSuggestion[] } {
-        const { whereSql, params, order, limit, offset } = this.#listQuery(opts, this.#clickCount);
-        // Only an explicit click sort needs analytics. Autocomplete uses newest first.
-        if (opts.sort === 'clicks') params.push(...this.#shown.params);
+        const { whereSql, params, limit, offset } = this.#listQuery(opts);
         const links = this.#db
             .query<LinkSuggestion, (string | number)[]>(
                 `SELECT l.id, l.slug, l.title, l.url FROM links l
-                 WHERE ${whereSql} ORDER BY ${order} LIMIT ? OFFSET ?`
+                 WHERE ${whereSql} ORDER BY l.id DESC LIMIT ? OFFSET ?`
             )
             .all(...params, limit, offset);
         return { links };
