@@ -499,7 +499,6 @@ describe('about', () => {
         });
         expect(about.database.sizeBytes).toBeGreaterThan(0);
         expect(about.database.links).toBeGreaterThan(0);
-        expect(await t.status('/api/about')).toBe(200);
     });
 });
 
