@@ -1609,20 +1609,11 @@ describe('discord delivery', () => {
     test('a 429 waits for retry_after and does not count as an attempt', async () => {
         const p = discordPipeline();
         p.click(raw(p.link.id));
-        const [queued] = p.events();
-        if (!queued) throw new Error('nothing queued');
-        p.clock.now = queued.due_at;
-        const sent = Promise.withResolvers<void>();
-        const reply = Promise.withResolvers<Response>();
         p.replies.push(() => {
-            sent.resolve();
-            return reply.promise;
+            p.clock.now += 5000;
+            return Promise.resolve(Response.json({ retry_after: 30 }, { status: 429 }));
         });
-        const sending = p.deliverer.tick();
-        await sent.promise;
-        p.clock.now += 5000;
-        reply.resolve(Response.json({ retry_after: 30 }, { status: 429 }));
-        await sending;
+        await p.deliverer.tick();
         expect(p.events()[0]).toMatchObject({ status: 'pending', attempts: 0 });
         p.clock.now += 29_000;
         await p.deliverer.tick();
@@ -1637,7 +1628,6 @@ describe('discord delivery', () => {
         const p = discordPipeline();
         const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
         p.click(raw(p.link.id));
-        p.clock.now += 1000;
         p.replies.push(async () => {
             await repo.update(p.endpointId, { enabled: false });
             await repo.update(p.endpointId, { enabled: true });
@@ -1673,9 +1663,6 @@ describe('discord delivery', () => {
         async action => {
             const p = discordPipeline();
             p.click(raw(p.link.id));
-            const [queued] = p.events();
-            if (!queued) throw new Error('nothing queued');
-            p.clock.now = queued.due_at;
             const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
             p.replies.push(async () => {
                 if (action === 'disable') await repo.update(p.endpointId, { enabled: false });
@@ -1710,7 +1697,6 @@ describe('discord delivery', () => {
         p.click(raw(p.link.id));
         p.db.run('UPDATE webhook_events SET attempts = ?', [RETRY_DELAYS_MS.length]);
         p.click(raw(p.link.id));
-        p.clock.now += 1000;
         p.replies.push(async () => {
             await repo.update(p.endpointId, { url: `${DISCORD_URL}-new` });
             if (!status) throw new Error('connection lost');
@@ -1741,7 +1727,6 @@ describe('discord delivery', () => {
         const p = discordPipeline();
         const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
         p.click(raw(p.link.id));
-        p.clock.now += 1000;
         p.replies.push(async () => {
             await repo.update(p.endpointId, { url: `${DISCORD_URL}?wait=false` });
             if (!status) throw new Error('connection lost');
@@ -1771,7 +1756,6 @@ describe('discord delivery', () => {
                 p.endpointId
             ]);
             p.click(raw(p.link.id));
-            p.clock.now += 1000;
             p.replies.push(async () => {
                 await repo.update(p.endpointId, { url: `${DISCORD_URL}?wait=false` });
                 if (reset) {
@@ -1797,7 +1781,6 @@ describe('discord delivery', () => {
         });
         const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
         p.click(raw(p.link.id));
-        p.clock.now += 1000;
         const sending = p.deliverer.tick();
         await started.promise;
         await repo.update(p.endpointId, { enabled: false });
@@ -1811,7 +1794,6 @@ describe('discord delivery', () => {
         const p = discordPipeline();
         const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
         p.click(raw(p.link.id));
-        p.clock.now += 1000;
         p.replies.push(async () => {
             await repo.update(p.endpointId, {
                 url: `${DISCORD_URL}-new`,
@@ -1841,22 +1823,16 @@ describe('discord delivery', () => {
     test('Discord cooldown stays with the rate-limited URL when an endpoint switches back using equivalent spelling', async () => {
         const p = discordPipeline();
         p.click(raw(p.link.id));
-        const [queued] = p.events();
-        if (!queued) throw new Error('nothing queued');
-        p.clock.now = queued.due_at;
-        const sent = Promise.withResolvers<void>();
-        const reply = Promise.withResolvers<Response>();
-        p.replies.push(() => {
-            sent.resolve();
-            return reply.promise;
-        });
-        const sending = p.deliverer.tick();
-        await sent.promise;
         const replacement = 'https://discord.com/api/webhooks/123456789/new-token';
-        p.db.run('UPDATE webhook_endpoints SET url = ? WHERE id = ?', [replacement, p.endpointId]);
-        p.clock.now += 5000;
-        reply.resolve(Response.json({ retry_after: 30 }, { status: 429 }));
-        await sending;
+        p.replies.push(() => {
+            p.db.run('UPDATE webhook_endpoints SET url = ? WHERE id = ?', [
+                replacement,
+                p.endpointId
+            ]);
+            p.clock.now += 5000;
+            return Promise.resolve(Response.json({ retry_after: 30 }, { status: 429 }));
+        });
+        await p.deliverer.tick();
 
         await p.deliverer.tick();
         expect(p.requests.map(request => request.url)).toEqual([DISCORD_URL, replacement]);
@@ -1878,22 +1854,13 @@ describe('discord delivery', () => {
     test('re-enabling a Discord destination retains its in-flight rate limit', async () => {
         const p = discordPipeline();
         p.click(raw(p.link.id));
-        const [queued] = p.events();
-        if (!queued) throw new Error('nothing queued');
-        p.clock.now = queued.due_at;
-        const sent = Promise.withResolvers<void>();
-        const reply = Promise.withResolvers<Response>();
-        p.replies.push(() => {
-            sent.resolve();
-            return reply.promise;
-        });
-        const sending = p.deliverer.tick();
-        await sent.promise;
         const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
-        await repo.update(p.endpointId, { enabled: false });
-        p.clock.now += 5000;
-        reply.resolve(Response.json({ retry_after: 30 }, { status: 429 }));
-        await sending;
+        p.replies.push(async () => {
+            await repo.update(p.endpointId, { enabled: false });
+            p.clock.now += 5000;
+            return Response.json({ retry_after: 30 }, { status: 429 });
+        });
+        await p.deliverer.tick();
         await repo.update(p.endpointId, { enabled: true });
         p.click(raw(p.link.id));
         p.clock.now += 1000;
