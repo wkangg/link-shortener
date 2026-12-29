@@ -476,7 +476,8 @@ input::placeholder {
     margin-top: 0.75rem;
 }
 
-.track-device small {
+.track-device small,
+.link-webhooks small {
     display: block;
     color: var(--muted);
 }
@@ -1923,7 +1924,8 @@ summary::before,
     font-size: 0.8rem;
 }
 
-.badge-danger {
+.badge-danger,
+.webhook-status-failed {
     border-color: var(--danger);
     color: var(--danger);
 }
@@ -2221,11 +2223,6 @@ input[type='color'] {
     color: var(--success);
 }
 
-.badge.webhook-status-failed {
-    border-color: var(--danger);
-    color: var(--danger);
-}
-
 .badge.webhook-status-pending {
     border-color: var(--accent-text);
     color: var(--accent-text);
@@ -2369,11 +2366,6 @@ input[type='color'] {
     align-items: flex-start;
     white-space: normal;
     color: var(--ink);
-}
-
-.link-webhooks small {
-    display: block;
-    color: var(--muted);
 }
 
 /* ---------- toast ---------- */
