@@ -38,7 +38,7 @@ With AbuseIPDB on, each IP is checked at most once a week. Clicks from the last 
 
 The included [`Dockerfile`](../Dockerfile) builds a slim image that runs as a non-root user and has a built-in `HEALTHCHECK`.
 
-Set the [production variables](#required-in-production) in `.env`. If you copied `.env.example`, remove `DB_PATH=./data/links.db` or set it to `/data/links.db` so the database stays on the mounted volume.
+Set the [production variables](#required-in-production) in `.env`.
 
 ```sh
 docker build -t link-shortener .
