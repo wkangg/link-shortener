@@ -307,18 +307,21 @@ function loadValues(kind: LinkKind): SearchSyntax['loadValues'] {
         const endpoints = await api.webhooks();
         const names = new Set<string>();
         return endpoints
-            .map(e => ({
-                value:
-                    e.description ??
-                    (e.kind === 'discord' ? 'Discord' : (URL.parse(e.url)?.host ?? e.url)),
-                hint: [
-                    KIND_LABELS[e.kind],
-                    e.allLinks ? 'every link' : null,
-                    e.enabled ? null : 'off'
-                ]
-                    .filter(Boolean)
-                    .join(', ')
-            }))
+            .map(e => {
+                const host = URL.parse(e.url)?.host;
+                // The search reads the URL as entered, where "bücher.example" isn't "xn--…".
+                const found = host && e.url.toLowerCase().includes(host) ? host : e.url;
+                return {
+                    value: e.description ?? (e.kind === 'discord' ? 'Discord' : found),
+                    hint: [
+                        KIND_LABELS[e.kind],
+                        e.allLinks ? 'every link' : null,
+                        e.enabled ? null : 'off'
+                    ]
+                        .filter(Boolean)
+                        .join(', ')
+                };
+            })
             .filter(v => {
                 // Webhooks with the same name are the same search.
                 if (names.has(v.value)) return false;
