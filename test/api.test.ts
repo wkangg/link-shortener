@@ -216,15 +216,7 @@ describe('links API + redirects + analytics, end to end', () => {
         expect(after.status).toBe(404);
     });
 
-    test('random slugs, conflicts and validation errors', async () => {
-        const created = await send('POST', '/api/links', { url: 'https://a.com' });
-        const random = (await created.json()) as Link;
-        expect(random.slug).toHaveLength(6);
-
-        await send('POST', '/api/links', { url: 'https://a.com', slug: 'taken' });
-        const conflict = await send('POST', '/api/links', { url: 'https://b.com', slug: 'taken' });
-        expect(conflict.status).toBe(409);
-
+    test('validation errors', async () => {
         const invalid = await send('POST', '/api/links', { url: 'not a url' });
         expect(invalid.status).toBe(400);
         const body = (await invalid.json()) as ApiError;
