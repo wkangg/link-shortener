@@ -118,8 +118,8 @@ export class RangeSet {
             }
             const a6 = parseV6(addr);
             if (a6 !== null) {
+                if (prefix !== null && prefix > 128) continue;
                 const p = BigInt(prefix ?? 128);
-                if (p > 128n) continue;
                 const host = (1n << (128n - p)) - 1n;
                 v6.push([a6 & ~host, a6 | host]);
             }
