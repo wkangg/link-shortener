@@ -557,7 +557,7 @@ describe('delivery', () => {
         expect(p.events()[0]).toMatchObject({ status: 'delivered' });
     });
 
-    test('only endpoints with IP sharing enabled get the ISP, in JSON and in embeds', async () => {
+    test('IP sharing adds the ISP to JSON and embeds; Discord without it gets none', async () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com' });
         const discord = 'https://discord.com/api/webhooks';
