@@ -209,6 +209,8 @@ describe('search', () => {
         expect(ips('ip:')).toEqual(ips(''));
         expect(ips('query.ref:')).toEqual(ips(''));
         expect(ips('-ip:= is:')).toEqual(ips(''));
+        expect(ips('country:= ram:=')).toEqual(ips(''));
+        expect(ips('country:=""')).toEqual([]);
         expect(ips('isp:rogers has:')).toEqual(['198.51.100.7']);
     });
 

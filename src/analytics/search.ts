@@ -206,6 +206,8 @@ export function tokenize(q: string): Token[] {
         if (quoted === '' && !closed) continue;
         const value = eq + (quoted?.replaceAll(/\\(["\\])/g, '$1') ?? bare ?? '');
         if (!field && value === '') continue;
+        // `ip:=` is still being typed; `ip:=""` is an empty value.
+        if (field && bare === '=') continue;
         // A URL ("https://…") or IPv6 address ("abcd:ef01::1") is text, not a field.
         if (field && bare !== undefined && looksLikeText(field, bare)) {
             tokens.push({ negate: minus === '-', field: null, value: `${field}:${eq}${bare}` });
