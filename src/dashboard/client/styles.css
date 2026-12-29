@@ -152,7 +152,6 @@ h3 {
     font-family: var(--display);
     font-size: 1.35rem;
     font-weight: 800;
-    color: var(--ink);
     text-decoration: none;
     letter-spacing: -0.03em;
 }
@@ -869,7 +868,6 @@ button.chip {
     border-radius: 999px;
     background: var(--accent-soft);
     color: var(--accent-text);
-    font-size: inherit;
     font-weight: 500;
 }
 
@@ -1721,7 +1719,6 @@ button.tag {
     padding: 0;
     border: 0;
     background: none;
-    font: inherit;
     font-size: 0.78rem;
     cursor: pointer;
 }
@@ -1772,7 +1769,6 @@ summary::before,
 /* Zero width with min-width 100% (like .history-sub): the panel fills the row but never
    feeds its content back into the column widths, so opening a list doesn't shift columns. */
 .click-details {
-    box-sizing: border-box;
     width: 0;
     min-width: 100%;
     padding: 0.9rem 1rem;
@@ -1872,7 +1868,6 @@ summary::before,
 }
 
 .pager-size select {
-    font-size: 0.85rem;
     padding: 0.15rem 0.3rem;
 }
 
@@ -1896,8 +1891,6 @@ summary::before,
     border: 0;
     background: none;
     padding: 0;
-    font: inherit;
-    color: inherit;
     cursor: pointer;
     text-align: left;
 }
@@ -1962,8 +1955,6 @@ a.badge {
 
 button.badge {
     background: none;
-    font-family: inherit;
-    line-height: inherit;
     cursor: pointer;
 }
 
@@ -2338,18 +2329,13 @@ input[type='color'] {
 }
 
 .link-picker-chosen .chip {
-    display: inline-flex;
-    align-items: center;
     gap: 0.25rem;
     font-family: var(--mono);
 }
 
 .link-picker-chosen .icon-button {
-    width: auto;
-    height: auto;
     padding: 0 0.15rem;
     font-size: 1.1rem;
-    line-height: 1;
 }
 
 .link-picker-results {
@@ -2378,7 +2364,6 @@ input[type='color'] {
     padding: 0.5rem 0.75rem;
     background: none;
     border: none;
-    color: inherit;
     text-align: left;
     cursor: pointer;
 }
