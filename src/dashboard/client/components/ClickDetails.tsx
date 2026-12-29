@@ -706,8 +706,9 @@ export function ClickDetails({ c }: { c: ClickHistoryRow }) {
                         ['GLSL', text(webgl?.shading)],
                         [
                             'Max texture',
-                            typeof webgl?.maxTexture === 'number' &&
-                                `${webgl.maxTexture}×${webgl.maxTexture}`
+                            typeof webgl?.maxTexture === 'number'
+                                ? `${webgl.maxTexture}×${webgl.maxTexture}`
+                                : null
                         ],
                         ['Max viewport', text(webgl?.maxViewport)?.replace('-', '×')],
                         ['Precision', webgl && precision(webgl.precision)],
