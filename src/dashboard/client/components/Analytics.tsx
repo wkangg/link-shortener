@@ -192,12 +192,10 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
     );
 
     const selectRow = (dim: string, row: TopRow, reverse: boolean) => {
-        if (dim === 'link' && linkId !== undefined) return;
         // Clicking the row again takes its filter back off.
         addTerm(searchTerm(dim, row), reverse);
     };
-    const isRowActive = (dim: string, row: TopRow) =>
-        !(dim === 'link' && linkId !== undefined) && hasTerm(text, searchTerm(dim, row));
+    const isRowActive = (dim: string, row: TopRow) => hasTerm(text, searchTerm(dim, row));
 
     const toggles: (Toggle & { name: string; title?: string })[] = [
         { label: 'Bots', name: 'bots', on: bots, set: setBots },
