@@ -84,35 +84,6 @@ function searchTerm(dim: string, row: TopRow): string {
     return row.value === null ? `-has:${field}` : exactTerm(field, row.value);
 }
 
-function statsParams(opts: {
-    preset: PresetId;
-    bots: boolean;
-    dc: boolean;
-    scrapers: boolean;
-    vpn: boolean;
-    abusive: boolean;
-    search: string;
-    linkId?: number;
-    now: number;
-}): URLSearchParams {
-    const ms = PRESETS.find(p => p.id === opts.preset)?.ms ?? 7 * DAY;
-    // Round `to` up to the minute so the key (and the cache) is stable within a minute.
-    const to = Math.ceil(opts.now / 60_000) * 60_000;
-    const params = new URLSearchParams({
-        from: String(to - ms),
-        to: String(to),
-        ...localTime()
-    });
-    if (opts.linkId !== undefined) params.set('link', String(opts.linkId));
-    if (opts.bots) params.set('bots', '1');
-    if (opts.dc) params.set('dc', '1');
-    if (opts.scrapers) params.set('scrapers', '1');
-    if (!opts.vpn) params.set('vpn', '0');
-    if (opts.abusive) params.set('abusive', '1');
-    if (opts.search) params.set('q', opts.search);
-    return params;
-}
-
 interface AnalyticsProps {
     linkId?: number;
     /** For a pixel: adds the pages panel, and shows what recorded its views in place of QR codes. */
@@ -184,17 +155,21 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
         };
     }, []);
 
-    const params = statsParams({
-        preset,
-        bots,
-        dc,
-        scrapers,
-        vpn,
-        abusive,
-        search,
-        linkId,
-        now
+    const ms = PRESETS.find(p => p.id === preset)?.ms ?? 7 * DAY;
+    // Round `to` up to the minute so the key (and the cache) is stable within a minute.
+    const to = Math.ceil(now / 60_000) * 60_000;
+    const params = new URLSearchParams({
+        from: String(to - ms),
+        to: String(to),
+        ...localTime()
     });
+    if (linkId !== undefined) params.set('link', String(linkId));
+    if (bots) params.set('bots', '1');
+    if (dc) params.set('dc', '1');
+    if (scrapers) params.set('scrapers', '1');
+    if (!vpn) params.set('vpn', '0');
+    if (abusive) params.set('abusive', '1');
+    if (search) params.set('q', search);
     const key = `${tick}|${params}`;
     // Data is kept for next time only with the filters the page opens with (useApi).
     const atDefaults = preset === '30d' && !bots && !dc && !scrapers && vpn && !abusive && !search;
