@@ -2,6 +2,7 @@ import { type CSSProperties, useEffect, useId, useLayoutEffect, useRef, useState
 
 import {
     CLICK_DIALECT,
+    closeQuote,
     describeSearch,
     parseSearch,
     quoteValue,
@@ -94,8 +95,9 @@ export function termAt(text: string, caret: number) {
 export function withTerm(search: string, term: string): string {
     let current = search.trim();
     if (hasTerm(current, term)) return current;
+    // Close a quote and brackets still open while typing (`-(is:bot`), so the term isn't added inside them.
+    current = closeQuote(current);
     if (current === '') return term;
-    // Close brackets still open while typing (`-(is:bot`), so the term isn't added inside them.
     let open = 0;
     for (const token of tokenize(current)) {
         if ('op' in token && token.op !== '||' && token.op !== '&&')

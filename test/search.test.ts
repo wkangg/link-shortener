@@ -326,6 +326,15 @@ describe('second review', () => {
         expect(withTerm('os:"a (b"', 'c')).toBe('os:"a (b" c');
     });
 
+    test('a clicked term goes after an open quote', () => {
+        expect(withTerm('city:"New', 'c')).toBe('city:"New" c');
+        expect(withTerm('(city:"New (', 'c')).toBe('(city:"New (") c');
+        expect(withTerm('ua:"C:\\', 'c')).toBe(String.raw`ua:"C:\\" c`);
+        // Nothing after the quote yet: the search skips it.
+        expect(withTerm('os:ios city:"', 'c')).toBe('os:ios c');
+        expect(withTerm('city:"', 'c')).toBe('c');
+    });
+
     test('a clicked term is skipped only when it already filters all of the search', () => {
         // However the || is spaced, the term isn't AND-ed with all of it yet.
         expect(withTerm('is:qr || country:=CA', 'country:=CA')).toBe(

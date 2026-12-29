@@ -221,6 +221,17 @@ export function tokenize(q: string): Token[] {
     return tokens;
 }
 
+/** `q` with a quote still open at its end closed, or dropped when nothing follows it yet. */
+export function closeQuote(q: string): string {
+    const last = [...q.matchAll(TOKEN_RE)].at(-1);
+    const quoted = last?.[5];
+    if (!last || quoted === undefined || last[6]) return q;
+    if (quoted === '') return q.slice(0, last.index).trimEnd();
+    // A lone backslash at the end would escape the closing quote.
+    const escaping = (/\\*$/.exec(quoted)?.[0].length ?? 0) % 2 === 1;
+    return `${q}${escaping ? '\\' : ''}"`;
+}
+
 type SearchNode =
     | { kind: 'term'; term: Term }
     | { kind: 'and' | 'or'; nodes: SearchNode[] }
