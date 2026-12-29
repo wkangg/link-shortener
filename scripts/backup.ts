@@ -4,7 +4,7 @@ import { Database } from 'bun:sqlite';
 import { mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 
-// Trimmed, as SQLite does with the app's.
+// Trimmed, as bun:sqlite does with the app's.
 const dbPath = process.env.DB_PATH?.trim() || './data/links.db';
 const dir = process.env.BACKUP_DIR?.trim()
     ? process.env.BACKUP_DIR
