@@ -6,21 +6,6 @@ const CHROME_WIN =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
 
 describe('computeFingerprint', () => {
-    test('is stable for the same parts and order-independent of absent fields', () => {
-        const a = computeFingerprint({
-            ua: CHROME_WIN,
-            language: 'en-US',
-            timezone: 'America/Toronto'
-        });
-        const b = computeFingerprint({
-            timezone: 'America/Toronto',
-            language: 'en-US',
-            ua: CHROME_WIN
-        });
-        expect(a).toBeString();
-        expect(a).toBe(b);
-    });
-
     test('differs when an identifying trait differs', () => {
         const base = computeFingerprint({ ua: CHROME_WIN, language: 'en-US' });
         expect(computeFingerprint({ ua: CHROME_WIN, language: 'fr-FR' })).not.toBe(base);
@@ -49,7 +34,8 @@ describe('computeFingerprint', () => {
         const legacy = Bun.hash([CHROME_WIN, 'en-US', 'UTC', '', '', '', '', ''].join('')).toString(
             36
         );
-        const headersOnly = { ua: CHROME_WIN, language: 'en-US', timezone: 'UTC' };
+        // The order the parts are given in doesn't matter.
+        const headersOnly = { timezone: 'UTC', language: 'en-US', ua: CHROME_WIN };
         expect(computeFingerprint(headersOnly)).toBe(legacy);
         const fonts = computeFingerprint({ ...headersOnly, fonts: '0110' });
         expect(fonts).not.toBe(legacy);
