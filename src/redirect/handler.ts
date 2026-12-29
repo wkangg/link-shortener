@@ -146,6 +146,8 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
      * that serves it from its own subdomain keeps the report first-party too.
      */
     function signalsUrlFor(req: Request): string {
+        // Only a path, so there's no valid Host to report to.
+        if (req.url.startsWith('/')) return signalsUrl;
         const host = hostOf(req.url);
         // The short domain's own URL can have a path in front, which other hosts don't.
         if (!signals || !HOST_RE.test(host) || host.toLowerCase() === signals.host)
