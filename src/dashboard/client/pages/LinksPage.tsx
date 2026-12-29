@@ -476,23 +476,19 @@ function LinkRow({
                 <span title={`${site ? 'Page views' : 'Clicks'} in the last 7 days`}>
                     <Sparkline values={link.spark} />
                 </span>
-                {site ? (
-                    <Stat value={link.clicks} one="view" many="views" />
-                ) : (
-                    <Stat value={link.clicks} one="click" many="clicks" />
-                )}
-                <Stat value={link.visitors} one="visitor" many="visitors" />
+                <Stat value={link.clicks} noun={site ? 'view' : 'click'} />
+                <Stat value={link.visitors} noun="visitor" />
             </div>
             <LinkActions link={link} onChanged={onChanged} onDeleted={onChanged} />
         </li>
     );
 }
 
-function Stat({ value, one, many }: { value: number; one: string; many: string }) {
+function Stat({ value, noun }: { value: number; noun: string }) {
     return (
         <span className="link-stat">
             {formatCount(value)}
-            <span className="link-stat-label"> {value === 1 ? one : many}</span>
+            <span className="link-stat-label"> {value === 1 ? noun : `${noun}s`}</span>
         </span>
     );
 }
