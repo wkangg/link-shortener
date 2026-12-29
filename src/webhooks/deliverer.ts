@@ -140,6 +140,11 @@ export class WebhookDeliverer {
     readonly #filters = new Map<string, CompiledFilter>();
     #timer: ReturnType<typeof setInterval> | null = null;
     #stopping = false;
+    /**
+     * Endpoints whose failed events the last maintenance dropped from a full queue. That can
+     * happen to every event before its last try, so their next failure counts as a last one.
+     */
+    #losingRetries = new Set<number>();
     #lastMaintenance = 0;
     #pausedUntil = 0;
     #sent = 0;
@@ -298,20 +303,7 @@ export class WebhookDeliverer {
                  RETURNING endpoint_id, attempts`
             )
             .all(now, this.#opts.maxPending, QUEUE_CAP_ERROR);
-        // A full queue can drop every event before its last try, so a drop after a failed try
-        // counts as running out of retries.
-        const failed = new Set(dropped.filter(e => e.attempts > 0).map(e => e.endpoint_id));
-        for (const id of failed) {
-            const endpoint = this.#db
-                .query<{ failing_since: number | null }, [number]>(
-                    'SELECT failing_since FROM webhook_endpoints WHERE id = ?'
-                )
-                .get(id);
-            const since = endpoint?.failing_since ?? null;
-            if (since !== null && now - since >= AUTO_DISABLE_AFTER_MS) {
-                this.disable(id, 'Failing for 3 days', now);
-            }
-        }
+        this.#losingRetries = new Set(dropped.filter(e => e.attempts > 0).map(e => e.endpoint_id));
     }
 
     async #attempt(row: DueRow): Promise<Outcome['kind']> {
@@ -652,7 +644,10 @@ export class WebhookDeliverer {
                              RETURNING failing_since`
                         )
                         .get(now, row.endpoint_id, row.failure_streak_revision);
-                    const retriesLeft = delay !== undefined && changes > 0;
+                    const retriesLeft =
+                        delay !== undefined &&
+                        changes > 0 &&
+                        !this.#losingRetries.has(row.endpoint_id);
                     return (
                         streak !== null &&
                         !retriesLeft &&

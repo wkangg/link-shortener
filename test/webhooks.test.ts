@@ -886,17 +886,21 @@ describe('delivery', () => {
         ['tried', 1, 0],
         ['never tried', 0, 1]
     ])(
-        'dropping an event that was %s from a full queue, 3 days into a failure streak',
-        (_, attempts, enabled) => {
+        'a failure after an event that was %s is dropped from a full queue, 3 days into a streak',
+        async (_, attempts, enabled) => {
             const p = pipeline({ maxPending: 1 });
             const link = p.links.create({ url: 'https://example.com' });
             const endpoint = p.addEndpoint({ filter: null });
             p.click(raw(link.id), raw(link.id));
             p.db.query('UPDATE webhook_events SET attempts = ?').run(attempts);
+            p.clock.now = Date.now() + 1;
             p.db
                 .query('UPDATE webhook_endpoints SET failing_since = ? WHERE id = ?')
                 .run(p.clock.now - AUTO_DISABLE_AFTER_MS, endpoint);
             p.deliverer.maintain();
+            expect(p.endpoint(endpoint)?.enabled).toBe(1);
+            p.replies.push(500);
+            await p.deliverer.tick();
             expect(p.endpoint(endpoint)?.enabled).toBe(enabled);
         }
     );
