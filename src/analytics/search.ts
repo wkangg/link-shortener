@@ -139,6 +139,8 @@ export interface Term {
     negate: boolean;
     field: string | null;
     value: string;
+    /** Text in quotes that would otherwise read as a field with no value yet (`"http:"`). */
+    quoted?: true;
 }
 
 /** `-(` opens a negated group. */
@@ -217,7 +219,8 @@ export function tokenize(q: string): Token[] {
             negate: minus === '-',
             // Query parameter keys keep their case: `?Ref=` isn't `?ref=`.
             field: field ? field.replace(/^[^.]*/, name => name.toLowerCase()) : null,
-            value
+            value,
+            ...(!field && quoted !== undefined && UNFINISHED_RE.test(value) && { quoted: true })
         });
     }
     return tokens;
@@ -573,7 +576,7 @@ function termCondition(
  * The tokenizer reads these as text, and skips `ip:"`; `ip:=""` is an empty value.
  */
 function isUnfinished(term: Term): boolean {
-    return term.field === null && UNFINISHED_RE.test(term.value);
+    return term.field === null && !term.quoted && UNFINISHED_RE.test(term.value);
 }
 
 /** Compiles a search into one SQL condition over `clicks c`. */

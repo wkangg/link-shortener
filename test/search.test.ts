@@ -211,6 +211,8 @@ describe('search', () => {
         expect(ips('-ip:= is:')).toEqual(ips(''));
         expect(ips('country:= ram:=')).toEqual(ips(''));
         expect(ips('country:=""')).toEqual([]);
+        // In quotes it's text.
+        expect(ips('"nothing:"')).toEqual([]);
         expect(ips('isp:rogers has:')).toEqual(['198.51.100.7']);
     });
 
