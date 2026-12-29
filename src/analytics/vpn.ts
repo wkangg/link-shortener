@@ -17,15 +17,9 @@ const HOUR = 3_600_000;
 type Range<T> = [start: T, end: T];
 
 function parseV4(ip: string): number | null {
-    const parts = ip.split('.');
-    if (parts.length !== 4) return null;
+    if (isIP(ip) !== 4) return null;
     let n = 0;
-    for (const part of parts) {
-        if (!/^\d{1,3}$/.test(part)) return null;
-        const byte = Number(part);
-        if (byte > 255) return null;
-        n = n * 256 + byte;
-    }
+    for (const part of ip.split('.')) n = n * 256 + Number(part);
     return n;
 }
 
