@@ -82,7 +82,8 @@ describe('RangeSet', () => {
 
 describe('VpnLists', () => {
     const TOR = '# exit list\n171.25.193.25\n80.67.167.81\n';
-    const RELAY = '104.28.0.0/24,US,US-CA,Los Angeles,\n2a02:26f7::/32,GB,GB-EN,London,\n';
+    const RELAY =
+        '104.28.0.0/24,US,US-CA,Los Angeles,\n2a02:26f7::/32,GB,GB-EN,London,\n172.224.226.0/27';
 
     test('downloads, labels and stores the lists; WARP is built in', async () => {
         const db = openDatabase(':memory:');
@@ -103,6 +104,8 @@ describe('VpnLists', () => {
         expect(lists.lookup('104.28.1.7')).toBe('Cloudflare WARP');
         expect(lists.lookup('2a09:bac1::5')).toBe('Cloudflare WARP');
         expect(lists.lookup('8.8.8.8')).toBeNull();
+        // The line without commas is skipped, not read as 172.224.226.0/2.
+        expect(lists.lookup('130.0.0.1')).toBeNull();
 
         // Fresh lists aren't fetched again, and a restart reads them from the database.
         expect(await lists.refresh()).toBe(false);
