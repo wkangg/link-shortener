@@ -111,6 +111,7 @@ async function withPage(
         if (errors.length > 0) console.error(`Uncaught page errors:\n${errors.join('\n')}`);
         throw error;
     } finally {
+        siteHtml = '';
         await context.close();
     }
 }
@@ -843,7 +844,6 @@ describe('tracking page', () => {
             expect(report.page).toBe('/pricing');
             expect(report.screen).toMatch(/^\d+x\d+@/);
             expect(page.url()).toBe(`${siteOrigin}/pricing`);
-            siteHtml = '';
         }));
 
     test('a tracked site reports a session: links, time on page, queued events', () =>
@@ -899,7 +899,6 @@ describe('tracking page', () => {
                     props: JSON.stringify({ url: `${siteOrigin}/cart` })
                 }
             ]);
-            siteHtml = '';
 
             await page.goto(`${dashOrigin}/pixels/shop`);
             // This browser says it's automated, so its views are hidden by default.
@@ -978,7 +977,6 @@ describe('tracking page', () => {
             await page.goto(`${siteOrigin}/isolated`);
             await Promise.all(accepted);
             expect(sent.toSorted()).toEqual(['/_/events', '/_/signals']);
-            siteHtml = '';
         }));
 
     test('a session lasts while the visitor is active and ends after 30 idle minutes', () =>
@@ -1020,6 +1018,5 @@ describe('tracking page', () => {
             const sessions = views.map(v => v.session);
             expect(sessions).toEqual([first, first, expect.any(String)]);
             expect(sessions[2]).not.toBe(first);
-            siteHtml = '';
         }));
 });
