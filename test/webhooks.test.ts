@@ -862,6 +862,26 @@ describe('delivery', () => {
         expect(p.events()).toHaveLength(2);
     });
 
+    test('a new URL starts a fresh failure streak', async () => {
+        const p = pipeline();
+        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
+        const link = p.links.create({ url: 'https://example.com' });
+        const endpoint = p.addEndpoint({ filter: null });
+        p.click(raw(link.id));
+        p.clock.now = Date.now() + 1;
+        const since = p.clock.now - AUTO_DISABLE_AFTER_MS;
+        p.db.query('UPDATE webhook_endpoints SET failing_since = ?').run(since);
+        // On its last try.
+        p.db.query('UPDATE webhook_events SET attempts = ?').run(RETRY_DELAYS_MS.length);
+        await repo.update(endpoint, { url: repo.get(endpoint)?.url });
+        expect(p.endpoint(endpoint)?.failing_since).toBe(since);
+        await repo.update(endpoint, { url: 'https://hooks.example/new' });
+        p.replies.push(500);
+        await p.deliverer.tick();
+        expect(p.events()[0]?.status).toBe('failed');
+        expect(p.endpoint(endpoint)).toMatchObject({ enabled: 1, failing_since: p.clock.now });
+    });
+
     test('an old failure streak doesn’t turn off an endpoint while an event has retries left', async () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com' });

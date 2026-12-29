@@ -150,10 +150,12 @@ export class EndpointRepo {
         // URL validation can yield while another update replaces the destination.
         const current = patch.url === undefined ? existing : this.#row(id);
         if (!current) return null;
-        const replacedDiscord =
-            current.kind === 'discord' &&
+        // Another destination, which the old one's failures say nothing about.
+        const replaced =
             patch.url !== undefined &&
-            discordWebhookKey(current.url) !== discordWebhookKey(patch.url);
+            (current.kind === 'discord'
+                ? discordWebhookKey(current.url) !== discordWebhookKey(patch.url)
+                : current.url !== patch.url);
         if (patch.links !== undefined) this.#checkLinks(patch.links);
         const filter = patch.filter === undefined ? undefined : checkFilter(patch.filter);
 
@@ -183,7 +185,7 @@ export class EndpointRepo {
             column('enabled', patch.enabled ? 1 : 0);
             if (patch.enabled) column('disabled_reason', null);
         }
-        if (patch.enabled || replacedDiscord) {
+        if (patch.enabled || replaced) {
             column('failing_since', null);
             sets.push('failure_streak_revision = failure_streak_revision + 1');
         }
