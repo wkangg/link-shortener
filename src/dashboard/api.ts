@@ -224,22 +224,10 @@ function parseId(raw: string): number | null {
 function parseStatsQuery(url: URL): StatsQuery {
     const parsed = statsQuerySchema.safeParse(Object.fromEntries(url.searchParams));
     if (!parsed.success) throw new BadQueryError(z.prettifyError(parsed.error));
-    const { from, to, tz, zone, link, bots, dc, scrapers, vpn, abusive, q } = parsed.data;
+    const { from, to } = parsed.data;
     if (to <= from) throw new BadQueryError('`to` must be after `from`');
     if (to - from > MAX_RANGE) throw new BadQueryError('Date range is too long (max 5 years)');
-    return {
-        from,
-        to,
-        tz,
-        bots,
-        dc,
-        scrapers,
-        vpn,
-        abusive,
-        ...(zone !== undefined && { zone }),
-        ...(link !== undefined && { link }),
-        ...(q && { q })
-    };
+    return parsed.data;
 }
 
 function statsQueryOf(req: Request): StatsQuery {
