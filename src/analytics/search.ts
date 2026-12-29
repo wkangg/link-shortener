@@ -372,7 +372,12 @@ export function quoteValue(value: string): string {
 /** A term as it would be typed. */
 function termText({ field, value }: Term): string {
     const eq = value.startsWith('=') ? '=' : '';
-    return `${field ? `${field}:` : ''}${eq}${quoteValue(value.slice(eq.length))}`;
+    const text = `${field ? `${field}:` : ''}${eq}${quoteValue(value.slice(eq.length))}`;
+    if (field) return text;
+    // Text that would read as something else without its quotes keeps them ("os:ios", "-a").
+    const [term] = tokenize(text);
+    const same = term && !('op' in term) && !term.negate && term.value === value;
+    return same && term.field === null && !isUnfinished(term) ? text : `"${text}"`;
 }
 
 /**

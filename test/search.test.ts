@@ -284,6 +284,8 @@ describe('describeSearch', () => {
             'NOT os:windows AND NOT (is:bot OR is:dc)'
         );
         expect(described('"san francisco" ip:')).toBe('"san francisco"');
+        expect(described('"os:ios" "-a" "http:"')).toBe('"os:ios" AND "-a" AND "http:"');
+        expect(described('https://x.com/a "=b"')).toBe('https://x.com/a AND =b');
         expect(described('')).toBeNull();
     });
 });
