@@ -22,89 +22,18 @@ beforeAll(() => {
         `INSERT INTO clicks (link_id, ts, country, city, referrer_host, source, via_qr, os, browser, device, is_bot, visitor_hash, utm_campaign, query)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
-    // link 1: three human clicks from two visitors on day 0, one QR click on day 1, one bot
-    insert.run(
-        1,
-        T0 + HOUR,
-        'CA',
-        'Toronto',
-        't.co',
-        'X',
-        0,
-        'iOS',
-        'Safari',
-        'mobile',
-        0,
-        'v1',
-        'launch',
-        '{"ref":"ig","e":""}'
-    );
-    insert.run(
-        1,
-        T0 + 2 * HOUR,
-        'CA',
-        'Toronto',
-        't.co',
-        'X',
-        0,
-        'iOS',
-        'Safari',
-        'mobile',
-        0,
-        'v1',
-        null,
-        '{"ref":"tw","v":"2"}'
-    );
-    insert.run(
-        1,
-        T0 + 3 * HOUR,
-        'US',
-        null,
-        null,
-        'Direct',
-        0,
-        'Windows',
-        'Chrome',
-        'desktop',
-        0,
-        'v2',
-        null,
-        null
-    );
-    insert.run(
-        1,
-        T0 + DAY + HOUR,
-        'CA',
-        'Ottawa',
-        null,
-        'QR',
-        1,
-        'Android',
-        'Chrome',
-        'mobile',
-        0,
-        'v3',
-        null,
-        null
-    );
-    insert.run(1, T0 + HOUR, 'US', null, null, 'Direct', 0, null, null, null, 1, 'bot', null, null);
-    // link 2: one click, previous period
-    insert.run(
-        2,
-        T0 - DAY + HOUR,
-        'DE',
-        'Berlin',
-        'reddit.com',
-        'Reddit',
-        0,
-        'macOS',
-        'Firefox',
-        'desktop',
-        0,
-        'v4',
-        null,
-        null
-    );
+    // prettier-ignore
+    const rows: (string | number | null)[][] = [
+        // link 1: three human clicks from two visitors on day 0, one QR click on day 1, one bot
+        [1, T0 + HOUR, 'CA', 'Toronto', 't.co', 'X', 0, 'iOS', 'Safari', 'mobile', 0, 'v1', 'launch', '{"ref":"ig","e":""}'],
+        [1, T0 + 2 * HOUR, 'CA', 'Toronto', 't.co', 'X', 0, 'iOS', 'Safari', 'mobile', 0, 'v1', null, '{"ref":"tw","v":"2"}'],
+        [1, T0 + 3 * HOUR, 'US', null, null, 'Direct', 0, 'Windows', 'Chrome', 'desktop', 0, 'v2', null, null],
+        [1, T0 + DAY + HOUR, 'CA', 'Ottawa', null, 'QR', 1, 'Android', 'Chrome', 'mobile', 0, 'v3', null, null],
+        [1, T0 + HOUR, 'US', null, null, 'Direct', 0, null, null, null, 1, 'bot', null, null],
+        // link 2: one click, previous period
+        [2, T0 - DAY + HOUR, 'DE', 'Berlin', 'reddit.com', 'Reddit', 0, 'macOS', 'Firefox', 'desktop', 0, 'v4', null, null],
+    ];
+    for (const row of rows) insert.run(...row);
     db.run('UPDATE clicks SET isp = CASE ts WHEN ? THEN ? ELSE ? END WHERE visitor_hash = ?', [
         T0 + HOUR,
         'ExampleNet',
