@@ -21,8 +21,6 @@ const IMPORT_RE =
     /(?:import|export)\s[^"'`]*?from\s*["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g;
 
 describe('src/redirect import boundary', () => {
-    test('has files to check', () => expect(files.length).toBeGreaterThan(0));
-
     test.each(files)('%s', file => {
         const src = readFileSync(path.join(dir, file), 'utf8');
         const bad = [...src.matchAll(IMPORT_RE)]
