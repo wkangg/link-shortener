@@ -44,6 +44,10 @@ const tor = (ip: string) => (ip === '203.0.113.9' ? 'Tor' : null);
 const reason = (over: Partial<ClickFacts>) => classify(facts(over), noLists, NOW).scraper;
 
 describe('RangeSet', () => {
+    test('a prefix that was cut off is skipped, not read as every address', () => {
+        expect(RangeSet.fromCidrs(['172.224.226.0/', '2a02:26f7::/']).size).toBe(0);
+    });
+
     test('matches IPv4 and IPv6 CIDRs, bare addresses and mapped IPv4', () => {
         const set = RangeSet.fromCidrs([
             '172.224.226.0/27',

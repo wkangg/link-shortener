@@ -105,8 +105,8 @@ export class RangeSet {
         const v6: Range<bigint>[] = [];
         for (const raw of cidrs) {
             const [addr = '', bits] = raw.trim().split('/');
+            if (bits !== undefined && !/^\d+$/.test(bits)) continue;
             const prefix = bits === undefined ? null : Number(bits);
-            if (prefix !== null && !(Number.isInteger(prefix) && prefix >= 0)) continue;
             const a4 = parseV4(addr);
             if (a4 !== null) {
                 const p = prefix ?? 32;
@@ -188,7 +188,11 @@ const SOURCES: readonly ListSource[] = [
         url: 'https://mask-api.icloud.com/egress-ip-ranges.csv',
         maxAgeMs: 24 * HOUR,
         // prefix,country,region,city,
-        entries: text => text.split('\n').map(line => line.slice(0, line.indexOf(',')))
+        entries: text =>
+            text
+                .split('\n')
+                .filter(line => line.includes(','))
+                .map(line => line.slice(0, line.indexOf(',')))
     }
 ];
 
