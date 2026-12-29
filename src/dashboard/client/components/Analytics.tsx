@@ -238,7 +238,7 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
     const sessionTotal = { failed: behavior.error !== undefined };
 
     return (
-        <div className="analytics">
+        <div>
             <div className="filter-bar">
                 <label className="field-inline">
                     <span className="visually-hidden">Date range</span>

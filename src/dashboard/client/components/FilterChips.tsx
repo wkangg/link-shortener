@@ -96,7 +96,7 @@ export function FilterChips({ search, onChange, fallback }: FilterChipsProps) {
                             };
                         }}
                         type="button"
-                        className="chip mono"
+                        className="chip"
                         aria-label={`Remove filter ${chip.label}`}
                         onClick={e => remove(chip, e.currentTarget, e.detail === 0)}
                     >

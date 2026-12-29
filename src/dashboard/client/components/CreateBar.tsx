@@ -67,7 +67,7 @@ export function CreateBar({
 
     return (
         <form className="create-bar" onSubmit={e => void submit(e)}>
-            <label className="create-url">
+            <label>
                 <span className="visually-hidden">{site ? 'Label' : 'Long URL'}</span>
                 <input
                     type={site ? 'text' : 'url'}
@@ -79,7 +79,7 @@ export function CreateBar({
                     onChange={e => setUrl(e.target.value)}
                 />
             </label>
-            <label className="create-slug slug-input">
+            <label className="slug-input">
                 {!site && <span className="slug-host">{hostOf(shortOrigin)}/</span>}
                 <span className="visually-hidden">
                     {site ? 'Pixel id (optional)' : 'Custom slug (optional)'}
