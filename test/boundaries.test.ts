@@ -11,7 +11,7 @@ const files = readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter(f =
     f.endsWith('.ts')
 );
 const IMPORT_RE =
-    /(?:import|export)\s[^"'\`]*?from\s*["']([^"']+)["']|import\s*\(?\s*["']([^"']+)["']/g;
+    /(?:import|export)\s[^"'`]*?from\s*["']([^"']+)["']|import\s*\(?\s*["']([^"']+)["']/g;
 
 describe('src/redirect import boundary', () => {
     // An empty test.each passes.
