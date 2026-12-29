@@ -48,6 +48,10 @@ function isDatacenterUsage(usageType: string | null): boolean {
 }
 
 const DAY = 86_400_000;
+/** How long a result is trusted before the IP is checked again. */
+const TTL_MS = 7 * DAY;
+/** Lookups in flight at once. */
+const CONCURRENCY = 2;
 /** Results this old are forgotten; their clicks already carry the score and ISP. */
 const KEEP_MS = 90 * DAY;
 const MAX_TEXT = 200;
@@ -107,10 +111,6 @@ interface IpReputationOptions {
     check: CheckIp;
     /** Lookups per UTC day. */
     dailyLimit?: number;
-    /** How long a result is trusted before the IP is checked again. */
-    ttlMs?: number;
-    /** Lookups in flight at once. */
-    concurrency?: number;
     now?: () => number;
     /** Runs after an IP's clicks get a fresh result (e.g. to reclassify them). */
     onUpdate?: (ip: string) => void;
@@ -126,8 +126,6 @@ export class IpReputation implements ClickAnnotator {
     readonly #db: Database;
     readonly #check: CheckIp;
     readonly #dailyLimit: number;
-    readonly #ttl: number;
-    readonly #concurrency: number;
     readonly #now: () => number;
     readonly #onUpdate: (ip: string) => void;
     readonly #known = new Map<string, Known>();
@@ -149,8 +147,6 @@ export class IpReputation implements ClickAnnotator {
         this.#db = db;
         this.#check = opts.check;
         this.#dailyLimit = opts.dailyLimit ?? 1000;
-        this.#ttl = opts.ttlMs ?? 7 * DAY;
-        this.#concurrency = opts.concurrency ?? 2;
         this.#now = opts.now ?? Date.now;
         this.#onUpdate = opts.onUpdate ?? (() => {});
 
@@ -197,7 +193,7 @@ export class IpReputation implements ClickAnnotator {
         if (this.#stopped || this.#queued.has(ip) || this.#inFlight.has(ip)) return false;
         if (!isPublicIp(ip) || this.#queued.size >= MAX_QUEUE) return false;
         const known = this.#known.get(ip);
-        if (known && this.#now() - known.checkedAt <= this.#ttl) return false;
+        if (known && this.#now() - known.checkedAt <= TTL_MS) return false;
         this.#queued.add(ip);
         // Not now: `annotate` runs inside the click flush's transaction, and an error there must
         // reach the flush. SQLite may have rolled back, and going on would store clicks twice.
@@ -208,10 +204,10 @@ export class IpReputation implements ClickAnnotator {
     /**
      * Catches up on clicks recorded before reputation was on (or while the quota
      * ran out): copies cached results onto clicks that lack them, then queues the
-     * busiest unchecked IPs from the last `days` days. Results too old to be useful are
+     * busiest unchecked IPs from the last 30 days. Results too old to be useful are
      * dropped on the way. Returns the number queued.
      */
-    backfill(days = 30): number {
+    backfill(): number {
         const now = this.#now();
         const marks = DATACENTER_USAGE.map(() => '?').join(', ');
         this.#db
@@ -231,7 +227,7 @@ export class IpReputation implements ClickAnnotator {
                    AND (r.ip IS NULL OR r.checked_at < ?)
                  GROUP BY c.ip ORDER BY COUNT(*) DESC LIMIT ?`
             )
-            .all(now - days * DAY, now - this.#ttl, MAX_QUEUE);
+            .all(now - 30 * DAY, now - TTL_MS, MAX_QUEUE);
         let queued = 0;
         for (const row of rows) if (this.request(row.ip)) queued++;
         return queued;
@@ -267,7 +263,7 @@ export class IpReputation implements ClickAnnotator {
     }
 
     #pump(): void {
-        while (!this.#stopped && this.#inFlight.size < this.#concurrency && this.#queued.size > 0) {
+        while (!this.#stopped && this.#inFlight.size < CONCURRENCY && this.#queued.size > 0) {
             const now = this.#now();
             if (now < this.#pausedUntil) {
                 this.#resumeAt(this.#pausedUntil);
