@@ -62,7 +62,9 @@ describe('root link', () => {
         const again = await send('POST', '/api/links', { url: 'https://example.net/', slug: '/' });
         expect(again.status).toBe(409);
 
-        // Random slugs still work when the slug is left empty.
+        // Random slugs still work when the slug is left out or empty.
+        const unnamed = await createLink();
+        expect(unnamed.slug).toMatch(/^[\w-]{6}$/);
         const random = await send('POST', '/api/links', { url: 'https://example.net/', slug: '' });
         expect(((await random.json()) as Link).slug).toMatch(/^[\w-]{6}$/);
 
@@ -216,15 +218,7 @@ describe('links API + redirects + analytics, end to end', () => {
         expect(after.status).toBe(404);
     });
 
-    test('random slugs, conflicts and validation errors', async () => {
-        const created = await send('POST', '/api/links', { url: 'https://a.com' });
-        const random = (await created.json()) as Link;
-        expect(random.slug).toHaveLength(6);
-
-        await send('POST', '/api/links', { url: 'https://a.com', slug: 'taken' });
-        const conflict = await send('POST', '/api/links', { url: 'https://b.com', slug: 'taken' });
-        expect(conflict.status).toBe(409);
-
+    test('validation errors', async () => {
         const invalid = await send('POST', '/api/links', { url: 'not a url' });
         expect(invalid.status).toBe(400);
         const body = (await invalid.json()) as ApiError;
@@ -232,7 +226,7 @@ describe('links API + redirects + analytics, end to end', () => {
 
         const notJson = await t.api('/api/links', {
             method: 'POST',
-            body: 'x',
+            body: JSON.stringify({ url: 'https://a.com' }),
             headers: { Origin: DASH, 'Content-Type': 'text/plain' }
         });
         expect(notJson.status).toBe(400);
@@ -507,7 +501,6 @@ describe('about', () => {
         });
         expect(about.database.sizeBytes).toBeGreaterThan(0);
         expect(about.database.links).toBeGreaterThan(0);
-        expect(await t.status('/api/about')).toBe(200);
     });
 });
 

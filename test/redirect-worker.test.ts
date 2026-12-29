@@ -69,10 +69,11 @@ test('dashboard replies wait for cached hits and misses to be invalidated on the
         const updated = await t.click('/new');
         expect(updated.status).toBe(307);
         expect(updated.headers.get('location')).toBe('https://example.org/next');
+        // Before the delete, which would take the link's saved clicks with it.
+        expect(t.db.query('SELECT count(*) AS n FROM clicks').get()).toEqual({ n: 0 });
         expect(await t.status(route, { method: 'DELETE' })).toBe(204);
         const deleted = await t.click('/new');
         expect(deleted.status).toBe(404);
-        expect(t.db.query('SELECT count(*) AS n FROM clicks').get()).toEqual({ n: 0 });
     } finally {
         await t.close();
     }

@@ -11,7 +11,8 @@ import {
 } from '../src/analytics/reputation.ts';
 import { Stats } from '../src/analytics/stats.ts';
 import { openDatabase } from '../src/db/client.ts';
-import type { RawClick, StatsQuery } from '../src/shared/types.ts';
+import type { StatsQuery } from '../src/shared/types.ts';
+import { addLink, rawClick } from './helpers.ts';
 
 const T0 = Date.UTC(2026, 9, 10, 12);
 const HOUR = 3_600_000;
@@ -34,37 +35,17 @@ const REPUTATIONS: Record<string, Reputation> = {
 /** Resolves once pending lookups (resolved promises) and their callbacks have run. */
 const settle = () => Bun.sleep(5);
 
-const click = (ip: string, ts = T0): RawClick => ({
-    linkId: 1,
-    ts,
-    url: 'https://a.com',
-    ip,
-    ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0 Safari/537.36',
-    referrer: '',
-    country: 'CA',
-    region: '',
-    city: '',
-    continent: '',
-    regionCode: '',
-    postalCode: '',
-    metroCode: '',
-    ray: '',
-    asn: '',
-    asOrg: '',
-    qr: false,
-    query: '',
-    language: '',
-    timezone: '',
-    token: null,
-    latitude: '',
-    longitude: ''
-});
+const click = (ip: string, ts = T0) =>
+    rawClick({
+        ts,
+        ip,
+        ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0 Safari/537.36',
+        country: 'CA'
+    });
 
 function setup(opts: { dailyLimit?: number; now?: () => number; reverseDns?: ReverseDns } = {}) {
     const db = openDatabase(':memory:');
-    db.run(
-        "INSERT INTO links (id, slug, url, created_at, updated_at) VALUES (1, 'a', 'https://a.com', 0, 0)"
-    );
+    addLink(db);
     const checked: string[] = [];
     let failNext: Error | null = null;
     const reputation = new IpReputation(db, {
@@ -382,9 +363,7 @@ describe('IpReputation', () => {
 
 describe('abuse filter', () => {
     const db = openDatabase(':memory:');
-    db.run(
-        "INSERT INTO links (id, slug, url, created_at, updated_at) VALUES (1, 'a', 'https://a.com', 0, 0)"
-    );
+    addLink(db);
     const insert = db.query(
         "INSERT INTO clicks (link_id, ts, source, abuse_score) VALUES (1, ?, 'Direct', ?)"
     );
@@ -487,9 +466,7 @@ describe('hostnames', () => {
 describe('backfillDatacenterHostnames', () => {
     test('flags old clicks whose hostname is a datacenter', () => {
         const db = openDatabase(':memory:');
-        db.run(
-            "INSERT INTO links (id, slug, url, created_at, updated_at) VALUES (1, 'a', 'https://a.com', 0, 0)"
-        );
+        addLink(db);
         const insert = db.query(
             "INSERT INTO clicks (link_id, ts, source, hostname) VALUES (1, 0, 'Direct', ?)"
         );

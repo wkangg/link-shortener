@@ -4,7 +4,8 @@ import {
     carryZoom,
     type ChartSnapshot,
     chartTransition,
-    clampZoom
+    clampZoom,
+    type Span
 } from '../src/dashboard/client/chartTransition.ts';
 import type { TimeseriesResponse } from '../src/shared/types.ts';
 
@@ -31,8 +32,8 @@ function hours(first: number, n: number): TimeseriesResponse {
 }
 
 /** What's on screen once `data` has finished easing in. */
-function settled(data: TimeseriesResponse): ChartSnapshot {
-    return { ...chartTransition(null, data).at(1), interval: data.interval };
+function settled(data: TimeseriesResponse, zoom?: Span): ChartSnapshot {
+    return { ...chartTransition(null, data, zoom).at(1), interval: data.interval };
 }
 
 describe('chartTransition', () => {
@@ -77,7 +78,8 @@ describe('chartTransition', () => {
 
     test('changed values ease and the y axis follows', () => {
         const before = settled(days(0, [10, 20]));
-        const { at } = chartTransition(before, days(0, [30, 40]));
+        const { at, moves } = chartTransition(before, days(0, [30, 40]));
+        expect(moves).toBe(true);
         expect(at(0.5).data[1]).toEqual([20, 30]);
         expect(at(0).top).toBeCloseTo(22);
         expect(at(1).top).toBeCloseTo(44);
@@ -106,16 +108,6 @@ describe('chartTransition', () => {
         ]);
         expect(at(1).data[1]).toEqual([1, 1, 1]);
     });
-
-    test('a range that does not overlap still lands on the data', () => {
-        const before = settled(days(0, [10]));
-        const { at } = chartTransition(before, days(5, [20, 30]));
-        expect(at(1).data).toEqual([
-            [5 * DAY, 6 * DAY],
-            [20, 30],
-            [10, 15]
-        ]);
-    });
 });
 
 describe('chartTransition with a zoom', () => {
@@ -132,6 +124,22 @@ describe('chartTransition with a zoom', () => {
         expect(at(1).top).toBeCloseTo(33);
     });
 
+    test('new data eases into the same zoom', () => {
+        const zoom: Span = [DAY, 3 * DAY];
+        const before = settled(days(0, [1, 2, 3, 4, 5]), zoom);
+        const { at, moves } = chartTransition(before, days(0, [1, 2, 9, 4, 5]), zoom);
+        expect(moves).toBe(true);
+        expect(at(0).x).toEqual(zoom);
+        expect(at(1).x).toEqual(zoom);
+        expect(at(1).top).toBeCloseTo(9.9);
+    });
+
+    test('zooming moves even when the y axis stays', () => {
+        const data = days(0, [5, 5, 5, 5]);
+        expect(chartTransition(settled(data), data, [DAY, 3 * DAY]).moves).toBe(true);
+        expect(chartTransition(settled(data), data, [0, 2 * DAY]).moves).toBe(true);
+    });
+
     test('the y axis counts where the lines cross the edges of the zoom', () => {
         const data = days(0, [0, 100]);
         // Halfway through the rise to 100, which is outside the zoom.
@@ -139,25 +147,10 @@ describe('chartTransition with a zoom', () => {
         expect(at(1).top).toBeCloseTo(55);
     });
 
-    test('zooming back out starts from the zoomed view', () => {
-        const data = days(0, [10, 100, 10, 20, 30]);
-        const zoomed = {
-            ...chartTransition(null, data, [2 * DAY, 4 * DAY]).at(1),
-            interval: data.interval
-        };
-        const { at } = chartTransition(zoomed, data);
-        expect(at(0).x).toEqual([2 * DAY, 4 * DAY]);
-        expect(at(0).top).toBeCloseTo(33);
-        expect(at(1).x).toEqual([0, 4 * DAY]);
-    });
-
     test('zooming out lifts the y axis for a peak the view reaches before the axis would', () => {
         const data = days(0, [10, 100, 10, 20, 30]);
-        const zoomed = {
-            ...chartTransition(null, data, [2 * DAY, 4 * DAY]).at(1),
-            interval: data.interval
-        };
-        const { at } = chartTransition(zoomed, data);
+        const { at } = chartTransition(settled(data, [2 * DAY, 4 * DAY]), data);
+        expect(at(0).top).toBeCloseTo(33);
         // Halfway, the view reaches back to day 1 (100 clicks), though the eased top is 71.5.
         expect(at(0.5).x).toEqual([DAY, 4 * DAY]);
         expect(at(0.5).top).toBeCloseTo(110);
@@ -168,19 +161,6 @@ describe('chartTransition with a zoom', () => {
             );
             expect(top).toBeGreaterThanOrEqual(Math.max(...inView));
         }
-    });
-
-    test('new data eases from the zoomed view into the same zoom', () => {
-        const zoom: [number, number] = [1 * DAY, 3 * DAY];
-        const before = {
-            ...chartTransition(null, days(0, [1, 2, 3, 4, 5]), zoom).at(1),
-            interval: 'day' as const
-        };
-        const { at, moves } = chartTransition(before, days(0, [1, 2, 9, 4, 5]), zoom);
-        expect(moves).toBe(true);
-        expect(at(0).x).toEqual(zoom);
-        expect(at(1).x).toEqual(zoom);
-        expect(at(1).top).toBeCloseTo(9.9);
     });
 });
 

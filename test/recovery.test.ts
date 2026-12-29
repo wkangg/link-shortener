@@ -6,7 +6,7 @@ import {
     mkdtempSync,
     readdirSync,
     readFileSync,
-    unlinkSync,
+    rmSync,
     writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -40,7 +40,7 @@ function fixture() {
             return path.join(dir, copies[0] ?? '');
         },
         [Symbol.dispose]() {
-            for (const name of readdirSync(dir)) unlinkSync(path.join(dir, name));
+            rmSync(dir, { recursive: true, force: true });
         }
     };
 }

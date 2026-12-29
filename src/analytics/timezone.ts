@@ -35,7 +35,7 @@ function format(zone: string): Intl.DateTimeFormat | null {
 }
 
 /** Minutes to add to UTC for local time in `zone` at `t`. */
-export function zoneOffset(zone: string, t: number): number {
+function zoneOffset(zone: string, t: number): number {
     const f = format(zone);
     if (!f) throw new Error(`Unknown time zone: ${zone}`);
     const parts = f.formatToParts(t);

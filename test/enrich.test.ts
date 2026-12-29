@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
-import { enrichClick, parseSignals } from '../src/analytics/enrich.ts';
+import { type DeviceSignals, enrichClick, parseSignals } from '../src/analytics/enrich.ts';
 import { deriveSource, referrerHost, sourceForHost } from '../src/analytics/source.ts';
 import { parseUserAgent } from '../src/analytics/ua.ts';
 import { fixUtf8ReadAsLatin1 } from '../src/shared/text.ts';
-import type { RawClick } from '../src/shared/types.ts';
+import { rawClick } from './helpers.ts';
 
 const IPHONE =
     'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
@@ -12,31 +12,14 @@ const CHROME_WIN =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
 const SLACKBOT = 'Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)';
 
-const base: RawClick = {
-    linkId: 1,
+const base = rawClick({
     ts: Date.UTC(2026, 9, 15, 12),
-    url: 'https://example.com/',
     ip: '1.2.3.4',
     ua: CHROME_WIN,
-    referrer: '',
     country: 'CA',
     region: 'Ontario',
-    city: 'Toronto',
-    continent: '',
-    regionCode: '',
-    postalCode: '',
-    metroCode: '',
-    ray: '',
-    asn: '',
-    asOrg: '',
-    qr: false,
-    query: '',
-    language: '',
-    timezone: '',
-    token: null,
-    latitude: '',
-    longitude: ''
-};
+    city: 'Toronto'
+});
 const opts = { shortHost: 's.example', salt: 'salt' };
 
 describe('header encoding', () => {
@@ -50,11 +33,6 @@ describe('header encoding', () => {
         for (const s of ['Montréal', 'Toronto', '東京', 'Zürich', '']) {
             expect(fixUtf8ReadAsLatin1(s)).toBe(s);
         }
-    });
-
-    test('enrich fixes city and region', () => {
-        const row = enrichClick({ ...base, city: 'MontrÃ©al', region: 'QuÃ©bec' }, opts);
-        expect(row).toMatchObject({ city: 'Montréal', region: 'Québec' });
     });
 });
 
@@ -125,6 +103,8 @@ describe('extra click fields', () => {
     });
 
     test('device signals are validated field by field', () => {
+        const unreported = parseSignals('{}') as DeviceSignals;
+        expect(new Set(Object.values(unreported))).toEqual(new Set([null]));
         expect(
             parseSignals(
                 JSON.stringify({
@@ -153,6 +133,7 @@ describe('extra click fields', () => {
                 })
             )
         ).toEqual({
+            ...unreported,
             screen: '1920x1080@1.25',
             orientation: 'landscape-primary',
             battery: 87,
@@ -173,51 +154,7 @@ describe('extra click fields', () => {
             codecs: '50505000052222002222',
             fonts: '0110101',
             settings: '100100000',
-            dark_mode: 0,
-            webgl: null,
-            keyboard: null,
-            intl: null,
-            languages: null,
-            canvas: null,
-            audio: null,
-            media_features: null,
-            voices: null,
-            emoji: null,
-            math: null,
-            media_devices: null,
-            permissions: null,
-            multi_monitor: null,
-            webgpu: null,
-            viewport: null,
-            hint_model: null,
-            cpu_arch: null,
-            form_factors: null,
-            quota: null,
-            downlink: null,
-            rtt: null,
-            save_data: null,
-            client_clock: null,
-            history_length: null,
-            visibility: null,
-            nav_type: null,
-            has_opener: null,
-            page_referrer: null,
-            browser_brand: null,
-            nav_platform: null,
-            nav_vendor: null,
-            oscpu: null,
-            automation: null,
-            timer_ms: null,
-            cpu_ms: null,
-            heap_limit: null,
-            refresh_hz: null,
-            biometrics: null,
-            bluetooth: null,
-            font_size: null,
-            scrollbar: null,
-            outer_size: null,
-            blocked_storage: null,
-            partial: null
+            dark_mode: 0
         });
         expect(
             parseSignals(

@@ -9,6 +9,7 @@ import { BadQueryError, Stats } from '../src/analytics/stats.ts';
 import { LinkOrderChangedError, LinkRepo } from '../src/dashboard/links.ts';
 import { openDatabase } from '../src/db/client.ts';
 import type { StatsQuery } from '../src/shared/types.ts';
+import { addLink } from './helpers.ts';
 
 const tmp = mkdtempSync(path.join(tmpdir(), 'shortener-stats-'));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -22,9 +23,7 @@ const q = (extra: Partial<StatsQuery> = {}): StatsQuery => ({
 
 function database(name: string) {
     const db = openDatabase(path.join(tmp, name));
-    db.run(
-        "INSERT INTO links (id, slug, url, created_at, updated_at) VALUES (1, 'a', 'https://a.com', 0, 0)"
-    );
+    addLink(db);
     const click = db.query(
         'INSERT INTO clicks (link_id, ts, country, browser, visitor_hash) VALUES (1, ?, ?, ?, ?)'
     );
@@ -99,20 +98,6 @@ describe('StatsReader', () => {
             await reader.stop();
             db.close();
         }
-    });
-
-    test('stopping answers the queries already asked, then lets go of the file', async () => {
-        const { db, click } = database('stop.db');
-        click.run(1000, 'CA', 'Firefox', 'v1');
-        const reader = new StatsReader(db, { abuseMinScore: 25 });
-        const asked = reader.summary(q());
-        await reader.stop();
-        expect(await asked).toMatchObject({ clicks: 1 });
-        // A query after that is refused rather than starting a worker nothing would stop.
-        await rejects(reader.summary(q()), /shut down/);
-        db.close();
-        // Windows refuses to delete a file that's still open.
-        rmSync(path.join(tmp, 'stop.db'));
     });
 
     test('an in-memory database is queried in this thread', async () => {

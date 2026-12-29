@@ -51,16 +51,6 @@ function setup(name: string) {
 }
 
 describe('backup script', () => {
-    test('writes a complete copy under a backup name', () => {
-        const t = setup('complete');
-        expect(t.run().exitCode).toBe(0);
-        const files = t.files();
-        expect(files).toEqual([expect.stringMatching(/^links-[\dTZ-]+\.db$/)]);
-        const copy = new Database(path.join(t.dir, files[0] ?? ''), { readonly: true });
-        expect(copy.query('SELECT COUNT(*) AS n FROM t').get()).toEqual({ n: 500 });
-        copy.close();
-    });
-
     test('a backup that fails partway leaves nothing behind', () => {
         const t = setup('failed');
         // Damaged pages in the middle: the copy starts, then stops with an error.

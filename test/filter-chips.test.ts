@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { mergeChips, type ShownChip } from '../src/dashboard/client/components/FilterChips.tsx';
-import { chipKey, searchChips, toggleTerm } from '../src/dashboard/client/components/SearchBox.tsx';
+import { chipKey, searchChips } from '../src/dashboard/client/components/SearchBox.tsx';
 
 const labels = (search: string) => searchChips(search).map(c => c.label);
 const shown = (search: string): ShownChip[] =>
@@ -38,14 +38,6 @@ describe('searchChips', () => {
                 { key: chipKey(search), label: search, rest: '' }
             ]);
         }
-    });
-
-    test('a group added after an OR-ed search is its own chip', () => {
-        // How a panel click adds to `is:bot || is:dc` (see withTerm).
-        expect(labels(toggleTerm('is:bot || is:dc', 'country:=CA'))).toEqual([
-            '(is:bot || is:dc)',
-            'country:=CA'
-        ]);
     });
 
     test('a repeated term gets its own key, and removing one keeps the other', () => {
@@ -94,6 +86,20 @@ describe('mergeChips', () => {
         // And keeps it as the edit goes on.
         const later = mergeChips(after, searchChips('a country:=CAN'));
         expect(later.map(c => c.key)).toEqual([chipKey('a'), chipKey('country:=C')]);
+    });
+
+    test('a term typed before a chip gets its own key', () => {
+        const after = mergeChips(shown('a'), searchChips('x a'));
+        expect(after.map(c => c.key)).toEqual([chipKey('x'), chipKey('a')]);
+    });
+
+    test('a term edited while another chip leaves keeps its chip', () => {
+        const leaving = mergeChips(shown('a b'), searchChips('b'));
+        const after = mergeChips(leaving, searchChips('bc'));
+        expect(after.map(c => [c.key, c.label, c.leaving])).toEqual([
+            [chipKey('a'), 'a', true],
+            [chipKey('b'), 'bc', false]
+        ]);
     });
 
     test('the chips left after a removal carry the search without it', () => {

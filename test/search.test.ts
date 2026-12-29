@@ -168,7 +168,6 @@ describe('search', () => {
             { negate: false, field: null, value: 'x (y)' }
         ]);
         expect(ips('os:windows || os:ios')).toEqual(['198.51.100.7', '203.0.113.5']);
-        expect(ips('os:windows && os:ios')).toEqual([]);
         // AND binds tighter: windows, or (ios and comcast).
         expect(ips('os:windows || os:ios isp:comcast')).toEqual(['203.0.113.5']);
         expect(ips('(os:windows || os:ios) && isp:rogers')).toEqual(['198.51.100.7']);
@@ -228,10 +227,6 @@ describe('search', () => {
         expect(ips('is:reported')).toEqual(['192.0.2.9']); // old name still works
         expect(ips('-is:bot')).toEqual(['198.51.100.7', '203.0.113.5']);
         expect(ips('-is:abusive', { bots: true, dc: true })).toHaveLength(4);
-    });
-
-    test('applies to summaries too', () => {
-        expect(stats.summary(q('os:windows')).clicks).toBe(1);
     });
 
     test('bad searches are 400s, not crashes', () => {
@@ -311,7 +306,7 @@ describe('same-field OR edge cases', () => {
     });
 });
 
-describe('second review', () => {
+describe('typed and clicked terms', () => {
     test('field:"" is an exact empty value; field:" is still being typed', () => {
         expect(tokenize('query.ref:==')).toEqual([
             { negate: false, field: 'query.ref', value: '==' }

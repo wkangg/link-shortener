@@ -111,6 +111,7 @@ async function withPage(
         if (errors.length > 0) console.error(`Uncaught page errors:\n${errors.join('\n')}`);
         throw error;
     } finally {
+        siteHtml = '';
         await context.close();
     }
 }
@@ -127,19 +128,27 @@ interface Report {
     page: string | null;
 }
 
-/** The link's only click, once the browser's report for it has arrived. */
-async function reportFor(link: Link): Promise<Report> {
+/** What `sql` finds for the link, once the browser's reports have arrived and `done` accepts it. */
+async function reported<Row>(link: Link, sql: string, done: (rows: Row[]) => boolean) {
     const deadline = Date.now() + 10_000;
     for (;;) {
         t.app.clicks.flush();
-        const rows = t.db
-            .query<Report, [number]>('SELECT js, screen, page FROM clicks WHERE link_id = ?')
-            .all(link.id);
-        if (rows.length === 1 && rows[0]?.js) return rows[0];
+        const rows = t.db.query<Row, [number]>(sql).all(link.id);
+        if (done(rows)) return rows;
         if (Date.now() > deadline)
-            throw new Error(`No report arrived. Clicks: ${JSON.stringify(rows)}`);
+            throw new Error(`No report arrived. Rows: ${JSON.stringify(rows)}`);
         await Bun.sleep(50);
     }
+}
+
+/** The link's only click, once the browser's report for it has arrived. */
+async function reportFor(link: Link): Promise<Report> {
+    const [report] = await reported<Report>(
+        link,
+        'SELECT js, screen, page FROM clicks WHERE link_id = ?',
+        rows => rows.length === 1 && Boolean(rows[0]?.js)
+    );
+    return report as Report;
 }
 
 describe('dashboard', () => {
@@ -835,7 +844,6 @@ describe('tracking page', () => {
             expect(report.page).toBe('/pricing');
             expect(report.screen).toMatch(/^\d+x\d+@/);
             expect(page.url()).toBe(`${siteOrigin}/pricing`);
-            siteHtml = '';
         }));
 
     test('a tracked site reports a session: links, time on page, queued events', () =>
@@ -846,22 +854,6 @@ describe('tracking page', () => {
                 <script>(window.pixelq = window.pixelq || []).push(['product_viewed', { label: 'Jazz' }])</script>
                 <a href="/cart?token=secret#top"><b>View  cart</b></a>
                 <button data-track="Play video"><span>play</span></button>`;
-            const views = () => {
-                t.app.clicks.flush();
-                return t.db
-                    .query<
-                        { page: string; session: string | null; engaged_ms: number | null },
-                        [number]
-                    >('SELECT page, session, engaged_ms FROM clicks WHERE link_id = ? ORDER BY id')
-                    .all(pixel.id);
-            };
-            const until = async (done: () => boolean) => {
-                const deadline = Date.now() + 8000;
-                while (!done()) {
-                    if (Date.now() > deadline) throw new Error(JSON.stringify(views()));
-                    await Bun.sleep(50);
-                }
-            };
 
             await page.goto(`${siteOrigin}/products/jazz`);
             await page.waitForFunction('window.pixelq && window.pixelq.view');
@@ -872,9 +864,16 @@ describe('tracking page', () => {
             await page.waitForTimeout(400);
             await page.click('a b');
             await page.waitForURL(/\/cart/);
-            await until(() => views().length === 2 && views().every(v => v.session !== null));
 
-            const [first, second] = views();
+            const [first, second] = await reported<{
+                page: string;
+                session: string | null;
+                engaged_ms: number | null;
+            }>(
+                pixel,
+                'SELECT page, session, engaged_ms FROM clicks WHERE link_id = ? ORDER BY id',
+                rows => rows.length === 2 && rows.every(v => v.session !== null)
+            );
             expect(first?.page).toBe('/products/jazz');
             expect(second?.page).toBe('/cart');
             expect(second?.session).toBe(first?.session as string);
@@ -900,7 +899,6 @@ describe('tracking page', () => {
                     props: JSON.stringify({ url: `${siteOrigin}/cart` })
                 }
             ]);
-            siteHtml = '';
 
             await page.goto(`${dashOrigin}/pixels/shop`);
             // This browser says it's automated, so its views are hidden by default.
@@ -953,20 +951,13 @@ describe('tracking page', () => {
                 siteHtml = '';
                 await page.evaluate(`pixelq.push(['leaving']); location.href = '/next'`);
                 await page.waitForURL('**/next');
-                const left = () => {
-                    t.app.clicks.flush();
-                    return t.db
-                        .query<{ js: number | null; name: string | null }, [number]>(
-                            `SELECT c.js, e.name FROM clicks c LEFT JOIN events e ON e.click_id = c.id
-                             WHERE c.link_id = ? AND c.page = '/left'`
-                        )
-                        .all(pixel.id);
-                };
-                const deadline = Date.now() + 8000;
-                while (!(left()[0]?.js && left()[0]?.name) && Date.now() < deadline) {
-                    await Bun.sleep(50);
-                }
-                expect(left()).toEqual([{ js: 1, name: 'leaving' }]);
+                const left = await reported<{ js: number | null; name: string | null }>(
+                    pixel,
+                    `SELECT c.js, e.name FROM clicks c LEFT JOIN events e ON e.click_id = c.id
+                     WHERE c.link_id = ? AND c.page = '/left'`,
+                    rows => Boolean(rows[0]?.js && rows[0].name)
+                );
+                expect(left).toEqual([{ js: 1, name: 'leaving' }]);
             }));
     }
 
@@ -986,7 +977,6 @@ describe('tracking page', () => {
             await page.goto(`${siteOrigin}/isolated`);
             await Promise.all(accepted);
             expect(sent.toSorted()).toEqual(['/_/events', '/_/signals']);
-            siteHtml = '';
         }));
 
     test('a session lasts while the visitor is active and ends after 30 idle minutes', () =>
@@ -1020,21 +1010,13 @@ describe('tracking page', () => {
             await page.mouse.move(50, 50);
             await page.evaluate(`pixelq.push(['back'])`);
             expect(await open('/c')).not.toBe(first);
-            const reported = () => {
-                t.app.clicks.flush();
-                return t.db
-                    .query<{ session: string | null }, [number]>(
-                        'SELECT session FROM clicks WHERE link_id = ? ORDER BY id'
-                    )
-                    .all(pixel.id)
-                    .map(r => r.session);
-            };
-            const deadline = Date.now() + 8000;
-            while (reported().filter(Boolean).length < 3 && Date.now() < deadline) {
-                await Bun.sleep(50);
-            }
-            expect(reported()).toEqual([first, first, expect.any(String)]);
-            expect(reported()[2]).not.toBe(first);
-            siteHtml = '';
+            const views = await reported<{ session: string | null }>(
+                pixel,
+                'SELECT session FROM clicks WHERE link_id = ? ORDER BY id',
+                rows => rows.filter(r => r.session).length >= 3
+            );
+            const sessions = views.map(v => v.session);
+            expect(sessions).toEqual([first, first, expect.any(String)]);
+            expect(sessions[2]).not.toBe(first);
         }));
 });

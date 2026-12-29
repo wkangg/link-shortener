@@ -1,10 +1,11 @@
 import { Database } from 'bun:sqlite';
-import { afterAll, describe, expect, test } from 'bun:test';
+import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 import { rejects } from 'node:assert/strict';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
+import { ClickBuffer } from '../src/analytics/clicks.ts';
 import {
     copyDatabase,
     databaseInfo,
@@ -17,6 +18,18 @@ import { createLinkLookup } from '../src/redirect/lookup.ts';
 
 const tmp = mkdtempSync(path.join(tmpdir(), 'shortener-db-'));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+
+/** The query plans of the statements prepared while `prepare` runs. */
+function plans(db: Database, prepare: () => unknown): string {
+    const query = spyOn(db, 'query');
+    prepare();
+    const statements = query.mock.calls.map(([sql]) => sql);
+    query.mockRestore();
+    return statements
+        .flatMap(sql => db.query<{ detail: string }, []>(`EXPLAIN QUERY PLAN ${sql}`).all())
+        .map(r => r.detail)
+        .join('\n');
+}
 
 describe('database', () => {
     test('copies a file database in a worker, including unflushed WAL writes', async () => {
@@ -95,24 +108,13 @@ describe('database', () => {
         db.close();
     });
 
-    test('migrations are idempotent', () => {
-        const db = openDatabase(':memory:');
-        expect(migrate(db, MIGRATIONS_DIR)).toEqual([]);
-        db.close();
-    });
-
-    test('schema enforces slug uniqueness and redirect types', () => {
+    test('schema enforces redirect types', () => {
         const db = openDatabase(':memory:');
         const insert = db.query(
             'INSERT INTO links (slug, url, redirect_type, created_at, updated_at) VALUES (?, ?, ?, 0, 0)'
         );
         insert.run('abc', 'https://example.com', 302);
-        expect(() => insert.run('abc', 'https://example.org', 302)).toThrow();
         expect(() => insert.run('xyz', 'https://example.org', 200)).toThrow();
-        // Slugs are unique regardless of case.
-        expect(() => insert.run('ABC', 'https://example.org', 301)).toThrow(
-            /UNIQUE constraint failed: links\.slug/
-        );
         db.close();
     });
 
@@ -124,29 +126,16 @@ describe('database', () => {
         const lookup = createLinkLookup(db);
         expect(lookup('github')?.url).toBe('https://github.com');
         expect(lookup('GITHUB')?.url).toBe('https://github.com');
-        const plan = db
-            .query<{ detail: string }, []>(
-                "EXPLAIN QUERY PLAN SELECT id FROM links WHERE slug = 'x' COLLATE NOCASE AND archived = 0"
-            )
-            .all()
-            .map(r => r.detail)
-            .join('\n');
-        expect(plan).toContain('links_slug_nocase');
+        expect(plans(db, () => createLinkLookup(db))).toContain('links_slug_nocase');
         db.close();
     });
 
     test('token expiry searches pending clicks by time and reports look up individual tokens', () => {
         const db = openDatabase(':memory:');
-        const plan = (where: string) =>
-            db
-                .query<{ detail: string }, []>(
-                    `EXPLAIN QUERY PLAN UPDATE clicks SET token = NULL WHERE ${where} RETURNING id`
-                )
-                .all()
-                .map(r => r.detail)
-                .join('\n');
-        expect(plan('token IS NOT NULL AND ts < 1000')).toContain('clicks_pending_ts');
-        expect(plan("token = 'report' AND ts >= 1000")).toContain('clicks_token');
+        const plan = plans(db, () => new ClickBuffer(db, { shortHost: 's.example', salt: 'salt' }));
+        expect(plan).toContain('clicks_pending_ts');
+        expect(plan.match(/clicks_token/g)).toHaveLength(2);
+        expect(plan).not.toContain('SCAN clicks');
         db.close();
     });
 

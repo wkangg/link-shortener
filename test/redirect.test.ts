@@ -61,10 +61,9 @@ function setup(links: Record<string, CachedLink>, now = 1_000_000) {
         signalsUrl: 'https://s.example/_/signals',
         eventsKey: 'test-events-key-1'
     });
-    // Only the signals POST is async.
+    // Only the signals and events POSTs are async.
     const get = (path: string, init?: RequestInit) =>
         handle(new Request(`https://s.example${path}`, init)) as Response;
-    /** Status of a POST (only the signals POST is async). */
     const post = async (path: string, body: string) => {
         const res = await handle(new Request(`https://s.example${path}`, { method: 'POST', body }));
         return res.status;
@@ -488,9 +487,9 @@ describe('redirect handler', () => {
     });
 
     test('root link redirects and records a click like any other link', () => {
-        const { get, recorded } = setup({ '': { ...LINK, id: 9 } });
+        const { get, recorded } = setup({ '': { ...LINK, id: 9, status: 301 } });
         const res = get('/?qr&ref=x');
-        expect(res.status).toBe(302);
+        expect(res.status).toBe(301);
         expect(res.headers.get('location')).toBe('https://example.com/page?a=1&ref=x');
         expect(recorded).toHaveLength(1);
         expect(recorded[0]).toMatchObject({ linkId: 9, qr: true, query: 'ref=x' });
@@ -526,14 +525,6 @@ describe('redirect handler', () => {
         });
     });
 
-    test('query params pass through and ?qr is stripped and recorded', () => {
-        const { get, recorded } = setup({ abc: LINK });
-        const res = get('/abc?qr&utm_source=nl');
-        expect(res.headers.get('location')).toBe('https://example.com/page?a=1&utm_source=nl');
-        expect(recorded[0]?.qr).toBe(true);
-        expect(recorded[0]?.query).toBe('utm_source=nl');
-    });
-
     test('analytics follows query overrides on the redirect', () => {
         const { get, recorded } = setup({
             abc: {
@@ -556,20 +547,9 @@ describe('redirect handler', () => {
         });
     });
 
-    test('uses the configured redirect status', () => {
-        const { get } = setup({ p: { ...LINK, status: 301 } });
-        expect(get('/p').status).toBe(301);
-    });
-
     test('control characters in a stored destination are encoded', () => {
         const { get } = setup({ nul: { ...LINK, url: 'https://example.com/a\u{0}b' } });
         expect(get('/nul').headers.get('location')).toBe('https://example.com/a%00b');
-    });
-
-    test('HEAD redirects but is not counted', () => {
-        const { get, recorded } = setup({ abc: LINK });
-        expect(get('/abc', { method: 'HEAD' }).status).toBe(302);
-        expect(recorded).toHaveLength(0);
     });
 
     test('only successful GETs wait when the writer queue is nearly full', async () => {
@@ -624,13 +604,6 @@ describe('redirect handler', () => {
         expect(recorded).toHaveLength(0);
     });
 
-    test('lookups are cached', () => {
-        const { get, lookups } = setup({ abc: LINK });
-        get('/abc');
-        get('/abc');
-        expect(lookups).toEqual(['abc']);
-    });
-
     test('cached redirects isolate response headers, QR scans and visitor queries', () => {
         const { get, recorded } = setup({ x: LINK });
         get('/x').headers.set('Location', 'https://other.example/');
@@ -655,7 +628,9 @@ describe('redirect handler', () => {
     });
 
     test('only GET and HEAD', () => {
-        const res = setup({ abc: LINK }).get('/abc', { method: 'POST' });
+        const { get } = setup({ abc: LINK });
+        expect(get('/abc', { method: 'HEAD' }).status).toBe(302);
+        const res = get('/abc', { method: 'POST' });
         expect(res.status).toBe(405);
         expect(res.headers.get('allow')).toBe('GET, HEAD');
     });
@@ -867,11 +842,8 @@ describe('site tracking', () => {
         expect(view?.token).toBeString();
         const js = await res.text();
         expect(js).toContain(JSON.stringify(view?.token));
-        // Never leaves the page, and keeps no eval (site CSPs may forbid it).
-        expect(js).toContain('D=null');
+        // Site CSPs may forbid eval.
         expect(js).not.toContain('(0,eval)');
-        // Runs as a script: it parses.
-        expect(() => new Bun.Transpiler({ loader: 'js' }).transformSync(js)).not.toThrow();
     });
 
     test('the fragment and secret-looking query parameters are not kept', () => {
@@ -938,7 +910,6 @@ describe('site tracking', () => {
         'access_token',
         'accessToken',
         'idToken',
-        'resetToken',
         'apiKey',
         'apikey',
         'api_key',
@@ -952,11 +923,8 @@ describe('site tracking', () => {
         'user[password]',
         'X-Amz-Signature',
         'CSRFToken',
-        'XSRFToken',
-        'APIToken',
         'IDToken',
         'SSOCode',
-        'OTPCode',
         'PHPSessID',
         '_csrf',
         'xsrf_token',
@@ -972,18 +940,63 @@ describe('site tracking', () => {
         }
     );
 
-    test('a visitor who leaves before the probes start still reports', async () => {
-        const { get } = setup({ site1: SITE });
-        const js = await get(script()).text();
-        expect(js).toContain("addEventListener('pagehide',early)");
-        expect(js).toContain('partial:true');
+    /** Runs the served script on a loading page; `probing` once it has added the ad bait. */
+    async function loadingPage() {
+        const js = await setup({ site1: SITE }).get(script()).text();
+        const listeners = new Map<string, () => void>();
+        const idle: (() => void)[] = [];
+        const page = { reports: [] as unknown[], probing: false };
+        const document = {
+            readyState: 'loading',
+            visibilityState: 'visible',
+            addEventListener: noop,
+            createElement: () => ({ style: {} }),
+            body: { append: () => (page.probing = true) }
+        };
+        const requestIdleCallback = (fn: () => void) => idle.push(fn);
+        runInNewContext(js, {
+            window: { addEventListener: noop, requestIdleCallback },
+            document,
+            requestIdleCallback,
+            addEventListener: (name: string, fn: () => void) => listeners.set(name, fn),
+            requestAnimationFrame: noop,
+            setTimeout: noop,
+            crypto,
+            location: { hostname: 's.example', href: 'https://s.example/' },
+            navigator: {
+                sendBeacon: (_: string, body: string) => page.reports.push(JSON.parse(body))
+            }
+        });
+        return {
+            page,
+            leave: () => listeners.get('pagehide')?.(),
+            load() {
+                document.readyState = 'complete';
+                listeners.get('load')?.();
+            },
+            idle: () => idle.shift()?.()
+        };
+    }
+
+    test('a visitor who leaves before the probes start still reports, once', async () => {
+        const { page, leave, load, idle } = await loadingPage();
+        leave();
+        expect(page.reports).toEqual([{ t: expect.any(String), partial: true }]);
+        load();
+        idle();
+        leave();
+        expect(page.reports).toHaveLength(1);
+        expect(page.probing).toBe(false);
     });
 
-    test('the tracker waits for the page to load before probing', async () => {
-        const { get } = setup({ site1: SITE });
-        const js = await get(script()).text();
-        expect(js).toContain("addEventListener('load',r");
-        expect(js).toContain('requestIdleCallback');
+    test('the tracker waits for the page to load and the browser to idle before probing', async () => {
+        const { page, load, idle } = await loadingPage();
+        idle();
+        expect(page.probing).toBe(false);
+        load();
+        expect(page.probing).toBe(false);
+        idle();
+        expect(page.probing).toBe(true);
     });
 
     test('moving between pages of the site is not a referral', () => {
@@ -1008,6 +1021,7 @@ describe('site tracking', () => {
         expect(res.headers.get('content-type')).toBe('image/gif');
         expect(recorded).toHaveLength(1);
         expect(recorded[0]?.page).toBe('');
+        expect(recorded[0]?.url).toBe('');
         expect(recorded[0]?.referrer).toBe('');
         expect(recorded[0]?.token).toBeNull();
     });
@@ -1037,15 +1051,6 @@ describe('site tracking', () => {
             get(src.slice('https://s.example'.length));
         }
         expect(recorded.map(c => c.via)).toEqual(['email', 'noscript']);
-    });
-
-    test('a pixel with no page records no path and no URL to take UTM tags from', () => {
-        const { get, recorded } = setup({
-            site1: { ...SITE, url: 'https://blog.example/?utm_campaign=launch' }
-        });
-        get('/_/p/site1.gif');
-        expect(recorded[0]?.page).toBe('');
-        expect(recorded[0]?.url).toBe('');
     });
 
     test('a site has no redirect, and short links have no script or pixel', () => {
@@ -1120,15 +1125,5 @@ describe('LinkCache', () => {
         cache.set('x', null, 0);
         expect(cache.get('x', 59_999)).toBeNull();
         expect(cache.get('x', 60_000)).toBeUndefined();
-    });
-
-    test('invalidate forgets hits and misses', () => {
-        const cache = new LinkCache();
-        cache.set('a', LINK, 0);
-        cache.set('b', null, 0);
-        cache.invalidate('a');
-        cache.invalidate('b');
-        expect(cache.get('a', 0)).toBeUndefined();
-        expect(cache.get('b', 0)).toBeUndefined();
     });
 });

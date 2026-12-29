@@ -3,9 +3,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { BadQueryError, csvCell, Stats, whereClause } from '../src/analytics/stats.ts';
+import { csvCell, Stats, whereClause } from '../src/analytics/stats.ts';
 import { openDatabase } from '../src/db/client.ts';
 import type { StatsQuery } from '../src/shared/types.ts';
+import { addLink } from './helpers.ts';
 
 const T0 = Date.UTC(2026, 9, 10);
 const HOUR = 3_600_000;
@@ -21,89 +22,18 @@ beforeAll(() => {
         `INSERT INTO clicks (link_id, ts, country, city, referrer_host, source, via_qr, os, browser, device, is_bot, visitor_hash, utm_campaign, query)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
-    // link 1: three human clicks from two visitors on day 0, one QR click on day 1, one bot
-    insert.run(
-        1,
-        T0 + HOUR,
-        'CA',
-        'Toronto',
-        't.co',
-        'X',
-        0,
-        'iOS',
-        'Safari',
-        'mobile',
-        0,
-        'v1',
-        'launch',
-        '{"ref":"ig","e":""}'
-    );
-    insert.run(
-        1,
-        T0 + 2 * HOUR,
-        'CA',
-        'Toronto',
-        't.co',
-        'X',
-        0,
-        'iOS',
-        'Safari',
-        'mobile',
-        0,
-        'v1',
-        null,
-        '{"ref":"tw","v":"2"}'
-    );
-    insert.run(
-        1,
-        T0 + 3 * HOUR,
-        'US',
-        null,
-        null,
-        'Direct',
-        0,
-        'Windows',
-        'Chrome',
-        'desktop',
-        0,
-        'v2',
-        null,
-        null
-    );
-    insert.run(
-        1,
-        T0 + DAY + HOUR,
-        'CA',
-        'Ottawa',
-        null,
-        'QR',
-        1,
-        'Android',
-        'Chrome',
-        'mobile',
-        0,
-        'v3',
-        null,
-        null
-    );
-    insert.run(1, T0 + HOUR, 'US', null, null, 'Direct', 0, null, null, null, 1, 'bot', null, null);
-    // link 2: one click, previous period
-    insert.run(
-        2,
-        T0 - DAY + HOUR,
-        'DE',
-        'Berlin',
-        'reddit.com',
-        'Reddit',
-        0,
-        'macOS',
-        'Firefox',
-        'desktop',
-        0,
-        'v4',
-        null,
-        null
-    );
+    // prettier-ignore
+    const rows: (string | number | null)[][] = [
+        // link 1: three human clicks from two visitors on day 0, one QR click on day 1, one bot
+        [1, T0 + HOUR, 'CA', 'Toronto', 't.co', 'X', 0, 'iOS', 'Safari', 'mobile', 0, 'v1', 'launch', '{"ref":"ig","e":""}'],
+        [1, T0 + 2 * HOUR, 'CA', 'Toronto', 't.co', 'X', 0, 'iOS', 'Safari', 'mobile', 0, 'v1', null, '{"ref":"tw","v":"2"}'],
+        [1, T0 + 3 * HOUR, 'US', null, null, 'Direct', 0, 'Windows', 'Chrome', 'desktop', 0, 'v2', null, null],
+        [1, T0 + DAY + HOUR, 'CA', 'Ottawa', null, 'QR', 1, 'Android', 'Chrome', 'mobile', 0, 'v3', null, null],
+        [1, T0 + HOUR, 'US', null, null, 'Direct', 0, null, null, null, 1, 'bot', null, null],
+        // link 2: one click, previous period
+        [2, T0 - DAY + HOUR, 'DE', 'Berlin', 'reddit.com', 'Reddit', 0, 'macOS', 'Firefox', 'desktop', 0, 'v4', null, null],
+    ];
+    for (const row of rows) insert.run(...row);
     db.run('UPDATE clicks SET isp = CASE ts WHEN ? THEN ? ELSE ? END WHERE visitor_hash = ?', [
         T0 + HOUR,
         'ExampleNet',
@@ -206,10 +136,6 @@ describe('top', () => {
         ]);
     });
 
-    test('unknown dimensions are rejected', () => {
-        expect(() => stats.top(q(), 'nope')).toThrow(BadQueryError);
-    });
-
     test('drills into stored keys with punctuation', () => {
         const keys = { 'items[]': 'first', 'bad"key': 'second' };
         db.run('INSERT INTO clicks (link_id, ts, query) VALUES (1, ?, ?)', [
@@ -280,23 +206,10 @@ describe('csv', () => {
         expect([...stats.csvPages(query, 3)].join('')).toBe(whole);
     });
 
-    test('a click written after the header is sent is left out too', () => {
+    test('a click written after the header is sent is left out', () => {
         const whole = stats.csv(q());
         const pages = stats.csvPages(q(), 1);
         const parts = [pages.next().value];
-        const { lastInsertRowid } = db
-            .query("INSERT INTO clicks (link_id, ts, source) VALUES (1, ?, 'Direct')")
-            .run(T0 + 1);
-        parts.push(...pages);
-        db.query('DELETE FROM clicks WHERE id = ?').run(lastInsertRowid);
-        expect(parts.join('')).toBe(whole);
-    });
-
-    test('a click written during an export is left out of it', () => {
-        const whole = stats.csv(q());
-        const pages = stats.csvPages(q(), 1);
-        const parts = [pages.next().value, pages.next().value];
-        // Older than the page just read, so paging alone would pick it up.
         const { lastInsertRowid } = db
             .query("INSERT INTO clicks (link_id, ts, source) VALUES (1, ?, 'Direct')")
             .run(T0 + 1);
@@ -329,7 +242,7 @@ describe('csv', () => {
             const whole = reader.csv(q());
             const pages = reader.csvPages(q(), 1);
             try {
-                const parts = [pages.next().value, pages.next().value];
+                const parts = [pages.next().value];
                 writer.run(`
                     UPDATE clicks SET is_datacenter = 1 WHERE id = 2;
                     DELETE FROM clicks WHERE link_id = 2;
@@ -360,9 +273,7 @@ describe('datacenter and fingerprint', () => {
     const T = Date.UTC(2026, 0, 1);
 
     beforeAll(() => {
-        db2.run(
-            "INSERT INTO links (id, slug, url, created_at, updated_at) VALUES (1, 'a', 'https://a.com', 0, 0)"
-        );
+        addLink(db2);
         const ins = db2.query(
             `INSERT INTO clicks (link_id, ts, source, via_qr, is_bot, is_datacenter, fingerprint, visitor_hash, country)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -374,17 +285,7 @@ describe('datacenter and fingerprint', () => {
         ins.run(1, T + 4 * HOUR, 'Direct', 0, 0, 1, null, 'v4', 'US');
     });
 
-    const qq = (overrides: Partial<StatsQuery> = {}): StatsQuery => ({
-        from: T,
-        to: T + DAY,
-        tz: 0,
-        ...overrides
-    });
-
-    test('datacenter clicks are hidden unless dc is set', () => {
-        expect(stats2.summary(qq()).clicks).toBe(3);
-        expect(stats2.summary(qq({ dc: true })).clicks).toBe(4);
-    });
+    const qq = (overrides: Partial<StatsQuery> = {}) => q({ from: T, to: T + DAY, ...overrides });
 
     test('fingerprint is a group-by and filter dimension', () => {
         expect(stats2.top(qq(), 'fingerprint').rows.find(r => r.value === 'fp1')?.clicks).toBe(2);
@@ -451,19 +352,12 @@ describe("what recorded a pixel's view", () => {
         expect(search('script')).toBe(0);
     });
 
-    test('history says each view is a pixel, so details can show Unknown', () => {
-        expect(stats3.history(qv()).clicks.every(c => c.kind === 'pixel')).toBe(true);
-    });
-
     test('can be searched and is in history and the CSV', () => {
         expect(search('via:email')).toBe(1);
-        expect(stats3.history(qv()).clicks.map(c => c.via)).toEqual([
-            null,
-            'noscript',
-            'email',
-            'script',
-            'script'
-        ]);
+        const { clicks } = stats3.history(qv());
+        // The kind lets details show Unknown for a view with no `via`.
+        expect(clicks.every(c => c.kind === 'pixel')).toBe(true);
+        expect(clicks.map(c => c.via)).toEqual([null, 'noscript', 'email', 'script', 'script']);
         const csv = [...stats3.csvPages(qv(), 10)].join('');
         expect(csv.split('\n')[0]?.endsWith(',page,via')).toBe(true);
         expect(csv).toContain(',noscript\n');

@@ -10,7 +10,7 @@ import { ClickBuffer } from '../src/analytics/clicks.ts';
 import { whereClause } from '../src/analytics/stats.ts';
 import { RangeSet, VpnLists } from '../src/analytics/vpn.ts';
 import { openDatabase } from '../src/db/client.ts';
-import type { RawClick } from '../src/shared/types.ts';
+import { addLink, rawClick } from './helpers.ts';
 
 const NOW = 1_700_000_000_000;
 
@@ -283,9 +283,7 @@ describe('classify', () => {
 describe('ClickClassifier', () => {
     test('stores verdicts, and the stats query hides and shows them per toggle', async () => {
         const db = openDatabase(':memory:');
-        db.run(
-            `INSERT INTO links (id, slug, url, created_at, updated_at) VALUES (1, 'a', 'https://e.x', 0, 0)`
-        );
+        addLink(db);
         const insert = db.query(
             `INSERT INTO clicks (link_id, ts, source, ip, user_agent, language, timezone, js, is_datacenter)
              VALUES (1, ?, 'Direct', ?, ?, ?, ?, ?, ?)`
@@ -324,9 +322,7 @@ describe('ClickClassifier', () => {
 
     test('keeps a list label after the IP leaves the list, but redoes other labels', () => {
         const db = openDatabase(':memory:');
-        db.run(
-            `INSERT INTO links (id, slug, url, created_at, updated_at) VALUES (1, 'a', 'https://e.x', 0, 0)`
-        );
+        addLink(db);
         const insert = db.query(
             `INSERT INTO clicks (link_id, ts, source, ip, user_agent, language, js, is_datacenter, vpn)
              VALUES (1, ?, 'Direct', ?, ?, 'en', ?, 1, ?)`
@@ -353,39 +349,20 @@ describe('ClickClassifier', () => {
     });
 });
 
-const tokenClick = (token: string, ts: number): RawClick => ({
-    linkId: 1,
-    ts,
-    url: 'https://e.x',
-    ip: token === 'old' ? '198.51.100.20' : '192.0.2.44',
-    ua: CHROME,
-    referrer: '',
-    country: '',
-    region: '',
-    city: '',
-    continent: '',
-    regionCode: '',
-    postalCode: '',
-    metroCode: '',
-    ray: '',
-    asn: '',
-    asOrg: '',
-    qr: false,
-    query: '',
-    language: 'en-US',
-    timezone: '',
-    token,
-    latitude: '',
-    longitude: ''
-});
+const tokenClick = (token: string, ts: number) =>
+    rawClick({
+        ts,
+        ip: token === 'old' ? '198.51.100.20' : '192.0.2.44',
+        ua: CHROME,
+        language: 'en-US',
+        token
+    });
 
 describe('ClickBuffer classification', () => {
     test('early batch writes agree with reclassification and skip deleted links', () => {
         const db = openDatabase(':memory:');
         try {
-            db.run(
-                "INSERT INTO links (id, slug, url, created_at, updated_at) VALUES (1, 'a', 'https://e.x', 0, 0)"
-            );
+            addLink(db);
             const classifier = new ClickClassifier(db, { lookup: tor });
             const buffer = new ClickBuffer(db, {
                 shortHost: 's.example',
@@ -420,9 +397,7 @@ describe('ClickBuffer classification', () => {
 
     test('classifies clicks as signals arrive and when the page never reports back', () => {
         const db = openDatabase(':memory:');
-        db.run(
-            `INSERT INTO links (id, slug, url, created_at, updated_at) VALUES (1, 'a', 'https://e.x', 0, 0)`
-        );
+        addLink(db);
         const buffer = new ClickBuffer(db, { shortHost: 's.example', salt: 'salt' });
         const now = Date.now();
         for (const c of [

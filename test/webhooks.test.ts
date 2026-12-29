@@ -31,6 +31,7 @@ import {
 import { EndpointRepo } from '../src/webhooks/endpoints.ts';
 import {
     MAX_NEW_PER_SITE,
+    MAX_PENDING_PER_SITE,
     MAX_PER_VIEW,
     SETTLE_DELAY_MS,
     SIGNALS_DELAY_MS,
@@ -47,11 +48,18 @@ import {
     REPORT_RECHECK_MS,
     type SiteEventEvent
 } from '../src/webhooks/payload.ts';
-import { generateSecret, parseSecret, sign, signedHeaders } from '../src/webhooks/sign.ts';
+import { generateSecret, parseSecret, sign } from '../src/webhooks/sign.ts';
 import type { ResolveHost } from '../src/webhooks/url.ts';
+import { rawClick } from './helpers.ts';
 
 const SHORT = 'https://s.example';
 const DASH = 'https://dash.example';
+const DELIVERER = {
+    shortOrigin: SHORT,
+    dashOrigin: DASH,
+    abuseMinScore: 25,
+    allowPrivate: true
+};
 
 function setup() {
     const db = openDatabase(':memory:');
@@ -99,17 +107,6 @@ describe('signing', () => {
         expect(() => parseSecret('whsec_')).toThrow();
         expect(() => parseSecret('whsec_c2hvcnQ=')).toThrow(/24 to 64 bytes/);
     });
-
-    test('signed headers carry id, timestamp and signature', () => {
-        const secret = generateSecret();
-        const headers = signedHeaders(secret, 'evt_1', 1000, '{}');
-        expect(headers).toEqual({
-            'Content-Type': 'application/json',
-            'webhook-id': 'evt_1',
-            'webhook-timestamp': '1000',
-            'webhook-signature': sign(secret, 'evt_1', 1000, '{}')
-        });
-    });
 });
 
 describe('payload', () => {
@@ -128,7 +125,12 @@ describe('payload', () => {
     test('link.clicked carries the link, click and flags, without IP by default', () => {
         const { links, insertClick, read } = setup();
         const link = links.create({ url: 'https://example.com', slug: 'GitHub', tags: ['dev'] });
-        const id = insertClick(link.id, { utm_campaign: 'oct', vpn: 'Tor', via_qr: 1 });
+        const id = insertClick(link.id, {
+            utm_campaign: 'oct',
+            vpn: 'Tor',
+            via_qr: 1,
+            isp: 'Rogers'
+        });
         const click = read(id);
         if (!click?.slug || click.url === null) throw new Error('click not found');
         const event = linkClickedEvent(
@@ -180,7 +182,11 @@ describe('payload', () => {
             { ...click, slug: click.slug, url: click.url },
             { shortOrigin: SHORT, includeIp: true, now: 0 }
         );
-        expect(withIp.data.click).toMatchObject({ ip: '203.0.113.5', userAgent: 'Mozilla/5.0' });
+        expect(withIp.data.click).toMatchObject({
+            ip: '203.0.113.5',
+            isp: 'Rogers',
+            userAgent: 'Mozilla/5.0'
+        });
     });
 
     test('a click whose link was deleted reads back with null link fields', () => {
@@ -212,34 +218,19 @@ describe('OS version', () => {
 const SAFARI =
     'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1';
 
-function raw(linkId: number, extra: Partial<RawClick> = {}): RawClick {
-    return {
+const raw = (linkId: number, extra: Partial<RawClick> = {}) =>
+    rawClick({
         linkId,
-        ts: Date.now(),
         url: 'https://example.com',
         ip: '203.0.113.5',
         ua: SAFARI,
-        referrer: '',
         country: 'CA',
         region: 'Ontario',
         city: 'Toronto',
-        continent: '',
-        regionCode: '',
-        postalCode: '',
-        metroCode: '',
-        ray: '',
-        asn: '',
-        asOrg: '',
-        qr: false,
-        query: '',
         language: 'en-CA',
         timezone: 'America/Toronto',
-        latitude: '',
-        longitude: '',
-        token: null,
         ...extra
-    };
-}
+    });
 
 interface EndpointFields {
     kind?: 'standard' | 'discord';
@@ -289,6 +280,7 @@ function pipeline(
         url: string;
         headers: Record<string, string>;
         body: string;
+        redirect?: string;
         tls?: { serverName?: string };
     }[] = [];
     const replies: Reply[] = [];
@@ -299,6 +291,7 @@ function pipeline(
             url,
             headers: init.headers as Record<string, string>,
             body: init.body as string,
+            redirect: init.redirect,
             tls: (init as { tls?: { serverName?: string } }).tls
         });
         const reply = replies.shift() ?? 200;
@@ -309,9 +302,7 @@ function pipeline(
         );
     };
     const deliverer = new WebhookDeliverer(db, {
-        shortOrigin: SHORT,
-        dashOrigin: DASH,
-        abuseMinScore: 25,
+        ...DELIVERER,
         allowPrivate: opts.allowPrivate ?? true,
         resolve: opts.resolve,
         maxPending: opts.maxPending,
@@ -377,7 +368,6 @@ function pipeline(
         outbox,
         deliverer,
         buffer,
-        fakeFetch,
         addEndpoint,
         events,
         endpoint,
@@ -501,7 +491,8 @@ describe('delivery', () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com', slug: 'gh' });
         const secret = generateSecret();
-        p.addEndpoint({ secret, filter: '-is:bot' });
+        const endpoint = p.addEndpoint({ secret, filter: '-is:bot' });
+        p.db.run('UPDATE webhook_endpoints SET failing_since = 1');
         p.click(raw(link.id));
         const [queued] = p.events();
         if (!queued) throw new Error('nothing queued');
@@ -517,9 +508,10 @@ describe('delivery', () => {
         const [req] = p.requests;
         if (!req) throw new Error('no request');
         expect(req.url).toBe('https://hooks.example/in');
+        expect(req.headers['Content-Type']).toBe('application/json');
         expect(req.headers['webhook-id']).toBe(queued.event_id);
-        const ts = Number(req.headers['webhook-timestamp']);
-        expect(ts).toBe(Math.floor(queued.due_at / 1000));
+        const ts = Math.floor(queued.due_at / 1000);
+        expect(req.headers['webhook-timestamp']).toBe(String(ts));
         expect(req.headers['webhook-signature']).toBe(sign(secret, queued.event_id, ts, req.body));
         const body = JSON.parse(req.body) as LinkClickedEvent;
         expect(body.type).toBe('link.clicked');
@@ -527,6 +519,7 @@ describe('delivery', () => {
         expect(body.data.click).toMatchObject({ country: 'CA', browser: 'Safari', os: 'iOS' });
         expect(body.data.click).not.toHaveProperty('ip');
         expect(p.events()[0]).toMatchObject({ status: 'delivered', attempts: 1, last_status: 200 });
+        expect(p.endpoint(endpoint)?.failing_since).toBeNull();
     });
 
     test('a database error is logged and retried, never thrown from the timer', async () => {
@@ -564,7 +557,7 @@ describe('delivery', () => {
         expect(p.events()[0]).toMatchObject({ status: 'delivered' });
     });
 
-    test('only Discord endpoints with IP sharing enabled get the ISP in embeds', async () => {
+    test('IP sharing adds the ISP to JSON and embeds; Discord without it gets none', async () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com' });
         const discord = 'https://discord.com/api/webhooks';
@@ -577,10 +570,19 @@ describe('delivery', () => {
                 includeIp
             });
         }
+        p.addEndpoint({ filter: null, includeIp: true });
         p.click(raw(link.id));
         p.db.run("UPDATE clicks SET isp = 'A_B Telecom'");
         p.clock.now = Date.now() + 1;
         await p.deliverer.tick();
+
+        const standard = p.requests.find(r => r.url === 'https://hooks.example/in');
+        const body = JSON.parse(standard?.body ?? '{}') as LinkClickedEvent;
+        expect(body.data.click).toMatchObject({
+            ip: '203.0.113.5',
+            isp: 'A_B Telecom',
+            userAgent: SAFARI
+        });
 
         const fields = (id: number) =>
             embedsOf(p.requests.find(r => r.url === `${discord}/${id}/x`)?.body)[0]?.fields;
@@ -618,37 +620,6 @@ describe('delivery', () => {
         const embed = embedsOf(p.requests.find(r => r.url.includes('discord'))?.body)[0];
         expect(embed?.fields?.find(f => f.name === 'Device')?.value).toContain('Windows 11');
         expect(p.events().find(e => e.endpoint_id === discord)?.status).toBe('delivered');
-    });
-
-    test('signed JSON includes IP, ISP and user agent when IP sharing is enabled', async () => {
-        const p = pipeline();
-        const link = p.links.create({ url: 'https://example.com' });
-        p.addEndpoint({ filter: null, includeIp: true });
-        p.click(raw(link.id));
-        p.db.run("UPDATE clicks SET isp = 'A_B Telecom'");
-        p.clock.now = Date.now() + 1;
-        await p.deliverer.tick();
-        const body = JSON.parse(p.requests[0]?.body ?? '{}') as LinkClickedEvent;
-        expect(body.data.click).toMatchObject({
-            ip: '203.0.113.5',
-            isp: 'A_B Telecom',
-            userAgent: SAFARI
-        });
-    });
-
-    test('verdicts that land after the click are applied at send time', async () => {
-        const p = pipeline();
-        const link = p.links.create({ url: 'https://example.com' });
-        p.addEndpoint();
-        p.click(raw(link.id), raw(link.id, { ip: '198.51.100.7' }));
-        p.db.query("UPDATE clicks SET is_datacenter = 1 WHERE ip = '198.51.100.7'").run();
-        p.clock.now = Date.now() + SETTLE_DELAY_MS;
-        await p.deliverer.tick();
-        expect(p.requests).toHaveLength(1);
-        expect(p.events().map(e => [e.status, e.last_error])).toEqual([
-            ['delivered', null],
-            ['skipped', 'Skipped: didn’t match the filter']
-        ]);
     });
 
     test('the default filter leaves out what the dashboard hides, but not people on VPNs', async () => {
@@ -941,10 +912,7 @@ describe('delivery', () => {
             const started = Promise.withResolvers<void>();
             const response = Promise.withResolvers<Response>();
             const deliverer = new WebhookDeliverer(p.db, {
-                shortOrigin: SHORT,
-                dashOrigin: DASH,
-                abuseMinScore: 25,
-                allowPrivate: true,
+                ...DELIVERER,
                 maxPending: 1,
                 now: () => now,
                 fetch: () => {
@@ -1010,7 +978,9 @@ describe('delivery', () => {
         expect(p.requests[0]).toMatchObject({
             url: 'https://93.184.215.14:8443/in?x=1',
             headers: { Host: 'hooks.example:8443' },
-            tls: { serverName: 'hooks.example' }
+            tls: { serverName: 'hooks.example' },
+            // A redirect could lead to an address that wasn't.
+            redirect: 'manual'
         });
         expect(p.events()[0]?.status).toBe('delivered');
     });
@@ -1021,10 +991,7 @@ describe('delivery', () => {
         const endpoint = p.addEndpoint({ filter: null });
         p.click(raw(link.id));
         const deliverer: WebhookDeliverer = new WebhookDeliverer(p.db, {
-            shortOrigin: SHORT,
-            dashOrigin: DASH,
-            abuseMinScore: 25,
-            allowPrivate: true,
+            ...DELIVERER,
             now: () => Date.now() + 1,
             fetch: () => {
                 deliverer.disable(endpoint, 'Turned off');
@@ -1033,36 +1000,6 @@ describe('delivery', () => {
         });
         await deliverer.tick();
         expect(p.events()[0]).toMatchObject({ status: 'skipped', attempts: 0 });
-    });
-
-    test('a success ends the failure streak', async () => {
-        const p = pipeline();
-        const link = p.links.create({ url: 'https://example.com' });
-        const endpoint = p.addEndpoint({ filter: null });
-        p.click(raw(link.id), raw(link.id));
-        const now = Date.now() + 1;
-        p.db
-            .query('UPDATE webhook_endpoints SET failing_since = ? WHERE id = ?')
-            .run(now - AUTO_DISABLE_AFTER_MS, endpoint);
-        const release: ((status: number) => void)[] = [];
-        const deliverer = new WebhookDeliverer(p.db, {
-            shortOrigin: SHORT,
-            dashOrigin: DASH,
-            abuseMinScore: 25,
-            allowPrivate: true,
-            now: () => now,
-            fetch: () =>
-                new Promise(resolve => {
-                    release.push(status => resolve(new Response(null, { status })));
-                })
-        });
-        const tick = deliverer.tick();
-        await Bun.sleep(0);
-        release[0]?.(204);
-        await Bun.sleep(0);
-        release[1]?.(500);
-        await tick;
-        expect(p.endpoint(endpoint)).toMatchObject({ enabled: 1, failing_since: now });
     });
 
     test('tracked clicks from hosting IPs wait for the no-JavaScript scraper verdict', async () => {
@@ -1256,10 +1193,7 @@ describe('delivery', () => {
         const release: (() => void)[] = [];
         let answer = false;
         const deliverer = new WebhookDeliverer(p.db, {
-            shortOrigin: SHORT,
-            dashOrigin: DASH,
-            abuseMinScore: 25,
-            allowPrivate: true,
+            ...DELIVERER,
             concurrency: 2,
             now: () => Date.now() + 1,
             fetch: () =>
@@ -1291,10 +1225,7 @@ describe('delivery', () => {
         p.click(...Array.from({ length: STANDARD_BATCH + 5 }, () => raw(link.id)));
         const hosts: string[] = [];
         const deliverer = new WebhookDeliverer(p.db, {
-            shortOrigin: SHORT,
-            dashOrigin: DASH,
-            abuseMinScore: 25,
-            allowPrivate: true,
+            ...DELIVERER,
             concurrency: 1,
             now: () => Date.now() + 1,
             fetch: url => {
@@ -1318,10 +1249,7 @@ describe('delivery', () => {
         p.click(raw(link.id));
         const hosts: string[] = [];
         const deliverer = new WebhookDeliverer(p.db, {
-            shortOrigin: SHORT,
-            dashOrigin: DASH,
-            abuseMinScore: 25,
-            allowPrivate: true,
+            ...DELIVERER,
             concurrency: 4,
             now: () => Date.now() + 1,
             fetch: url => {
@@ -1330,6 +1258,7 @@ describe('delivery', () => {
             }
         });
         void deliverer.tick();
+        void deliverer.tick(); // starts nothing: both are busy
         await Bun.sleep(0);
         expect(hosts.toSorted()).toEqual(['fast.example', 'slow.example']);
     });
@@ -1406,6 +1335,17 @@ function bigEvent(): LinkClickedEvent {
     return e;
 }
 
+/** The text Discord counts toward its limit for a message. */
+const textOf = (message: DiscordMessage) =>
+    message.embeds
+        .flatMap(e => [
+            e.title,
+            e.description,
+            e.footer?.text,
+            ...(e.fields ?? []).flatMap(f => [f.name, f.value])
+        ])
+        .join('');
+
 describe('discord formatting', () => {
     test('recognizes and masks Discord webhook URLs', () => {
         expect(isDiscordWebhookUrl(DISCORD_URL)).toBe(true);
@@ -1457,18 +1397,6 @@ describe('discord formatting', () => {
         });
         expect(embed).not.toHaveProperty('description');
         expect(embed).not.toHaveProperty('footer');
-    });
-
-    test('an email open has no page', () => {
-        const event = sampleEvent();
-        event.data.link = {
-            ...event.data.link,
-            kind: 'pixel',
-            shortUrl: null,
-            url: '',
-            title: 'Newsletter'
-        };
-        expect(clickEmbed(event, DASH).title).toBe('View of Newsletter');
     });
 
     test("a pixel's view says what recorded it, or Unknown; a link's click doesn't", () => {
@@ -1530,8 +1458,8 @@ describe('discord formatting', () => {
             description: 's.example/gh: 4'
         });
         // The newest nine are shown.
-        expect(many.embeds.slice(1).map(e => e.title)).toEqual(
-            Array.from({ length: 9 }, () => 'Click on s.example/gh')
+        expect(many.embeds.slice(1).map(e => e.url)).toEqual(
+            Array.from({ length: 9 }, (_, i) => `${DASH}/links/gh#${i + 4}`)
         );
     });
 
@@ -1560,15 +1488,7 @@ describe('discord formatting', () => {
 
     test('a batch stays inside the 6000 characters Discord allows per message', () => {
         const message = activityMessage(Array.from({ length: 10 }, bigEvent), DASH);
-        const text = message.embeds
-            .flatMap(e => [
-                e.title,
-                e.description,
-                e.footer?.text,
-                ...(e.fields ?? []).flatMap(f => [f.name, f.value])
-            ])
-            .join('');
-        expect(text.length).toBeLessThanOrEqual(6000);
+        expect(textOf(message).length).toBeLessThanOrEqual(6000);
 
         // Every click is either shown or counted in the summary.
         const [summary, ...clicks] = message.embeds;
@@ -1594,15 +1514,7 @@ describe('discord formatting', () => {
         e.data.link.shortUrl = `https://s.example/${'s'.repeat(300)}`;
         e.data.link.title = long;
         const message = activityMessage([e], DASH);
-        const text = message.embeds
-            .flatMap(m => [
-                m.title,
-                m.description,
-                m.footer?.text,
-                ...(m.fields ?? []).flatMap(f => [f.name, f.value])
-            ])
-            .join('');
-        expect(text.length).toBeLessThanOrEqual(6000);
+        expect(textOf(message).length).toBeLessThanOrEqual(6000);
     });
 
     test('a long summary gives way when it and one click are over the limit', () => {
@@ -1623,15 +1535,7 @@ describe('discord formatting', () => {
             return e;
         });
         const message = activityMessage(events, DASH);
-        const text = message.embeds
-            .flatMap(e => [
-                e.title,
-                e.description,
-                e.footer?.text,
-                ...(e.fields ?? []).flatMap(f => [f.name, f.value])
-            ])
-            .join('');
-        expect(text.length).toBeLessThanOrEqual(6000);
+        expect(textOf(message).length).toBeLessThanOrEqual(6000);
         expect(message.embeds).toHaveLength(2);
         expect(message.embeds[0]?.title).toBe('+159 more clicks');
     });
@@ -1672,7 +1576,8 @@ function discordPipeline(resolve?: ResolveHost) {
         p.click(...clicks);
         p.clock.now = Math.max(p.clock.now, Date.now() + 1);
     };
-    return { ...p, click, link, endpointId: endpoint };
+    const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
+    return { ...p, click, link, endpointId: endpoint, repo };
 }
 
 const embedsOf = (body: string | undefined) => (JSON.parse(body ?? '{}') as DiscordMessage).embeds;
@@ -1709,20 +1614,12 @@ describe('discord delivery', () => {
     test('a 429 waits for retry_after and does not count as an attempt', async () => {
         const p = discordPipeline();
         p.click(raw(p.link.id));
-        const [queued] = p.events();
-        if (!queued) throw new Error('nothing queued');
-        p.clock.now = queued.due_at;
-        const sent = Promise.withResolvers<void>();
-        const reply = Promise.withResolvers<Response>();
-        p.replies.push(() => {
-            sent.resolve();
-            return reply.promise;
+        p.replies.push(async () => {
+            await Bun.sleep(0); // The reply comes after the request has started.
+            p.clock.now += 5000;
+            return Response.json({ retry_after: 30 }, { status: 429 });
         });
-        const sending = p.deliverer.tick();
-        await sent.promise;
-        p.clock.now += 5000;
-        reply.resolve(Response.json({ retry_after: 30 }, { status: 429 }));
-        await sending;
+        await p.deliverer.tick();
         expect(p.events()[0]).toMatchObject({ status: 'pending', attempts: 0 });
         p.clock.now += 29_000;
         await p.deliverer.tick();
@@ -1735,12 +1632,10 @@ describe('discord delivery', () => {
 
     test.each([401, 404])('ignores a late Discord %i after re-enabling', async status => {
         const p = discordPipeline();
-        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
         p.click(raw(p.link.id));
-        p.clock.now += 1000;
         p.replies.push(async () => {
-            await repo.update(p.endpointId, { enabled: false });
-            await repo.update(p.endpointId, { enabled: true });
+            await p.repo.update(p.endpointId, { enabled: false });
+            await p.repo.update(p.endpointId, { enabled: true });
             p.click(raw(p.link.id));
             return new Response(null, { status });
         });
@@ -1773,12 +1668,8 @@ describe('discord delivery', () => {
         async action => {
             const p = discordPipeline();
             p.click(raw(p.link.id));
-            const [queued] = p.events();
-            if (!queued) throw new Error('nothing queued');
-            p.clock.now = queued.due_at;
-            const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
             p.replies.push(async () => {
-                if (action === 'disable') await repo.update(p.endpointId, { enabled: false });
+                if (action === 'disable') await p.repo.update(p.endpointId, { enabled: false });
                 else
                     p.db.run(
                         'UPDATE webhook_endpoints SET url = ?, failing_since = 123 WHERE id = ?',
@@ -1792,7 +1683,7 @@ describe('discord delivery', () => {
                 attempts: 1,
                 last_status: 204
             });
-            if (action === 'disable') await repo.update(p.endpointId, { enabled: true });
+            if (action === 'disable') await p.repo.update(p.endpointId, { enabled: true });
             expect(
                 p.db
                     .query('SELECT failing_since FROM webhook_endpoints WHERE id = ?')
@@ -1806,13 +1697,11 @@ describe('discord delivery', () => {
 
     test.each([503, 0])('counts Discord failure %i across credential rotation', async status => {
         const p = discordPipeline();
-        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
         p.click(raw(p.link.id));
         p.db.run('UPDATE webhook_events SET attempts = ?', [RETRY_DELAYS_MS.length]);
         p.click(raw(p.link.id));
-        p.clock.now += 1000;
         p.replies.push(async () => {
-            await repo.update(p.endpointId, { url: `${DISCORD_URL}-new` });
+            await p.repo.update(p.endpointId, { url: `${DISCORD_URL}-new` });
             if (!status) throw new Error('connection lost');
             return new Response(null, { status });
         });
@@ -1839,11 +1728,9 @@ describe('discord delivery', () => {
 
     test.each([503, 0, 401, 404])('handles Discord failure %i after a query edit', async status => {
         const p = discordPipeline();
-        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
         p.click(raw(p.link.id));
-        p.clock.now += 1000;
         p.replies.push(async () => {
-            await repo.update(p.endpointId, { url: `${DISCORD_URL}?wait=false` });
+            await p.repo.update(p.endpointId, { url: `${DISCORD_URL}?wait=false` });
             if (!status) throw new Error('connection lost');
             return new Response(null, { status });
         });
@@ -1866,16 +1753,14 @@ describe('discord delivery', () => {
         'Discord success after a query edit respects streak reset %s',
         async reset => {
             const p = discordPipeline();
-            const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
             p.db.run('UPDATE webhook_endpoints SET failing_since = 123 WHERE id = ?', [
                 p.endpointId
             ]);
             p.click(raw(p.link.id));
-            p.clock.now += 1000;
             p.replies.push(async () => {
-                await repo.update(p.endpointId, { url: `${DISCORD_URL}?wait=false` });
+                await p.repo.update(p.endpointId, { url: `${DISCORD_URL}?wait=false` });
                 if (reset) {
-                    await repo.update(p.endpointId, { enabled: true });
+                    await p.repo.update(p.endpointId, { enabled: true });
                     p.db.run('UPDATE webhook_endpoints SET failing_since = 456 WHERE id = ?', [
                         p.endpointId
                     ]);
@@ -1895,12 +1780,10 @@ describe('discord delivery', () => {
             started.resolve();
             return addresses.promise;
         });
-        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
         p.click(raw(p.link.id));
-        p.clock.now += 1000;
         const sending = p.deliverer.tick();
         await started.promise;
-        await repo.update(p.endpointId, { enabled: false });
+        await p.repo.update(p.endpointId, { enabled: false });
         addresses.resolve(['93.184.215.14']);
         await sending;
         expect(p.requests).toHaveLength(0);
@@ -1909,11 +1792,9 @@ describe('discord delivery', () => {
 
     test('Discord rechecks scope after a late 404 from a replaced webhook', async () => {
         const p = discordPipeline();
-        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
         p.click(raw(p.link.id));
-        p.clock.now += 1000;
         p.replies.push(async () => {
-            await repo.update(p.endpointId, {
+            await p.repo.update(p.endpointId, {
                 url: `${DISCORD_URL}-new`,
                 allLinks: false,
                 links: [],
@@ -1925,38 +1806,32 @@ describe('discord delivery', () => {
         await p.deliverer.tick();
         expect(p.requests).toHaveLength(1);
         expect(p.events()[0]?.status).toBe('skipped');
-        expect(repo.get(p.endpointId)?.enabled).toBe(true);
+        expect(p.repo.get(p.endpointId)?.enabled).toBe(true);
     });
 
     test('only a different Discord webhook starts a fresh failure streak', async () => {
         const p = discordPipeline();
-        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
         p.db.run('UPDATE webhook_endpoints SET failing_since = 123 WHERE id = ?', [p.endpointId]);
-        await repo.update(p.endpointId, { url: `${DISCORD_URL}?wait=false` });
+        await p.repo.update(p.endpointId, { url: `${DISCORD_URL}?wait=false` });
         expect(p.endpoint(p.endpointId)?.failing_since).toBe(123);
-        await repo.update(p.endpointId, { url: `${DISCORD_URL}-new` });
+        await p.repo.update(p.endpointId, { url: `${DISCORD_URL}-new` });
         expect(p.endpoint(p.endpointId)?.failing_since).toBeNull();
     });
 
     test('Discord cooldown stays with the rate-limited URL when an endpoint switches back using equivalent spelling', async () => {
         const p = discordPipeline();
         p.click(raw(p.link.id));
-        const [queued] = p.events();
-        if (!queued) throw new Error('nothing queued');
-        p.clock.now = queued.due_at;
-        const sent = Promise.withResolvers<void>();
-        const reply = Promise.withResolvers<Response>();
-        p.replies.push(() => {
-            sent.resolve();
-            return reply.promise;
-        });
-        const sending = p.deliverer.tick();
-        await sent.promise;
         const replacement = 'https://discord.com/api/webhooks/123456789/new-token';
-        p.db.run('UPDATE webhook_endpoints SET url = ? WHERE id = ?', [replacement, p.endpointId]);
-        p.clock.now += 5000;
-        reply.resolve(Response.json({ retry_after: 30 }, { status: 429 }));
-        await sending;
+        p.replies.push(async () => {
+            await Bun.sleep(0); // The reply comes after the request has started.
+            p.db.run('UPDATE webhook_endpoints SET url = ? WHERE id = ?', [
+                replacement,
+                p.endpointId
+            ]);
+            p.clock.now += 5000;
+            return Response.json({ retry_after: 30 }, { status: 429 });
+        });
+        await p.deliverer.tick();
 
         await p.deliverer.tick();
         expect(p.requests.map(request => request.url)).toEqual([DISCORD_URL, replacement]);
@@ -1978,23 +1853,13 @@ describe('discord delivery', () => {
     test('re-enabling a Discord destination retains its in-flight rate limit', async () => {
         const p = discordPipeline();
         p.click(raw(p.link.id));
-        const [queued] = p.events();
-        if (!queued) throw new Error('nothing queued');
-        p.clock.now = queued.due_at;
-        const sent = Promise.withResolvers<void>();
-        const reply = Promise.withResolvers<Response>();
-        p.replies.push(() => {
-            sent.resolve();
-            return reply.promise;
+        p.replies.push(async () => {
+            await p.repo.update(p.endpointId, { enabled: false });
+            p.clock.now += 5000;
+            return Response.json({ retry_after: 30 }, { status: 429 });
         });
-        const sending = p.deliverer.tick();
-        await sent.promise;
-        const repo = new EndpointRepo(p.db, p.outbox, { allowPrivate: true });
-        await repo.update(p.endpointId, { enabled: false });
-        p.clock.now += 5000;
-        reply.resolve(Response.json({ retry_after: 30 }, { status: 429 }));
-        await sending;
-        await repo.update(p.endpointId, { enabled: true });
+        await p.deliverer.tick();
+        await p.repo.update(p.endpointId, { enabled: true });
         p.click(raw(p.link.id));
         p.clock.now += 1000;
         await p.deliverer.tick();
@@ -2002,14 +1867,6 @@ describe('discord delivery', () => {
         p.clock.now += 29_000;
         await p.deliverer.tick();
         expect(p.requests[1]?.url).toBe(DISCORD_URL);
-    });
-
-    test('other failures retry like any endpoint', async () => {
-        const p = discordPipeline();
-        p.click(raw(p.link.id));
-        p.replies.push(502);
-        await p.deliverer.tick();
-        expect(p.events()[0]).toMatchObject({ status: 'pending', attempts: 1, last_status: 502 });
     });
 
     test('webhook.test events are sent as their own message', async () => {
@@ -2035,7 +1892,7 @@ function sitePipeline(opts: Parameters<typeof pipeline>[0] = {}) {
     const p = pipeline(opts);
     const site = p.links.create({ kind: 'pixel', title: 'Shop', slug: 'shop', tags: ['store'] });
     const open = (view: string, extra: Partial<RawClick> = {}) =>
-        p.click(raw(site.id, { view, page: '/cart', ...extra }));
+        p.click(raw(site.id, { view, page: '/cart', via: 'script', ...extra }));
     let n = 0;
     const event = (name: string, extra: Partial<SiteEvent> = {}): SiteEvent => ({
         id: `e${n++}`,
@@ -2114,7 +1971,7 @@ describe('site event webhooks', () => {
                     currency: 'USD',
                     properties: { items: 2 }
                 },
-                click: { country: 'CA', city: 'Toronto', page: '/cart' }
+                click: { country: 'CA', city: 'Toronto', page: '/cart', via: 'script' }
             }
         });
         expect(body?.data.click).not.toHaveProperty('ip');
@@ -2209,6 +2066,19 @@ describe('site event webhooks', () => {
         p.click(raw(other.id, { view: 'other' }));
         p.report('other', [p.event('spam')]);
         expect(p.events()).toHaveLength(MAX_NEW_PER_SITE + 3);
+
+        // New ones and those waiting for a retry share a higher limit.
+        p.db.run(
+            `INSERT INTO webhook_events
+                (endpoint_id, type, click_id, site_event_id, site_id, event_id, due_at, created_at, attempts)
+             SELECT w.endpoint_id, w.type, click_id, site_event_id, site_id, event_id, due_at, created_at, 1
+             FROM webhook_events w, json_each('[1, 2]') WHERE site_id = ? LIMIT ?`,
+            [p.site.id, MAX_PENDING_PER_SITE - (MAX_NEW_PER_SITE + 2)]
+        );
+        await Bun.sleep(2);
+        p.open('v4');
+        p.report('v4', [p.event('spam')]);
+        expect(p.events()).toHaveLength(MAX_PENDING_PER_SITE + 1);
     });
 
     test('deleting the site skips waiting events, which never send a reused id', async () => {

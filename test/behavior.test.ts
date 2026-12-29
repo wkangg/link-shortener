@@ -14,9 +14,9 @@ const UA =
 let pixel: Link;
 
 /** Opens a page as the script tag does; returns the id its events go to. */
-async function view(page: string): Promise<string> {
+async function view(page: string, slug = 'shop'): Promise<string> {
     const u = encodeURIComponent(`https://shop.example${page}`);
-    const res = await t.click(`/_/t/shop.js?u=${u}`, { 'user-agent': UA });
+    const res = await t.click(`/_/t/${slug}.js?u=${u}`, { 'user-agent': UA });
     return /\}\)\("([\w-]+)",/.exec(await res.text())?.[1] ?? '';
 }
 
@@ -180,11 +180,7 @@ describe('site behavior', () => {
             method: 'POST',
             body: JSON.stringify({ kind: 'pixel', title: 'Other', slug: 'other' })
         });
-        const res = await t.click(
-            `/_/t/other.js?u=${encodeURIComponent('https://shop.example/')}`,
-            { 'user-agent': UA }
-        );
-        const other = /\}\)\("([\w-]+)",/.exec(await res.text())?.[1] ?? '';
+        const other = await view('/', 'other');
         await report(other, 'payer', 1000, [['only_there']]);
         t.app.clicks.flush();
         expect(t.db.query(`SELECT 1 FROM events WHERE name = 'only_there'`).all()).toHaveLength(1);
