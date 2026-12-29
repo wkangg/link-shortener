@@ -48,7 +48,7 @@ import {
     REPORT_RECHECK_MS,
     type SiteEventEvent
 } from '../src/webhooks/payload.ts';
-import { generateSecret, sign } from '../src/webhooks/sign.ts';
+import { generateSecret, parseSecret, sign } from '../src/webhooks/sign.ts';
 import type { ResolveHost } from '../src/webhooks/url.ts';
 import { rawClick } from './helpers.ts';
 
@@ -99,8 +99,13 @@ describe('signing', () => {
         ).toBe('v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=');
     });
 
-    test('generated secrets are whsec_ and 32 bytes in base64', () => {
-        expect(generateSecret()).toMatch(/^whsec_[A-Za-z0-9+/]{43}=$/);
+    test('generated secrets parse; malformed ones throw', () => {
+        const secret = generateSecret();
+        expect(secret).toStartWith('whsec_');
+        expect(parseSecret(secret)).toHaveLength(32);
+        expect(() => parseSecret('nope')).toThrow();
+        expect(() => parseSecret('whsec_')).toThrow();
+        expect(() => parseSecret('whsec_c2hvcnQ=')).toThrow(/24 to 64 bytes/);
     });
 });
 
