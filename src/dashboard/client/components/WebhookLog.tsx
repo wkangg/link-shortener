@@ -29,7 +29,8 @@ function result(event: WebhookEventRow): string {
         event.error && event.error !== `HTTP ${event.httpStatus}` ? event.error : null
     ].filter(Boolean);
     if (event.status === 'pending' && event.attempts > 0) {
-        parts.push(`retrying ${formatRelative(event.dueAt)}`);
+        const soon = event.dueAt - Date.now() < 60_000;
+        parts.push(`retrying ${soon ? 'within a minute' : formatRelative(event.dueAt)}`);
     }
     return parts.join(' · ') || '—';
 }
