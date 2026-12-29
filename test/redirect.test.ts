@@ -445,7 +445,8 @@ describe('url helpers', () => {
         ['https://s.example/abc', '/abc', ''],
         ['https://s.example/abc?qr', '/abc', 'qr'],
         ['http://localhost:3000/a/b?x=1&y=2', '/a/b', 'x=1&y=2'],
-        ['https://s.example', '/', '']
+        ['https://s.example', '/', ''],
+        ['/abc?x=1', '/abc', 'x=1']
     ])('splitUrl(%s)', (url, path, query) => {
         expect(splitUrl(url)).toEqual([path, query]);
         expect(pathOf(url)).toBe(path);

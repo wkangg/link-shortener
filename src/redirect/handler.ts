@@ -74,10 +74,11 @@ function hostOf(url: string): string {
 
 /**
  * Splits an absolute request URL into path and query without allocating a URL
- * object. Request URLs from Bun.serve are always absolute (`http://host/path?q`).
+ * object. Request URLs from Bun.serve are absolute (`http://host/path?q`), or only the path
+ * without a valid Host header.
  */
 export function splitUrl(url: string): [path: string, query: string] {
-    const start = url.indexOf('/', url.indexOf('//') + 2);
+    const start = url.startsWith('/') ? 0 : url.indexOf('/', url.indexOf('//') + 2);
     if (start === -1) return ['/', ''];
     const q = url.indexOf('?', start);
     return q === -1 ? [url.slice(start), ''] : [url.slice(start, q), url.slice(q + 1)];
