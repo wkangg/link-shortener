@@ -4,7 +4,7 @@ const port = z.coerce.number().int().min(0).max(65535);
 const origin = z.url({ protocol: /^https?$/ }).transform(s => {
     // Paths are added to it, so it can't keep a query or fragment.
     const url = new URL(s);
-    return url.origin + url.pathname.replace(/\/+$/, '');
+    return url.origin + url.pathname.replaceAll(/\/+/g, '/').replace(/\/$/, '');
 });
 
 const schema = z.object({
