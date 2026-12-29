@@ -124,6 +124,16 @@ describe('chartTransition with a zoom', () => {
         expect(at(1).top).toBeCloseTo(33);
     });
 
+    test('new data eases into the same zoom', () => {
+        const zoom: Span = [DAY, 3 * DAY];
+        const before = settled(days(0, [1, 2, 3, 4, 5]), zoom);
+        const { at, moves } = chartTransition(before, days(0, [1, 2, 9, 4, 5]), zoom);
+        expect(moves).toBe(true);
+        expect(at(0).x).toEqual(zoom);
+        expect(at(1).x).toEqual(zoom);
+        expect(at(1).top).toBeCloseTo(9.9);
+    });
+
     test('zooming moves even when the y axis stays', () => {
         const data = days(0, [5, 5, 5, 5]);
         expect(chartTransition(settled(data), data, [DAY, 3 * DAY]).moves).toBe(true);
