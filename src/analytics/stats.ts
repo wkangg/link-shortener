@@ -451,11 +451,6 @@ export class Stats {
         };
     }
 
-    /** Raw clicks matching the query as CSV, newest first. For tests and small exports. */
-    csv(query: StatsQuery): string {
-        return [...this.csvPages(query)].join('');
-    }
-
     /**
      * The CSV in pieces: the header, then `pageSize` clicks at a time, each read with its
      * own short query (keyset-paged on ts, id). An export of any size neither holds the
