@@ -66,7 +66,8 @@ export function App() {
     }
     if (!config.data) return null;
 
-    const current = `/${path.split('/')[1]}`;
+    const detail = matchLinkPath(path);
+    const current = detail ? (detail.kind === 'pixel' ? '/pixels' : '/links') : path;
 
     return (
         <ConfigContext value={config.data}>
