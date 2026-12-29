@@ -74,11 +74,8 @@ export class StatsReader {
     }
 
     summary: Run<'summary'> = (...args) => this.#run('summary', args);
-    behavior: Run<'behavior'> = (...args) => this.#run('behavior', args);
-    funnel: Run<'funnel'> = (...args) => this.#run('funnel', args);
     timeseries: Run<'timeseries'> = (...args) => this.#run('timeseries', args);
     top: Run<'top'> = (...args) => this.#run('top', args);
-    suggest: Run<'suggest'> = (...args) => this.#run('suggest', args);
     history: Run<'history'> = (...args) => this.#run('history', args);
 
     csvPages(query: StatsQuery): Generator<string> {
