@@ -199,12 +199,26 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
     const isRowActive = (dim: string, row: TopRow) =>
         !(dim === 'link' && linkId !== undefined) && hasTerm(text, searchTerm(dim, row));
 
-    const toggles: Toggle[] = [
-        { label: 'Bots', on: bots, set: setBots },
-        { label: 'Scrapers', on: scrapers, set: setScrapers },
-        { label: 'Datacenter IPs', on: dc, set: setDc },
-        { label: 'VPN / relay', on: vpn, set: setVpn },
-        ...(reputation ? [{ label: 'Abusive IPs', on: abusive, set: setAbusive }] : [])
+    const toggles: (Toggle & { name: string; title?: string })[] = [
+        { label: 'Bots', name: 'bots', on: bots, set: setBots },
+        {
+            label: 'Scrapers',
+            name: 'scrapers',
+            title: "Scripts and headless browsers that don't say they're bots",
+            on: scrapers,
+            set: setScrapers
+        },
+        { label: 'Datacenter IPs', name: 'datacenter IPs', on: dc, set: setDc },
+        {
+            label: 'VPN / relay',
+            name: 'VPN / relay',
+            title: 'People on a VPN, Tor, iCloud Private Relay or Cloudflare WARP',
+            on: vpn,
+            set: setVpn
+        },
+        ...(reputation
+            ? [{ label: 'Abusive IPs', name: 'abusive IPs', on: abusive, set: setAbusive }]
+            : [])
     ];
 
     const exportUrl = `/api/export.csv?${params}`;
@@ -229,46 +243,16 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
                         ))}
                     </select>
                 </label>
-                <label className="checkbox">
-                    <input
-                        type="checkbox"
-                        checked={bots}
-                        onChange={e => setBots(e.target.checked)}
-                    />
-                    Include bots
-                </label>
-                <label
-                    className="checkbox"
-                    title="Scripts and headless browsers that don't say they're bots"
-                >
-                    <input
-                        type="checkbox"
-                        checked={scrapers}
-                        onChange={e => setScrapers(e.target.checked)}
-                    />
-                    Include scrapers
-                </label>
-                <label className="checkbox">
-                    <input type="checkbox" checked={dc} onChange={e => setDc(e.target.checked)} />
-                    Include datacenter IPs
-                </label>
-                <label
-                    className="checkbox"
-                    title="People on a VPN, Tor, iCloud Private Relay or Cloudflare WARP"
-                >
-                    <input type="checkbox" checked={vpn} onChange={e => setVpn(e.target.checked)} />
-                    Include VPN / relay
-                </label>
-                {reputation && (
-                    <label className="checkbox">
+                {toggles.map(t => (
+                    <label key={t.label} className="checkbox" title={t.title}>
                         <input
                             type="checkbox"
-                            checked={abusive}
-                            onChange={e => setAbusive(e.target.checked)}
+                            checked={t.on}
+                            onChange={e => t.set(e.target.checked)}
                         />
-                        Include abusive IPs
+                        Include {t.name}
                     </label>
-                )}
+                ))}
                 <FilterChips search={search} onChange={applySearch} fallback={rangeSelect} />
                 <a className="text-button export" href={exportUrl} download>
                     Export CSV
