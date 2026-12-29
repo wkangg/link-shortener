@@ -1,5 +1,5 @@
 const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
-const whole = new Intl.NumberFormat();
+export const whole = new Intl.NumberFormat();
 
 export const formatCount = (n: number) => (n >= 10_000 ? compact.format(n) : whole.format(n));
 
