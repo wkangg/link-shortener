@@ -452,8 +452,9 @@ export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }:
                             return;
                         }
                         e.preventDefault();
-                        const step = e.key === 'ArrowDown' ? 1 : -1;
-                        setActive((highlighted + step + suggestions.length) % suggestions.length);
+                        const next =
+                            e.key === 'ArrowDown' ? highlighted + 1 : Math.max(highlighted, 0) - 1;
+                        setActive((next + suggestions.length) % suggestions.length);
                     } else if (
                         shown &&
                         // Enter takes the highlighted suggestion. Tab completes only what's being
