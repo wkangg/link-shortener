@@ -1,5 +1,3 @@
-// The snippets a tracked site's pages embed (redirect/handler.ts serves them).
-
 /** The script tag a site's pages load (redirect/handler.ts serves and records it). */
 export function scriptSnippet(shortOrigin: string, slug: string): string {
     // The loader adds the page's URL and referrer, which the script's own request can't
