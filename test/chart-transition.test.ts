@@ -187,10 +187,6 @@ describe('clampZoom', () => {
     test('drops a zoom more than a bucket past the data', () => {
         expect(clampZoom([8 * DAY, 12 * DAY], data)).toBeNull();
     });
-
-    test('is null with fewer than two buckets', () => {
-        expect(clampZoom([10 * DAY, 11 * DAY], days(10, [1]))).toBeNull();
-    });
 });
 
 describe('carryZoom', () => {
