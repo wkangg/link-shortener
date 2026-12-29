@@ -225,7 +225,7 @@ export class LinkRepo {
             ...toLink(row, tags.get(row.id) ?? []),
             clicks: row.clicks,
             visitors: row.visitors,
-            spark: sparks.get(row.id) ?? Array.from({ length: SPARK_DAYS }, () => 0),
+            spark: sparks.get(row.id) ?? [],
             webhooks: webhooks.get(row.id) ?? []
         }));
         if (orderToken === undefined) return { links, total };
@@ -455,7 +455,7 @@ export class LinkRepo {
     }
 
     #sparklines(ids: number[], zone: { tz?: number; zone?: string }): Map<number, number[]> {
-        const out = new Map<number, number[]>();
+        const out = new Map(ids.map(id => [id, Array.from({ length: SPARK_DAYS }, () => 0)]));
         if (ids.length === 0) return out;
         const now = this.#now();
         const clock = new LocalClock(zone, now - (SPARK_DAYS + 1) * DAY, now + 1);
@@ -470,13 +470,9 @@ export class LinkRepo {
             )
             .all(...local.params, ...ids, clock.utc(firstDay * DAY), ...this.#shown.params);
         for (const row of rows) {
-            let spark = out.get(row.link_id);
-            if (!spark) {
-                spark = Array.from({ length: SPARK_DAYS }, () => 0);
-                out.set(row.link_id, spark);
-            }
+            const spark = out.get(row.link_id);
             const index = row.d - firstDay;
-            if (index >= 0 && index < SPARK_DAYS) spark[index] = row.n;
+            if (spark && index >= 0 && index < SPARK_DAYS) spark[index] = row.n;
         }
         return out;
     }
