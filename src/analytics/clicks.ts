@@ -132,7 +132,7 @@ const SIGNAL_COLUMNS = [
 export const EXPIRE_INTERVAL_MS = 60_000;
 /** Reverse DNS lookups in flight at once; clicks beyond it just get no hostname. */
 const MAX_LOOKUPS = 32;
-/** Wait before an IP is looked up again while lookups are busy: none after one failure, this much more for each further one. */
+/** While lookups are busy, an IP waits this much longer for each failure after its first. */
 const RETRY_STEP_MS = 10_000;
 const MAX_RETRY_WAIT_MS = 60_000;
 const MAX_HOSTNAMES = 5000;
