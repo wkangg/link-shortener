@@ -297,7 +297,6 @@ export class VpnLists {
 
     /** Refreshes now and then hourly (each list only when stale); `onChange` runs after a change. */
     start(onChange: () => unknown): void {
-        if (this.#timer) return;
         // Set from a change until `onChange` succeeds, so a failed reclassify is retried
         // next hour even though the lists are fresh by then.
         let pending = false;
