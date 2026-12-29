@@ -114,18 +114,6 @@ describe('signing', () => {
 });
 
 describe('payload', () => {
-    test("a pixel view's event says what recorded it", () => {
-        const { links, insertClick, read } = setup();
-        const pixel = links.create({ kind: 'pixel', title: 'Blog', slug: 'blog' });
-        const click = read(insertClick(pixel.id, { via: 'email' }));
-        if (!click?.slug || click.url === null) throw new Error('click not found');
-        const event = linkClickedEvent(
-            { ...click, slug: click.slug, url: click.url },
-            { shortOrigin: SHORT, includeIp: false, now: 0 }
-        );
-        expect(event.data.click.via).toBe('email');
-    });
-
     test('link.clicked carries the link, click and flags, without IP by default', () => {
         const { links, insertClick, read } = setup();
         const link = links.create({ url: 'https://example.com', slug: 'GitHub', tags: ['dev'] });
@@ -1969,7 +1957,7 @@ function sitePipeline(opts: Parameters<typeof pipeline>[0] = {}) {
     const p = pipeline(opts);
     const site = p.links.create({ kind: 'pixel', title: 'Shop', slug: 'shop', tags: ['store'] });
     const open = (view: string, extra: Partial<RawClick> = {}) =>
-        p.click(raw(site.id, { view, page: '/cart', ...extra }));
+        p.click(raw(site.id, { view, page: '/cart', via: 'script', ...extra }));
     let n = 0;
     const event = (name: string, extra: Partial<SiteEvent> = {}): SiteEvent => ({
         id: `e${n++}`,
@@ -2048,7 +2036,7 @@ describe('site event webhooks', () => {
                     currency: 'USD',
                     properties: { items: 2 }
                 },
-                click: { country: 'CA', city: 'Toronto', page: '/cart' }
+                click: { country: 'CA', city: 'Toronto', page: '/cart', via: 'script' }
             }
         });
         expect(body?.data.click).not.toHaveProperty('ip');
