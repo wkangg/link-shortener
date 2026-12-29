@@ -124,6 +124,12 @@ describe('chartTransition with a zoom', () => {
         expect(at(1).top).toBeCloseTo(33);
     });
 
+    test('zooming moves even when the y axis stays', () => {
+        const data = days(0, [5, 5, 5, 5]);
+        expect(chartTransition(settled(data), data, [DAY, 3 * DAY]).moves).toBe(true);
+        expect(chartTransition(settled(data), data, [0, 2 * DAY]).moves).toBe(true);
+    });
+
     test('the y axis counts where the lines cross the edges of the zoom', () => {
         const data = days(0, [0, 100]);
         // Halfway through the rise to 100, which is outside the zoom.
