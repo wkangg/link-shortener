@@ -898,6 +898,7 @@ describe('delivery', () => {
                 .query('UPDATE webhook_endpoints SET failing_since = ? WHERE id = ?')
                 .run(p.clock.now - AUTO_DISABLE_AFTER_MS, endpoint);
             p.deliverer.maintain();
+            p.deliverer.maintain(); // Nothing dropped this time.
             expect(p.endpoint(endpoint)?.enabled).toBe(1);
             p.replies.push(500);
             await p.deliverer.tick();

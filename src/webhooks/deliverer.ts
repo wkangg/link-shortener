@@ -141,10 +141,11 @@ export class WebhookDeliverer {
     #timer: ReturnType<typeof setInterval> | null = null;
     #stopping = false;
     /**
-     * Endpoints whose failed events the last maintenance dropped from a full queue. That can
-     * happen to every event before its last try, so their next failure counts as a last one.
+     * Endpoints that had failed events dropped from a full queue. That can happen to every event
+     * before its last try, so any failure counts as a last one until a delivery succeeds or an
+     * event does get its last try.
      */
-    #losingRetries = new Set<number>();
+    readonly #losingRetries = new Set<number>();
     #lastMaintenance = 0;
     #pausedUntil = 0;
     #sent = 0;
@@ -303,7 +304,7 @@ export class WebhookDeliverer {
                  RETURNING endpoint_id, attempts`
             )
             .all(now, this.#opts.maxPending, QUEUE_CAP_ERROR);
-        this.#losingRetries = new Set(dropped.filter(e => e.attempts > 0).map(e => e.endpoint_id));
+        for (const e of dropped) if (e.attempts > 0) this.#losingRetries.add(e.endpoint_id);
     }
 
     async #attempt(row: DueRow): Promise<Outcome['kind']> {
@@ -598,6 +599,7 @@ export class WebhookDeliverer {
                         )
                         .run(attempts, outcome.status, now, row.id, row.event_id);
                     if (changes === 0 || !updateFailureStreak) return;
+                    this.#losingRetries.delete(row.endpoint_id);
                     this.#db
                         .query(
                             'UPDATE webhook_endpoints SET failing_since = NULL WHERE id = ? AND failure_streak_revision = ?'
@@ -644,6 +646,7 @@ export class WebhookDeliverer {
                              RETURNING failing_since`
                         )
                         .get(now, row.endpoint_id, row.failure_streak_revision);
+                    if (delay === undefined) this.#losingRetries.delete(row.endpoint_id);
                     const retriesLeft =
                         delay !== undefined &&
                         changes > 0 &&
