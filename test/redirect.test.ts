@@ -938,18 +938,63 @@ describe('site tracking', () => {
         }
     );
 
-    test('a visitor who leaves before the probes start still reports', async () => {
-        const { get } = setup({ site1: SITE });
-        const js = await get(script()).text();
-        expect(js).toContain("addEventListener('pagehide',early)");
-        expect(js).toContain('partial:true');
+    /** Runs the served script on a loading page; `probing` once it has added the ad bait. */
+    async function loadingPage() {
+        const js = await setup({ site1: SITE }).get(script()).text();
+        const listeners = new Map<string, () => void>();
+        const idle: (() => void)[] = [];
+        const page = { reports: [] as unknown[], probing: false };
+        const document = {
+            readyState: 'loading',
+            visibilityState: 'visible',
+            addEventListener: noop,
+            createElement: () => ({ style: {} }),
+            body: { append: () => (page.probing = true) }
+        };
+        const requestIdleCallback = (fn: () => void) => idle.push(fn);
+        runInNewContext(js, {
+            window: { addEventListener: noop, requestIdleCallback },
+            document,
+            requestIdleCallback,
+            addEventListener: (name: string, fn: () => void) => listeners.set(name, fn),
+            requestAnimationFrame: noop,
+            setTimeout: noop,
+            crypto,
+            location: { hostname: 's.example', href: 'https://s.example/' },
+            navigator: {
+                sendBeacon: (_: string, body: string) => page.reports.push(JSON.parse(body))
+            }
+        });
+        return {
+            page,
+            leave: () => listeners.get('pagehide')?.(),
+            load() {
+                document.readyState = 'complete';
+                listeners.get('load')?.();
+            },
+            idle: () => idle.shift()?.()
+        };
+    }
+
+    test('a visitor who leaves before the probes start still reports, once', async () => {
+        const { page, leave, load, idle } = await loadingPage();
+        leave();
+        expect(page.reports).toEqual([{ t: expect.any(String), partial: true }]);
+        load();
+        idle();
+        leave();
+        expect(page.reports).toHaveLength(1);
+        expect(page.probing).toBe(false);
     });
 
-    test('the tracker waits for the page to load before probing', async () => {
-        const { get } = setup({ site1: SITE });
-        const js = await get(script()).text();
-        expect(js).toContain("addEventListener('load',r");
-        expect(js).toContain('requestIdleCallback');
+    test('the tracker waits for the page to load and the browser to idle before probing', async () => {
+        const { page, load, idle } = await loadingPage();
+        idle();
+        expect(page.probing).toBe(false);
+        load();
+        expect(page.probing).toBe(false);
+        idle();
+        expect(page.probing).toBe(true);
     });
 
     test('moving between pages of the site is not a referral', () => {
