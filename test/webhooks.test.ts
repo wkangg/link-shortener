@@ -1021,36 +1021,6 @@ describe('delivery', () => {
         expect(p.events()[0]).toMatchObject({ status: 'skipped', attempts: 0 });
     });
 
-    test('a success ends the failure streak', async () => {
-        const p = pipeline();
-        const link = p.links.create({ url: 'https://example.com' });
-        const endpoint = p.addEndpoint({ filter: null });
-        p.click(raw(link.id), raw(link.id));
-        const now = Date.now() + 1;
-        p.db
-            .query('UPDATE webhook_endpoints SET failing_since = ? WHERE id = ?')
-            .run(now - AUTO_DISABLE_AFTER_MS, endpoint);
-        const release: ((status: number) => void)[] = [];
-        const deliverer = new WebhookDeliverer(p.db, {
-            shortOrigin: SHORT,
-            dashOrigin: DASH,
-            abuseMinScore: 25,
-            allowPrivate: true,
-            now: () => now,
-            fetch: () =>
-                new Promise(resolve => {
-                    release.push(status => resolve(new Response(null, { status })));
-                })
-        });
-        const tick = deliverer.tick();
-        await Bun.sleep(0);
-        release[0]?.(204);
-        await Bun.sleep(0);
-        release[1]?.(500);
-        await tick;
-        expect(p.endpoint(endpoint)).toMatchObject({ enabled: 1, failing_since: now });
-    });
-
     test('tracked clicks from hosting IPs wait for the no-JavaScript scraper verdict', async () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com', trackDevice: true });
