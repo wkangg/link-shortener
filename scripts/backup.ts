@@ -4,10 +4,11 @@ import { Database } from 'bun:sqlite';
 import { mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 
-// Only blank ones count as unset, as in the app; other paths are used exactly as given.
-const setting = (name: string) => (process.env[name]?.trim() ? process.env[name] : undefined);
-const dbPath = setting('DB_PATH') ?? './data/links.db';
-const dir = setting('BACKUP_DIR') ?? path.join(path.dirname(dbPath), 'backups');
+// Trimmed, as SQLite does with the app's.
+const dbPath = process.env.DB_PATH?.trim() || './data/links.db';
+const dir = process.env.BACKUP_DIR?.trim()
+    ? process.env.BACKUP_DIR
+    : path.join(path.dirname(dbPath), 'backups');
 const retention = process.env.BACKUP_KEEP?.trim() || '14';
 const keep = Number(retention);
 if (!/^\d+$/.test(retention) || !Number.isSafeInteger(keep) || keep < 1) {
