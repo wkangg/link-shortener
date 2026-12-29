@@ -48,11 +48,7 @@ const BACKENDS: Record<string, string> = {
     D3D9: 'Direct3D 9',
     D3D11: 'Direct3D 11',
     D3D11on12: 'Direct3D 11 on 12',
-    D3D12: 'Direct3D 12',
-    OpenGL: 'OpenGL',
-    'OpenGL ES': 'OpenGL ES',
-    Metal: 'Metal',
-    Vulkan: 'Vulkan'
+    D3D12: 'Direct3D 12'
 };
 
 /**
@@ -173,7 +169,6 @@ const NAV_TYPES: Record<string, string> = {
 };
 
 const VISIBILITY: Record<string, string> = {
-    visible: 'visible',
     hidden: 'background tab',
     prerender: 'prerendered, not yet shown'
 };
