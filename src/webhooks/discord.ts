@@ -90,8 +90,7 @@ export function clickEmbed(event: LinkClickedEvent, dashOrigin: string): Discord
     ]);
     field('UTM', utm && plain(utm));
     if (click.qr) field('QR', 'Scanned');
-    // A deleted pixel reads as a link, but its view still knows what recorded it.
-    if (click.via || link.kind === 'pixel') {
+    if (link.kind === 'pixel') {
         field('Recorded by', click.via ? PIXEL_VIA_LABELS[click.via] : 'Unknown');
     }
     const flags = flagsOf(click);
