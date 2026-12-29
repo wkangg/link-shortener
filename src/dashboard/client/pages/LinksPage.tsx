@@ -401,6 +401,7 @@ function LinkRow({
     const copy = useCopy();
     const expired = isExpired(link.expiresAt, now);
     const site = link.kind === 'pixel';
+    const name = site ? link.slug : `${host}/${link.slug}`;
     return (
         <li className="link-row">
             {/* Covers the whole row; the buttons inside sit above it. */}
@@ -408,31 +409,23 @@ function LinkRow({
                 className="row-link"
                 href={linkPath(link)}
                 onClick={linkClick}
-                aria-label={site ? `Pixel ${link.slug} details` : `${host}/${link.slug} details`}
+                aria-label={site ? `Pixel ${name} details` : `${name} details`}
             />
             <div className="link-main">
-                {site ? (
-                    <button
-                        type="button"
-                        className="slug"
-                        title="Copy pixel id"
-                        onClick={() => void copy(link.slug, `Copied ${link.slug}`)}
-                    >
-                        {link.slug}
-                    </button>
-                ) : (
-                    <button
-                        type="button"
-                        className="slug"
-                        title="Copy short link"
-                        onClick={() =>
-                            void copy(`${shortOrigin}/${link.slug}`, `Copied ${host}/${link.slug}`)
-                        }
-                    >
-                        <span className="slug-host">{host}/</span>
-                        {link.slug}
-                    </button>
-                )}
+                <button
+                    type="button"
+                    className="slug"
+                    title={site ? 'Copy pixel id' : 'Copy short link'}
+                    onClick={() =>
+                        void copy(
+                            site ? link.slug : `${shortOrigin}/${link.slug}`,
+                            `Copied ${name}`
+                        )
+                    }
+                >
+                    {!site && <span className="slug-host">{host}/</span>}
+                    {link.slug}
+                </button>
                 {link.url ? (
                     <button
                         type="button"
