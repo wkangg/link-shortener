@@ -481,6 +481,32 @@ describe('dashboard keyboard focus', () => {
             STILL
         ));
 
+    test('keeps a link edit when text selection ends outside the dialog', () =>
+        withPage(
+            'dialog-drag',
+            async page => {
+                await createLink({ url: siteOrigin, slug: 'dragged' });
+                await page.goto(`${dashOrigin}/links/dragged`);
+                await page.getByRole('button', { name: 'Edit', exact: true }).click();
+                const dialog = page.getByRole('dialog');
+                const title = dialog.getByLabel('Title');
+                await title.fill('Unsaved');
+                const box = await title.boundingBox();
+                if (!box) throw new Error('The title field is not visible');
+                await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+                await page.mouse.down();
+                await page.mouse.move(5, box.y + box.height / 2, { steps: 5 });
+                await page.mouse.up();
+                await Bun.sleep(300); // Longer than closing takes.
+                expect(await title.inputValue()).toBe('Unsaved');
+
+                // A click that starts outside still closes it.
+                await page.mouse.click(5, 5);
+                await dialog.waitFor({ state: 'detached' });
+            },
+            STILL
+        ));
+
     test('follows a confirmation there and back', () =>
         withPage(
             'focus-confirm',

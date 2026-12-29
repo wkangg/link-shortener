@@ -42,6 +42,7 @@ export function Dialog({ title, onClose, children, wide = false, ref: handle }: 
     const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     // Set once we've closed it ourselves, so its later `close` event doesn't call onClose twice.
     const closedByUs = useRef(false);
+    const pressedOutside = useRef(false);
     // The parent's latest onClose: a close finishes up to CLOSE_MS later, and parents pass
     // a new arrow each render, so the timer shouldn't call the one from when it started.
     const onCloseRef = useRef(onClose);
@@ -114,8 +115,13 @@ export function Dialog({ title, onClose, children, wide = false, ref: handle }: 
                     onCloseRef.current();
                 }
             }}
+            // Outside the box. A press that began inside, like selecting a field's text and
+            // letting go past the edge, clicks the dialog too, and mustn't lose what was typed.
+            onPointerDown={event => {
+                pressedOutside.current = event.target === ref.current;
+            }}
             onClick={event => {
-                if (event.target === ref.current) close();
+                if (event.target === ref.current && pressedOutside.current) close();
             }}
         >
             <DialogCloseContext value={close}>
