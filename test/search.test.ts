@@ -48,7 +48,6 @@ const q = (search: string, overrides: Partial<StatsQuery> = {}): StatsQuery => (
     from: T,
     to: T + 24 * HOUR,
     tz: 0,
-    filters: [],
     q: search,
     ...overrides
 });

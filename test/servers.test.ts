@@ -7,16 +7,10 @@ const t = testApp();
 afterAll(() => t.close());
 
 describe('dashboard server', () => {
-    test('/healthz', async () => {
-        const res = await t.api('/healthz');
-        expect(res.status).toBe(200);
-        expect(await res.text()).toBe('ok');
-    });
-
     test('/api/health', async () => {
         const res = await t.api('/api/health');
         expect(res.status).toBe(200);
-        expect(await res.json()).toEqual({ ok: true, version: 'test', db: true });
+        expect(await res.text()).toBe('ok');
     });
 
     test('unknown /api routes return JSON 404, not the SPA', async () => {

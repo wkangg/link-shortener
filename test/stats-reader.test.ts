@@ -17,7 +17,6 @@ const q = (extra: Partial<StatsQuery> = {}): StatsQuery => ({
     from: 0,
     to: 10_000,
     tz: 0,
-    filters: [],
     ...extra
 });
 

@@ -142,7 +142,7 @@ describe('site behavior', () => {
         ];
         // A filter can match just the landing, just checkout, or both pages.
         for (const filter of [
-            '&f=utm_campaign:launch',
+            '&q=utm_campaign:=launch',
             '&q=page:=/cart%20session:=buyer',
             '&q=session:=buyer'
         ]) {

@@ -146,7 +146,9 @@ describe('links API + redirects + analytics, end to end', () => {
         const params = await t.get<TopResponse>(`/api/stats/top?dim=param:ref&${range()}`);
         expect(params.rows[0]?.value).toBe('ig');
 
-        const filtered = await t.get<SummaryResponse>(`/api/stats/summary?${range()}&f=country:CA`);
+        const filtered = await t.get<SummaryResponse>(
+            `/api/stats/summary?${range()}&q=country:=CA`
+        );
         expect(filtered.clicks).toBe(1);
 
         const list = await t.get<LinkListResponse>('/api/links?sort=clicks');
@@ -169,21 +171,16 @@ describe('links API + redirects + analytics, end to end', () => {
             bot: true
         });
         expect(history.clicks[1]).toMatchObject({ ip: '8.8.8.8', userAgent: SAFARI, qr: true });
-        expect(history.next).toBe(`${history.clicks[1]?.ts}_${history.clicks[1]?.id}`);
-        const older = await t.get<ClickHistoryResponse>(
-            `/api/stats/clicks?${range()}&bots=1&before=${history.next ?? ''}`
-        );
-        expect(older.clicks.map(c => c.ip)).toEqual(['9.9.9.9']);
-        expect(older.next).toBeNull();
         expect(history.total).toBe(3);
         const page2 = await t.get<ClickHistoryResponse>(
             `/api/stats/clicks?${range()}&bots=1&limit=2&offset=2`
         );
         expect(page2.clicks.map(c => c.ip)).toEqual(['9.9.9.9']);
-        expect(page2).toMatchObject({ next: null, total: 3 });
-        const byIp = await t.get<ClickHistoryResponse>(`/api/stats/clicks?${range()}&f=ip:9.9.9.9`);
+        expect(page2).toMatchObject({ total: 3 });
+        const byIp = await t.get<ClickHistoryResponse>(
+            `/api/stats/clicks?${range()}&q=ip:=9.9.9.9`
+        );
         expect(byIp.clicks).toHaveLength(1);
-        expect(await t.status(`/api/stats/clicks?${range()}&before=x`)).toBe(400);
 
         const csv = await t.api(`/api/export.csv?${range()}`);
         expect(csv.headers.get('content-type')).toContain('text/csv');
@@ -227,12 +224,10 @@ describe('links API + redirects + analytics, end to end', () => {
     test('bad stats queries are 400s', async () => {
         expect(await t.status('/api/stats/summary?from=10&to=5')).toBe(400);
         expect(await t.status(`/api/stats/top?dim=nope&${range()}`)).toBe(400);
-        expect(await t.status(`/api/stats/summary?${range()}&f=bogus:x`)).toBe(400);
-        for (const invalid of ['f=bogus:x', 'q=is:bogus']) {
-            const url = `/api/export.csv?${range()}&${invalid}`;
-            expect(await t.status(url)).toBe(400);
-            expect(await t.status(url, { method: 'HEAD' })).toBe(400);
-        }
+        expect(await t.status(`/api/stats/summary?${range()}&q=bogus:x`)).toBe(400);
+        const csv = `/api/export.csv?${range()}&q=is:bogus`;
+        expect(await t.status(csv)).toBe(400);
+        expect(await t.status(csv, { method: 'HEAD' })).toBe(400);
         expect(await t.status(`/api/stats/timeseries?${range()}&zone=America/Toronto`)).toBe(200);
         // A zone this server doesn't know falls back to the offset rather than failing the page.
         expect(await t.status(`/api/stats/timeseries?${range()}&zone=Etc/Unknown`)).toBe(200);
@@ -416,7 +411,7 @@ describe('detailed device tracking', () => {
         t.app.clicks.flush();
 
         const history = await t.get<ClickHistoryResponse>(
-            `/api/stats/clicks?${range()}&f=link:${link.id}&limit=1`
+            `/api/stats/clicks?${range()}&link=${link.id}&limit=1`
         );
         expect(history.clicks[0]).toMatchObject({
             slug: 'dev',

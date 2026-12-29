@@ -49,7 +49,6 @@ const COLUMNS = {
 
 type ColumnDimension = keyof typeof COLUMNS;
 
-const PARAM_KEY_RE = /^[\w.~-]{1,64}$/;
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
 
@@ -57,61 +56,9 @@ function isColumnDimension(dim: string): dim is ColumnDimension {
     return Object.hasOwn(COLUMNS, dim);
 }
 
-function paramPath(key: string): string {
-    if (!PARAM_KEY_RE.test(key)) throw new BadQueryError(`Invalid query parameter name: ${key}`);
-    return `$."${key}"`;
-}
-
 interface Condition {
     sql: string;
     params: Param[];
-}
-
-/** One `dim:value` filter as SQL. An empty value matches clicks without that field. */
-export function filterCondition(filter: string): { group: string; condition: Condition } {
-    const colon = filter.indexOf(':');
-    if (colon === -1) throw new BadQueryError(`Invalid filter: ${filter}`);
-    const dim = filter.slice(0, colon);
-    const value = filter.slice(colon + 1);
-
-    if (dim === 'link') {
-        const id = Number(value);
-        if (!Number.isInteger(id)) throw new BadQueryError(`Invalid link id: ${value}`);
-        return { group: dim, condition: { sql: 'c.link_id = ?', params: [id] } };
-    }
-    if (dim === 'qr') {
-        return {
-            group: dim,
-            condition: { sql: 'c.via_qr = ?', params: [value === 'QR' ? 1 : 0] }
-        };
-    }
-    if (dim === 'param') {
-        const eq = value.indexOf('=');
-        const key = eq === -1 ? value : value.slice(0, eq);
-        const path = paramPath(key);
-        return {
-            group: `param:${key}`,
-            condition:
-                eq === -1
-                    ? { sql: 'json_extract(c.query, ?) IS NOT NULL', params: [path] }
-                    : {
-                          // One row for a single value, or one for each in an array.
-                          sql: 'EXISTS (SELECT 1 FROM json_each(c.query, ?) p WHERE p.value = ?)',
-                          params: [path, value.slice(eq + 1)]
-                      }
-        };
-    }
-    if (isColumnDimension(dim)) {
-        const column = COLUMNS[dim];
-        return {
-            group: dim,
-            condition:
-                value === ''
-                    ? { sql: `${column} IS NULL`, params: [] }
-                    : { sql: `${column} = ?`, params: [value] }
-        };
-    }
-    throw new BadQueryError(`Unknown filter dimension: ${dim}`);
 }
 
 /** Default for `abuseMinScore`: matches ABUSEIPDB_MIN_SCORE's default. */
@@ -131,7 +78,7 @@ export function hiddenByDefault(abuseMinScore = ABUSE_MIN_SCORE) {
 }
 
 /**
- * WHERE clause for a query over [from, to). Filters on the same dimension are OR-ed.
+ * WHERE clause for a query over [from, to).
  * Bots, scrapers, datacenter IPs and IPs with an abuse score of `abuseMinScore` or
  * more are left out unless the query asks for them, or its search mentions them
  * (`is:bot`). VPN clicks are kept unless `vpn` is false; they don't count as
@@ -170,17 +117,6 @@ function conditions(query: StatsQuery, from: number, to: number, abuseMinScore: 
         params: [...params, ...kept.flatMap(c => c.params)]
     };
 
-    const groups = new Map<string, Condition[]>();
-    for (const filter of query.filters) {
-        const { group, condition } = filterCondition(filter);
-        const list = groups.get(group);
-        if (list) list.push(condition);
-        else groups.set(group, [condition]);
-    }
-    for (const conditions of groups.values()) {
-        parts.push(`(${conditions.map(c => c.sql).join(' OR ')})`);
-        params.push(...conditions.flatMap(c => c.params));
-    }
     if (search.condition) {
         parts.push(`(${search.condition.sql})`);
         params.push(...search.condition.params);
@@ -373,13 +309,11 @@ export class Stats {
 
     /**
      * Individual clicks matching the query, newest first, `limit` per page.
-     * Page with `offset` (page numbers, used by the dashboard), or keyset-page on
-     * (ts, id) by passing the previous page's `next` as `before` (stable for scripts).
-     * `total` is the number of clicks matching the query, ignoring `before`/`offset`.
+     * `total` is the number of clicks matching the query, ignoring `offset`.
      */
     history(
         query: StatsQuery,
-        opts: { limit?: number; before?: string; offset?: number } = {}
+        opts: { limit?: number; offset?: number } = {}
     ): ClickHistoryResponse {
         const where = this.#where(query);
         const limit = Math.min(Math.max(Math.trunc(opts.limit ?? 50), 1), 10_000);
@@ -390,17 +324,6 @@ export class Stats {
                     `SELECT COUNT(*) AS n FROM clicks c WHERE ${where.sql}`
                 )
                 .get(...where.params)?.n ?? 0;
-        const params: Param[] = [...where.params];
-        let sql = where.sql;
-        if (opts.before !== undefined) {
-            const cursor = /^(\d+)_(\d+)$/.exec(opts.before);
-            if (!cursor)
-                throw new BadQueryError('`before` must be a `next` value from a previous page');
-            const ts = Number(cursor[1]);
-            const id = Number(cursor[2]);
-            sql += ' AND (c.ts < ? OR (c.ts = ? AND c.id < ?))';
-            params.push(ts, ts, id);
-        }
         type Flags =
             | 'qr'
             | 'bot'
@@ -471,14 +394,11 @@ export class Stats {
                         c.biometrics, c.bluetooth, c.font_size AS fontSize, c.scrollbar,
                         c.outer_size AS outerSize, c.blocked_storage AS blockedStorage, c.partial
                  FROM clicks c LEFT JOIN links l ON l.id = c.link_id
-                 WHERE ${sql} ORDER BY c.ts DESC, c.id DESC LIMIT ? OFFSET ?`
+                 WHERE ${where.sql} ORDER BY c.ts DESC, c.id DESC LIMIT ? OFFSET ?`
             )
-            .all(...params, limit + 1, offset);
-        const more = rows.length > limit;
-        const page = more ? rows.slice(0, limit) : rows;
-        const last = page.at(-1);
+            .all(...where.params, limit, offset);
         return {
-            clicks: page.map(r => ({
+            clicks: rows.map(r => ({
                 ...r,
                 qr: r.qr === 1,
                 bot: r.bot === 1,
@@ -511,7 +431,6 @@ export class Stats {
                 fonts: fontNames(r.fonts),
                 settings: settingNames(r.settings)
             })),
-            next: more && last ? `${last.ts}_${last.id}` : null,
             total
         };
     }

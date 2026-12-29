@@ -11,7 +11,7 @@ import type { StatsQuery } from '../src/shared/types.ts';
 const db = openDatabase(':memory:');
 const stats = new Stats(db);
 const report = (overrides: Partial<StatsQuery> = {}) =>
-    stats.behavior({ link: 1, from: 10, to: 50, tz: 0, filters: [], ...overrides }).campaigns;
+    stats.behavior({ link: 1, from: 10, to: 50, tz: 0, ...overrides }).campaigns;
 const paid = (q: string, vpn = false) =>
     report({ link: 4, q, vpn }).flatMap(r => r.revenue.map(sale => sale.amount));
 
@@ -120,7 +120,7 @@ test('view dates and traffic exclusions still apply to orders after selecting se
     expect(report({ q, to: 51 })).toMatchObject([
         { buyers: 1, orders: 1, revenue: [{ amount: 500 }] }
     ]);
-    expect(report({ filters: ['source:X'] }).at(-1)).toMatchObject({ source: null, orders: 1 });
+    expect(report({ q: 'source:=X' }).at(-1)).toMatchObject({ source: null, orders: 1 });
 });
 
 test('ruling traffic out in the search leaves out its orders', () => {

@@ -11,7 +11,7 @@ import type { StatsQuery } from '../src/shared/types.ts';
 
 const HOUR = 3_600_000;
 const NOW = Date.UTC(2026, 10, 1, 9);
-const range: StatsQuery = { from: NOW - 6 * HOUR, to: NOW, filters: [], tz: 0 };
+const range: StatsQuery = { from: NOW - 6 * HOUR, to: NOW, tz: 0 };
 const noop = () => {};
 
 function sites() {
@@ -315,7 +315,7 @@ test('orders count once per pixel, revenue splits by currency and completions co
         ]
     });
     // A page selection hides the sale but must not make the visit abandoned.
-    const cart = { ...paid, filters: ['page:/cart'] };
+    const cart = { ...range, q: 'event:=checkout_completed page:=/cart' };
     expect(behavior(db, whereClause(cart), null, NOW).funnel).toEqual({
         sessions: 1,
         addedToCart: 1,
@@ -378,9 +378,9 @@ test('filters select the same views for totals, charts, top pages, visits, histo
         [{ q: 'is:bot' }, ['robot'], 1, 1],
         [{ q: 'event:=checkout_completed' }, ['checkout', 'landing'], 1, 1],
         [{ q: 'event:checkout_started -event:checkout_completed' }, ['left'], 1, 0],
-        [{ filters: ['country:CA', 'country:US', 'page:/left'] }, ['left'], 1, 0],
-        [{ filters: ['country:CA'], q: 'event:=checkout_completed' }, ['landing'], 1, 0],
-        [{ filters: ['country:FR'] }, [], 0, 0]
+        [{ q: 'country:=CA country:=US page:=/left' }, ['left'], 1, 0],
+        [{ q: 'country:=CA event:=checkout_completed' }, ['landing'], 1, 0],
+        [{ q: 'country:=FR' }, [], 0, 0]
     ];
     for (const [opts, names, visitors, completed] of cases) {
         const query = { ...base, ...opts };

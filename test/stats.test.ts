@@ -3,13 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import {
-    BadQueryError,
-    csvCell,
-    filterCondition,
-    Stats,
-    whereClause
-} from '../src/analytics/stats.ts';
+import { BadQueryError, csvCell, Stats, whereClause } from '../src/analytics/stats.ts';
 import { openDatabase } from '../src/db/client.ts';
 import type { StatsQuery } from '../src/shared/types.ts';
 
@@ -122,7 +116,6 @@ const q = (overrides: Partial<StatsQuery> = {}): StatsQuery => ({
     from: T0,
     to: T0 + 2 * DAY,
     tz: 0,
-    filters: [],
     ...overrides
 });
 
@@ -192,7 +185,6 @@ describe('top', () => {
         expect(rows[0]).toMatchObject({ clicks: 2, visitors: 1 });
         expect(rows[1]).toEqual({ value: null, label: 'Unknown', clicks: 2, visitors: 2 });
         expect(stats.summary(q({ q: 'isp:=examplenet' })).clicks).toBe(2);
-        expect(stats.summary(q({ filters: ['isp:examplenet'] })).clicks).toBe(2);
         expect(stats.summary(q({ q: '-has:isp' })).clicks).toBe(2);
     });
 
@@ -256,31 +248,18 @@ test('every value of a repeated parameter is counted, filtered and searched', ()
         ['red', 2],
         ['blue', 1]
     ]);
-    expect(clicks({ filters: ['param:tag=blue'] })).toBe(1);
+    expect(clicks({ q: 'query.tag:=blue' })).toBe(1);
     expect(clicks({ q: 'query.tag:=red' })).toBe(2);
     expect(clicks({ q: 'query.tag:lu' })).toBe(1);
     expect(clicks({ q: '-query.tag:=blue' })).toBe(1);
 });
 
 describe('filters', () => {
-    test('narrow every query; same-dimension filters are OR-ed', () => {
-        expect(stats.summary(q({ filters: ['country:CA'] })).clicks).toBe(3);
-        expect(stats.summary(q({ filters: ['country:CA', 'source:QR'] })).clicks).toBe(1);
-        expect(stats.summary(q({ filters: ['country:CA', 'country:US'] })).clicks).toBe(4);
-        expect(stats.summary(q({ filters: ['city:'] })).clicks).toBe(1);
-        expect(stats.summary(q({ filters: ['qr:QR'] })).clicks).toBe(1);
-        expect(stats.summary(q({ filters: ['param:ref=ig'] })).clicks).toBe(1);
-        expect(stats.summary(q({ filters: ['param:v'] })).clicks).toBe(1);
-        expect(stats.summary(q({ filters: ['param:e='] })).clicks).toBe(1);
+    test('match QR scans, missing fields and empty parameters, in totals and top lists', () => {
+        expect(stats.summary(q({ q: '-has:city' })).clicks).toBe(1);
+        expect(stats.summary(q({ q: 'is:qr' })).clicks).toBe(1);
         expect(stats.summary(q({ q: 'query.e:=""' })).clicks).toBe(1);
-        expect(stats.summary(q({ filters: ['link:1'] })).clicks).toBe(4);
-        expect(stats.top(q({ filters: ['os:iOS'] }), 'utm_campaign').rows[0]?.value).toBe('launch');
-    });
-
-    test('invalid filters throw', () => {
-        expect(() => filterCondition('nocolon')).toThrow(BadQueryError);
-        expect(() => filterCondition('evil:x')).toThrow(BadQueryError);
-        expect(() => filterCondition('link:abc')).toThrow(BadQueryError);
+        expect(stats.top(q({ q: 'os:=iOS' }), 'utm_campaign').rows[0]?.value).toBe('launch');
     });
 });
 
@@ -399,7 +378,6 @@ describe('datacenter and fingerprint', () => {
         from: T,
         to: T + DAY,
         tz: 0,
-        filters: [],
         ...overrides
     });
 
@@ -410,8 +388,7 @@ describe('datacenter and fingerprint', () => {
 
     test('fingerprint is a group-by and filter dimension', () => {
         expect(stats2.top(qq(), 'fingerprint').rows.find(r => r.value === 'fp1')?.clicks).toBe(2);
-        expect(stats2.summary(qq({ filters: ['fingerprint:fp1'] })).clicks).toBe(2);
-        expect(stats2.summary(qq({ filters: ['fingerprint:FP1'] })).clicks).toBe(0);
+        expect(stats2.summary(qq({ q: 'fp:=fp1' })).clicks).toBe(2);
     });
 
     test('exact fingerprint search ignores case and reads history in index order', () => {
@@ -441,7 +418,7 @@ describe("what recorded a pixel's view", () => {
     const db3 = openDatabase(':memory:');
     const stats3 = new Stats(db3);
     const T = Date.UTC(2026, 0, 1);
-    const qv = (filters: string[] = []): StatsQuery => ({ from: T, to: T + DAY, tz: 0, filters });
+    const qv = (): StatsQuery => ({ from: T, to: T + DAY, tz: 0 });
     const search = (q: string) => stats3.summary({ ...qv(), q }).clicks;
 
     beforeAll(() => {
@@ -479,7 +456,7 @@ describe("what recorded a pixel's view", () => {
     });
 
     test('can be searched and is in history and the CSV', () => {
-        expect(stats3.summary(qv(['via:email'])).clicks).toBe(1);
+        expect(search('via:email')).toBe(1);
         expect(stats3.history(qv()).clicks.map(c => c.via)).toEqual([
             null,
             'noscript',

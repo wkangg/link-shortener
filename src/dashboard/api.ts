@@ -10,13 +10,12 @@ import { z } from 'zod/v4';
 
 import type { StatsReader } from '../analytics/stats-reader.ts';
 import { BadQueryError, whereClause } from '../analytics/stats.ts';
-import { copyDatabase, databaseInfo, pingDatabase } from '../db/client.ts';
+import { copyDatabase, databaseInfo } from '../db/client.ts';
 import { EVENT_NAME_RE, MAX_FUNNEL_STEPS } from '../shared/events.ts';
 import type {
     AboutResponse,
     ApiError,
     ConfigResponse,
-    HealthResponse,
     StatsQuery,
     WebhookSecretResponse
 } from '../shared/types.ts';
@@ -237,7 +236,6 @@ function parseStatsQuery(url: URL): StatsQuery {
         scrapers,
         vpn,
         abusive,
-        filters: url.searchParams.getAll('f'),
         ...(zone !== undefined && { zone }),
         ...(link !== undefined && { link }),
         ...(q && { q })
@@ -283,7 +281,7 @@ function parseListQuery(req: Request): ListOptions {
     };
 }
 
-/** /api/* routes for Bun.serve's `routes` table. Everything except health needs auth. */
+/** /api/* routes for Bun.serve's `routes` table. Everything needs auth. */
 export function apiRoutes(deps: ApiDeps) {
     const { links, webhooks, stats, schemas } = deps;
     const dashOrigin = new URL(deps.dashOrigin).origin;
@@ -327,14 +325,6 @@ export function apiRoutes(deps: ApiDeps) {
     }
 
     return {
-        '/api/health': {
-            GET: () => {
-                const db = pingDatabase(deps.db);
-                const body: HealthResponse = { ok: db, version: deps.version, db };
-                return json(body, db ? 200 : 503);
-            }
-        },
-
         '/api/config': {
             GET: guard(() => {
                 const body: ConfigResponse = {
@@ -483,12 +473,10 @@ export function apiRoutes(deps: ApiDeps) {
             GET: guard(async req => {
                 const url = new URL(req.url);
                 const p = url.searchParams;
-                const before = p.get('before') ?? undefined;
                 return json(
                     await stats.for(req.signal).history(parseStatsQuery(url), {
                         limit: numberParam(p, 'limit', 50),
-                        offset: numberParam(p, 'offset', 0),
-                        ...(before !== undefined && { before })
+                        offset: numberParam(p, 'offset', 0)
                     })
                 );
             })

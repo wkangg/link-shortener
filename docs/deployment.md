@@ -50,7 +50,7 @@ docker run -d \
 ```
 
 1. Route your short domain to container port **3000** and your dashboard domain to port **3001**.
-2. Keep the persistent volume mounted at **`/data`** across deployments. The Docker health check calls `/healthz` on the dashboard port.
+2. Keep the persistent volume mounted at **`/data`** across deployments. The Docker health check calls `/api/health` on the dashboard port.
 3. Schedule `bun run backup` daily inside the container using cron or your platform's scheduled jobs.
 
 ## Restore a backup
@@ -73,7 +73,7 @@ With dependencies installed, run `bun --no-env-file --no-install test ./test/rec
     ```
 
 4. **Before startup**, account for writes since the snapshot. Pending webhooks may already have reached their recipients. Confirm that receivers [deduplicate by `webhook-id`](./webhooks.md#delivery) or reconcile pending IDs against delivery records. For endpoints without deduplication, including Discord, mark only confirmed deliveries as `skipped` with `finished_at` in Unix milliseconds on the offline copy. Keep the app stopped if delivery is uncertain and replay would be unsafe.
-5. Set `DB_PATH` to the verified copy, ensure the app can write to the file and directory, then start the release that made the backup or a compatible newer one. Check `/healthz` and a known link before reopening traffic. If validation or migration fails, keep traffic off and retry from an intact backup in another fresh directory.
+5. Set `DB_PATH` to the verified copy, ensure the app can write to the file and directory, then start the release that made the backup or a compatible newer one. Check `/api/health` and a known link before reopening traffic. If validation or migration fails, keep traffic off and retry from an intact backup in another fresh directory.
 6. Point the backup job at the same `DB_PATH` and confirm `BACKUP_DIR`. It defaults to a `backups` directory beside the new database. Resume the schedule and verify the next snapshot.
 
 ## Cloudflare
