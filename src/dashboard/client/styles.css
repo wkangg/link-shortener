@@ -2069,13 +2069,6 @@ button.badge {
     font-size: 0.8rem;
 }
 
-.confirm {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    flex-wrap: wrap;
-}
-
 .qr-layout {
     display: grid;
     grid-template-columns: 13rem 1fr;

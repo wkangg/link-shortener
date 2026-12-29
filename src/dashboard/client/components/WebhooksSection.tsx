@@ -253,7 +253,7 @@ function WebhookRow(props: WebhookRowProps) {
                 .
             </p>
             {confirm ? (
-                <span className="confirm">
+                <span className="button-row">
                     {confirm === 'delete'
                         ? 'Delete this webhook and its delivery log?'
                         : 'Make a new secret? The current one stops working right away.'}

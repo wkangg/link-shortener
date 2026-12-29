@@ -344,7 +344,7 @@ export function LinkEditor({
                 )}
                 <div className="button-row spread">
                     {confirmDelete ? (
-                        <span className="confirm">
+                        <span className="button-row">
                             {site
                                 ? 'Delete this pixel and all its views?'
                                 : 'Delete this link and all its clicks?'}
