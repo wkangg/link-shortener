@@ -104,8 +104,8 @@ describe('VpnLists', () => {
         expect(lists.lookup('104.28.1.7')).toBe('Cloudflare WARP');
         expect(lists.lookup('2a09:bac1::5')).toBe('Cloudflare WARP');
         expect(lists.lookup('8.8.8.8')).toBeNull();
-        // The line without commas is skipped, not read as 172.224.226.0/2.
-        expect(lists.lookup('130.0.0.1')).toBeNull();
+        // The line without commas is skipped, neither read as a /2 nor as written.
+        expect(lists.lookup('172.224.226.1')).toBeNull();
 
         // Fresh lists aren't fetched again, and a restart reads them from the database.
         expect(await lists.refresh()).toBe(false);
