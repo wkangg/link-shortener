@@ -545,7 +545,7 @@ describe('delivery', () => {
         expect(p.events()[0]).toMatchObject({ status: 'delivered' });
     });
 
-    test('only Discord endpoints with IP sharing enabled get the ISP in embeds', async () => {
+    test('only endpoints with IP sharing enabled get the ISP, in JSON and in embeds', async () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com' });
         const discord = 'https://discord.com/api/webhooks';
@@ -558,10 +558,19 @@ describe('delivery', () => {
                 includeIp
             });
         }
+        p.addEndpoint({ filter: null, includeIp: true });
         p.click(raw(link.id));
         p.db.run("UPDATE clicks SET isp = 'A_B Telecom'");
         p.clock.now = Date.now() + 1;
         await p.deliverer.tick();
+
+        const standard = p.requests.find(r => r.url === 'https://hooks.example/in');
+        const body = JSON.parse(standard?.body ?? '{}') as LinkClickedEvent;
+        expect(body.data.click).toMatchObject({
+            ip: '203.0.113.5',
+            isp: 'A_B Telecom',
+            userAgent: SAFARI
+        });
 
         const fields = (id: number) =>
             embedsOf(p.requests.find(r => r.url === `${discord}/${id}/x`)?.body)[0]?.fields;
