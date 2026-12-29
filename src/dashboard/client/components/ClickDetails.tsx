@@ -529,10 +529,7 @@ export function ClickDetails({ c }: { c: ClickHistoryRow }) {
                         ['Usable', c.display && usable(c.display)],
                         ['Window', c.viewport?.replace('x', '×')],
                         ['Orientation', c.orientation?.split('-')[0]],
-                        [
-                            'Monitors',
-                            c.multiMonitor === null ? null : c.multiMonitor ? 'several' : 'one'
-                        ],
+                        ['Monitors', yesNo(c.multiMonitor, 'several', 'one')],
                         ['Color', gamut && `${gamut}${f?.hdr ? ' · HDR' : ''}`],
                         [
                             'Input',
@@ -701,8 +698,8 @@ export function ClickDetails({ c }: { c: ClickHistoryRow }) {
                     title="Privacy & hashes"
                     rows={[
                         ['Settings', settings(c)],
-                        ['Private', c.incognito === null ? null : c.incognito ? 'yes' : 'no'],
-                        ['Ad blocker', c.adBlocker === null ? null : c.adBlocker ? 'yes' : 'no'],
+                        ['Private', yesNo(c.incognito)],
+                        ['Ad blocker', yesNo(c.adBlocker)],
                         ['Permissions', c.permissions && permissions(c.permissions)],
                         [
                             'Storage',
