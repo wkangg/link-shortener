@@ -56,8 +56,6 @@ A `link.clicked` event looks like this:
             "city": "Toronto",
             "source": "X",
             "referrerHost": "t.co",
-            "page": null,
-            "via": null,
             "qr": false,
             "device": "mobile",
             "browser": "Safari",
