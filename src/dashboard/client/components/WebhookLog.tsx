@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 import { eventName } from '../../../shared/events.ts';
 import type { WebhookEndpoint, WebhookEventRow } from '../../../shared/types.ts';
-import { api, ApiRequestError } from '../api.ts';
+import { api, errorMessage } from '../api.ts';
 import { formatDateTime, formatRelative } from '../format.ts';
 import { useApi } from '../useApi.ts';
 import { Dialog } from './Dialog.tsx';
@@ -55,7 +55,7 @@ export function WebhookLog({
             toast.show('Queued to send again');
             setVersion(v => v + 1);
         } catch (error) {
-            toast.show(error instanceof ApiRequestError ? error.message : String(error));
+            toast.show(errorMessage(error));
         }
     };
 

@@ -1,7 +1,7 @@
 import { type FormEvent, useRef, useState } from 'react';
 
 import type { Link, RedirectType, TrackMode } from '../../../shared/types.ts';
-import { api, ApiRequestError } from '../api.ts';
+import { api, ApiRequestError, errorMessage } from '../api.ts';
 import { hostOf } from '../format.ts';
 import { BusyButton } from './BusyButton.tsx';
 import { Dialog, DialogClose, type DialogHandle } from './Dialog.tsx';
@@ -139,7 +139,7 @@ export function LinkEditor({
                 }
                 setErrors(fieldErrors);
             } else {
-                setErrors({ form: String(error) });
+                setErrors({ form: errorMessage(error) });
             }
         } finally {
             onSavingChange(false);

@@ -35,6 +35,10 @@ export class ApiRequestError extends Error {
     }
 }
 
+/** What to show for something caught. */
+export const errorMessage = (error: unknown) =>
+    error instanceof Error ? error.message : String(error);
+
 async function request<T>(
     method: string,
     path: string,

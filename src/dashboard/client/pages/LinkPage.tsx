@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { linkPath } from '../../../shared/linkPath.ts';
 import type { LinkKind } from '../../../shared/types.ts';
-import { api, ApiRequestError } from '../api.ts';
+import { api, ApiRequestError, errorMessage } from '../api.ts';
 import { Analytics } from '../components/Analytics.tsx';
 import { LinkActions } from '../components/LinkActions.tsx';
 import { LinkWebhooks } from '../components/LinkWebhooks.tsx';
@@ -85,7 +85,7 @@ export function LinkPage({
         try {
             await api.updateLink(link.id, { archived: !link.archived });
         } catch (error) {
-            toast.show(error instanceof ApiRequestError ? error.message : String(error));
+            toast.show(errorMessage(error));
             return;
         }
         toast.show(
