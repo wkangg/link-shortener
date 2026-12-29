@@ -93,7 +93,7 @@ export function testApp(
     };
 }
 
-/** A click as the redirect server records it, with everything not given left blank. */
+/** A click as the redirect server records it, with defaults for everything not given. */
 export function rawClick(fields: Partial<RawClick>): RawClick {
     return {
         linkId: 1,

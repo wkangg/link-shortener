@@ -206,7 +206,7 @@ describe('csv', () => {
         expect([...stats.csvPages(query, 3)].join('')).toBe(whole);
     });
 
-    test('a click written after the header is sent is left out too', () => {
+    test('a click written after the header is sent is left out', () => {
         const whole = stats.csv(q());
         const pages = stats.csvPages(q(), 1);
         const parts = [pages.next().value];
