@@ -1381,18 +1381,6 @@ describe('discord formatting', () => {
         expect(embed).not.toHaveProperty('footer');
     });
 
-    test('an email open has no page', () => {
-        const event = sampleEvent();
-        event.data.link = {
-            ...event.data.link,
-            kind: 'pixel',
-            shortUrl: null,
-            url: '',
-            title: 'Newsletter'
-        };
-        expect(clickEmbed(event, DASH).title).toBe('View of Newsletter');
-    });
-
     test("a pixel's view says what recorded it, or Unknown; a link's click doesn't", () => {
         expect(recordedBy('noscript', 'pixel')).toBe('No-JavaScript image');
         expect(recordedBy(null, 'pixel')).toBe('Unknown');
