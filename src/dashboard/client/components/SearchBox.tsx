@@ -138,16 +138,16 @@ function topLevelTerms(search: string): string[] | null {
 
 /**
  * How the search reads a term, so `Country:=ca` and `os:="iOS"` match `country:=CA` and
- * `os:=iOS`. Values ignore case like the server's NOCASE and LIKE, which fold only A–Z;
- * query parameter keys keep theirs (they're in `field`).
+ * `os:=iOS`, and `slug:` matches `link:`. Values ignore case like the server's NOCASE and
+ * LIKE, which fold only A–Z; query parameter keys keep theirs (they're in `field`).
  */
-function parsedTerm(text: string, resolveAlias = false): string {
+function parsedTerm(text: string): string {
     return JSON.stringify(
         tokenize(text).map(token => {
             if ('op' in token) return token;
             let { field, value } = token;
             value = value.replaceAll(/[A-Z]/g, c => c.toLowerCase());
-            if (resolveAlias && field !== null) {
+            if (field !== null) {
                 field = CLICK_DIALECT.aliases?.[field] ?? field.replace(/^param\./, 'query.');
                 if (field === 'is' || field === 'has')
                     value = CLICK_DIALECT.aliases?.[value] ?? value;
@@ -171,12 +171,12 @@ function reverseTerm(search: string, term: string): string {
     const runs = searchAndRuns(current);
     if (!runs) return withTerm(search, inverse);
 
-    const originalKey = parsedTerm(term, true);
-    const inverseKey = parsedTerm(inverse, true);
+    const originalKey = parsedTerm(term);
+    const inverseKey = parsedTerm(inverse);
     const terms = runs.flatMap((terms, run) =>
         terms.map(span => {
             const text = current.slice(span.start, span.end);
-            return { ...span, run, text, key: parsedTerm(text, true) };
+            return { ...span, run, text, key: parsedTerm(text) };
         })
     );
     const hasOriginal = terms.some(({ key }) => key === originalKey);

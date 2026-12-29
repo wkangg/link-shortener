@@ -408,6 +408,11 @@ describe('second review', () => {
         expect(hasTerm('-country:=CA', 'country:=CA')).toBe(false);
     });
 
+    test('a term typed with another name for its field is the same term', () => {
+        expect(hasTerm('slug:=promo', 'link:=promo')).toBe(true);
+        expect(toggleTerm('os:ios ref:=x.com', 'referrer:=x.com')).toBe('os:ios');
+    });
+
     test('shift-click toggles the opposite of a row filter', () => {
         const search = 'is:qr';
         const term = 'isp:="Example ISP"';
