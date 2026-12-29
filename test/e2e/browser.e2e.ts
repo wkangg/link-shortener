@@ -506,6 +506,25 @@ describe('dashboard keyboard focus', () => {
             STILL
         ));
 
+    test('a bookmarklet link that is still being created leaves the next page alone', () =>
+        withPage(
+            'bookmarklet-away',
+            async page => {
+                await page.route('**/api/links', async route => {
+                    await Bun.sleep(300);
+                    await route.continue();
+                });
+                await page.goto(`${dashOrigin}/links?new=${encodeURIComponent(siteOrigin)}`);
+                const created = page.waitForResponse(res => res.request().method() === 'POST');
+                await page.getByRole('button', { name: 'Shorten' }).click();
+                await page.getByRole('link', { name: 'Settings' }).click();
+                await created;
+                await Bun.sleep(100);
+                expect(new URL(page.url()).pathname).toBe('/settings');
+            },
+            STILL
+        ));
+
     test('shows why a tag was refused', () =>
         withPage(
             'refused-tag',

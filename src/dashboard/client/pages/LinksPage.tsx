@@ -143,7 +143,8 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
                 shortOrigin={shortOrigin}
                 initialUrl={initialUrl}
                 onCreated={() => {
-                    if (initialUrl) navigate('/links', true);
+                    // Unless another page was opened meanwhile.
+                    if (initialUrl && location.pathname === '/links') navigate('/links', true);
                     refresh();
                 }}
             />
