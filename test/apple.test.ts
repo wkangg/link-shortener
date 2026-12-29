@@ -9,7 +9,7 @@ import {
 import { ClickBuffer } from '../src/analytics/clicks.ts';
 import { parseUserAgent } from '../src/analytics/ua.ts';
 import { openDatabase } from '../src/db/client.ts';
-import type { RawClick } from '../src/shared/types.ts';
+import { rawClick } from './helpers.ts';
 
 const SAFARI_17 =
     'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
@@ -119,31 +119,7 @@ describe('model', () => {
     });
 });
 
-const click = (ua: string, token: string | null): RawClick => ({
-    linkId: 1,
-    ts: Date.now(),
-    url: 'https://example.com/',
-    ip: '192.0.2.1',
-    ua,
-    referrer: '',
-    country: '',
-    region: '',
-    city: '',
-    continent: '',
-    regionCode: '',
-    postalCode: '',
-    metroCode: '',
-    ray: '',
-    asn: '',
-    asOrg: '',
-    qr: false,
-    query: '',
-    language: '',
-    timezone: '',
-    token,
-    latitude: '',
-    longitude: ''
-});
+const click = (ua: string, token: string | null) => rawClick({ ua, token });
 
 function setup() {
     const db = openDatabase(':memory:');

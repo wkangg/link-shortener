@@ -10,7 +10,7 @@ import { ClickBuffer } from '../src/analytics/clicks.ts';
 import { whereClause } from '../src/analytics/stats.ts';
 import { RangeSet, VpnLists } from '../src/analytics/vpn.ts';
 import { openDatabase } from '../src/db/client.ts';
-import type { RawClick } from '../src/shared/types.ts';
+import { rawClick } from './helpers.ts';
 
 const NOW = 1_700_000_000_000;
 
@@ -353,31 +353,14 @@ describe('ClickClassifier', () => {
     });
 });
 
-const tokenClick = (token: string, ts: number): RawClick => ({
-    linkId: 1,
-    ts,
-    url: 'https://e.x',
-    ip: token === 'old' ? '198.51.100.20' : '192.0.2.44',
-    ua: CHROME,
-    referrer: '',
-    country: '',
-    region: '',
-    city: '',
-    continent: '',
-    regionCode: '',
-    postalCode: '',
-    metroCode: '',
-    ray: '',
-    asn: '',
-    asOrg: '',
-    qr: false,
-    query: '',
-    language: 'en-US',
-    timezone: '',
-    token,
-    latitude: '',
-    longitude: ''
-});
+const tokenClick = (token: string, ts: number) =>
+    rawClick({
+        ts,
+        ip: token === 'old' ? '198.51.100.20' : '192.0.2.44',
+        ua: CHROME,
+        language: 'en-US',
+        token
+    });
 
 describe('ClickBuffer classification', () => {
     test('early batch writes agree with reclassification and skip deleted links', () => {

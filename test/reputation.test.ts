@@ -11,7 +11,8 @@ import {
 } from '../src/analytics/reputation.ts';
 import { Stats } from '../src/analytics/stats.ts';
 import { openDatabase } from '../src/db/client.ts';
-import type { RawClick, StatsQuery } from '../src/shared/types.ts';
+import type { StatsQuery } from '../src/shared/types.ts';
+import { rawClick } from './helpers.ts';
 
 const T0 = Date.UTC(2026, 9, 10, 12);
 const HOUR = 3_600_000;
@@ -34,31 +35,13 @@ const REPUTATIONS: Record<string, Reputation> = {
 /** Resolves once pending lookups (resolved promises) and their callbacks have run. */
 const settle = () => Bun.sleep(5);
 
-const click = (ip: string, ts = T0): RawClick => ({
-    linkId: 1,
-    ts,
-    url: 'https://a.com',
-    ip,
-    ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0 Safari/537.36',
-    referrer: '',
-    country: 'CA',
-    region: '',
-    city: '',
-    continent: '',
-    regionCode: '',
-    postalCode: '',
-    metroCode: '',
-    ray: '',
-    asn: '',
-    asOrg: '',
-    qr: false,
-    query: '',
-    language: '',
-    timezone: '',
-    token: null,
-    latitude: '',
-    longitude: ''
-});
+const click = (ip: string, ts = T0) =>
+    rawClick({
+        ts,
+        ip,
+        ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0 Safari/537.36',
+        country: 'CA'
+    });
 
 function setup(opts: { dailyLimit?: number; now?: () => number; reverseDns?: ReverseDns } = {}) {
     const db = openDatabase(':memory:');

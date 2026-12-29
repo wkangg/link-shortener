@@ -49,6 +49,7 @@ import {
 } from '../src/webhooks/payload.ts';
 import { generateSecret, parseSecret, sign, signedHeaders } from '../src/webhooks/sign.ts';
 import type { ResolveHost } from '../src/webhooks/url.ts';
+import { rawClick } from './helpers.ts';
 
 const SHORT = 'https://s.example';
 const DASH = 'https://dash.example';
@@ -212,34 +213,19 @@ describe('OS version', () => {
 const SAFARI =
     'Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1';
 
-function raw(linkId: number, extra: Partial<RawClick> = {}): RawClick {
-    return {
+const raw = (linkId: number, extra: Partial<RawClick> = {}) =>
+    rawClick({
         linkId,
-        ts: Date.now(),
         url: 'https://example.com',
         ip: '203.0.113.5',
         ua: SAFARI,
-        referrer: '',
         country: 'CA',
         region: 'Ontario',
         city: 'Toronto',
-        continent: '',
-        regionCode: '',
-        postalCode: '',
-        metroCode: '',
-        ray: '',
-        asn: '',
-        asOrg: '',
-        qr: false,
-        query: '',
         language: 'en-CA',
         timezone: 'America/Toronto',
-        latitude: '',
-        longitude: '',
-        token: null,
         ...extra
-    };
-}
+    });
 
 interface EndpointFields {
     kind?: 'standard' | 'discord';

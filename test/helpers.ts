@@ -3,6 +3,7 @@ import { startApp } from '../src/app.ts';
 import { loadConfig } from '../src/config.ts';
 import type { Identity } from '../src/dashboard/auth.ts';
 import { openDatabase } from '../src/db/client.ts';
+import type { RawClick } from '../src/shared/types.ts';
 import type { WebhookFetch } from '../src/webhooks/deliverer.ts';
 
 export const DASH = 'https://dash.example';
@@ -87,5 +88,35 @@ export function testApp(
             await app.stop();
             db.close();
         }
+    };
+}
+
+/** A click as the redirect server records it, with everything not given left blank. */
+export function rawClick(fields: Partial<RawClick>): RawClick {
+    return {
+        linkId: 1,
+        ts: Date.now(),
+        url: 'https://example.com/',
+        ip: '192.0.2.1',
+        ua: '',
+        referrer: '',
+        country: '',
+        region: '',
+        city: '',
+        continent: '',
+        regionCode: '',
+        postalCode: '',
+        metroCode: '',
+        ray: '',
+        asn: '',
+        asOrg: '',
+        qr: false,
+        query: '',
+        language: '',
+        timezone: '',
+        latitude: '',
+        longitude: '',
+        token: null,
+        ...fields
     };
 }

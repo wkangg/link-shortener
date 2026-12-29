@@ -4,7 +4,7 @@ import { type DeviceSignals, enrichClick, parseSignals } from '../src/analytics/
 import { deriveSource, referrerHost, sourceForHost } from '../src/analytics/source.ts';
 import { parseUserAgent } from '../src/analytics/ua.ts';
 import { fixUtf8ReadAsLatin1 } from '../src/shared/text.ts';
-import type { RawClick } from '../src/shared/types.ts';
+import { rawClick } from './helpers.ts';
 
 const IPHONE =
     'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
@@ -12,31 +12,14 @@ const CHROME_WIN =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
 const SLACKBOT = 'Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)';
 
-const base: RawClick = {
-    linkId: 1,
+const base = rawClick({
     ts: Date.UTC(2026, 9, 15, 12),
-    url: 'https://example.com/',
     ip: '1.2.3.4',
     ua: CHROME_WIN,
-    referrer: '',
     country: 'CA',
     region: 'Ontario',
-    city: 'Toronto',
-    continent: '',
-    regionCode: '',
-    postalCode: '',
-    metroCode: '',
-    ray: '',
-    asn: '',
-    asOrg: '',
-    qr: false,
-    query: '',
-    language: '',
-    timezone: '',
-    token: null,
-    latitude: '',
-    longitude: ''
-};
+    city: 'Toronto'
+});
 const opts = { shortHost: 's.example', salt: 'salt' };
 
 describe('header encoding', () => {
