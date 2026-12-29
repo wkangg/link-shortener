@@ -32,33 +32,24 @@ describe('Cloudflare Access authentication', () => {
     test('accepts a valid token from the header or the cookie', async () => {
         const { authenticate, sign } = await setup();
         const token = await sign({ email: 'me@example.com' });
-        expect(await authenticate(req({ 'cf-access-jwt-assertion': token }))).toEqual({
-            subject: 'me@example.com'
-        });
-        expect(await authenticate(req({ cookie: `a=b; CF_Authorization=${token}` }))).toEqual({
-            subject: 'me@example.com'
-        });
-    });
-
-    test('service tokens identify by common name', async () => {
-        const { authenticate, sign } = await setup();
-        const token = await sign({ common_name: 'client-id.access' });
-        expect(await authenticate(req({ 'cf-access-jwt-assertion': token }))).toEqual({
-            subject: 'client-id.access'
-        });
+        expect(await authenticate(req({ 'cf-access-jwt-assertion': token }))).toBe(true);
+        expect(await authenticate(req({ cookie: `a=b; CF_Authorization=${token}` }))).toBe(true);
+        // A service token names a client instead of a person.
+        const service = await sign({ common_name: 'client-id.access' });
+        expect(await authenticate(req({ 'cf-access-jwt-assertion': service }))).toBe(true);
     });
 
     test('rejects missing, forged, wrong-audience and wrong-issuer tokens', async () => {
         const { authenticate, sign } = await setup();
         const other = await setup();
-        expect(await authenticate(req({}))).toBeNull();
-        expect(await authenticate(req({ 'cf-access-jwt-assertion': 'garbage' }))).toBeNull();
+        expect(await authenticate(req({}))).toBe(false);
+        expect(await authenticate(req({ 'cf-access-jwt-assertion': 'garbage' }))).toBe(false);
         const forged = await other.sign({ email: 'x@example.com' });
-        expect(await authenticate(req({ 'cf-access-jwt-assertion': forged }))).toBeNull();
+        expect(await authenticate(req({ 'cf-access-jwt-assertion': forged }))).toBe(false);
         const wrongAud = await sign({ email: 'x' }, { aud: 'other' });
-        expect(await authenticate(req({ 'cf-access-jwt-assertion': wrongAud }))).toBeNull();
+        expect(await authenticate(req({ 'cf-access-jwt-assertion': wrongAud }))).toBe(false);
         const wrongIss = await sign({ email: 'x' }, { iss: 'https://evil.cloudflareaccess.com' });
-        expect(await authenticate(req({ 'cf-access-jwt-assertion': wrongIss }))).toBeNull();
+        expect(await authenticate(req({ 'cf-access-jwt-assertion': wrongIss }))).toBe(false);
     });
 
     test('no config allows only local, private-network and Tailscale peers', async () => {
@@ -71,10 +62,10 @@ describe('Cloudflare Access authentication', () => {
             '100.101.102.103',
             'fd7a:115c:a1e0::1'
         ]) {
-            expect(await local(req({}), ip)).toEqual({ subject: 'local-dev' });
+            expect(await local(req({}), ip)).toBe(true);
         }
         for (const ip of ['203.0.113.9', '2001:db8::1', ''])
-            expect(await local(req({}), ip)).toBeNull();
+            expect(await local(req({}), ip)).toBe(false);
     });
 
     test('no config refuses what a tunnel or proxy passes on, though it connects locally', async () => {
@@ -85,7 +76,7 @@ describe('Cloudflare Access authentication', () => {
             { 'x-real-ip': '203.0.113.9' },
             { forwarded: 'for=203.0.113.9' }
         ]) {
-            expect(await local(req(headers), '127.0.0.1')).toBeNull();
+            expect(await local(req(headers), '127.0.0.1')).toBe(false);
         }
     });
 });

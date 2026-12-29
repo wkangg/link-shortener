@@ -2,13 +2,8 @@ import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose';
 
 import { isPrivateIp } from '../shared/ip.ts';
 
-export interface Identity {
-    /** Email for a person; the service token's client ID for a machine. */
-    subject: string;
-}
-
-/** `peerIp` is the address of the connection itself (not a forwarded header). */
-export type Authenticate = (req: Request, peerIp?: string) => Promise<Identity | null>;
+/** Whether to let the request in. `peerIp` is the address of the connection itself (not a forwarded header). */
+export type Authenticate = (req: Request, peerIp?: string) => Promise<boolean>;
 
 /** Headers that proxies and tunnels add to a request they pass on. */
 const FORWARDED_HEADERS = ['forwarded', 'x-forwarded-for', 'x-real-ip', 'cf-connecting-ip'];
@@ -37,8 +32,6 @@ export function createAuthenticator(
         return (req, peerIp) =>
             Promise.resolve(
                 isPrivateIp(peerIp ?? '') && !FORWARDED_HEADERS.some(h => req.headers.has(h))
-                    ? { subject: 'local-dev' }
-                    : null
             );
     }
 
@@ -47,22 +40,16 @@ export function createAuthenticator(
 
     return async req => {
         const token = req.headers.get('cf-access-jwt-assertion') ?? cookie(req, 'CF_Authorization');
-        if (!token) return null;
+        if (!token) return false;
         try {
-            const { payload } = await jwtVerify(token, jwks, {
+            await jwtVerify(token, jwks, {
                 issuer,
                 audience: config.aud,
                 algorithms: ['RS256']
             });
-            const subject =
-                typeof payload.email === 'string'
-                    ? payload.email
-                    : typeof payload.common_name === 'string'
-                      ? payload.common_name
-                      : (payload.sub ?? 'unknown');
-            return { subject };
+            return true;
         } catch {
-            return null;
+            return false;
         }
     };
 }

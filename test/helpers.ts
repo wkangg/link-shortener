@@ -3,7 +3,6 @@ import type { Database } from 'bun:sqlite';
 import type { CheckIp } from '../src/analytics/reputation.ts';
 import { startApp } from '../src/app.ts';
 import { loadConfig } from '../src/config.ts';
-import type { Identity } from '../src/dashboard/auth.ts';
 import { openDatabase } from '../src/db/client.ts';
 import type { RawClick } from '../src/shared/types.ts';
 import type { WebhookFetch } from '../src/webhooks/deliverer.ts';
@@ -34,12 +33,12 @@ export function testApp(
         VISITOR_SALT: 'test-salt-test-salt',
         ...opts.env
     });
-    const auth: { identity: Identity | null } = { identity: { subject: 'me@example.com' } };
+    const auth = { signedIn: true };
     const app = startApp({
         config,
         db,
         version: 'test',
-        authenticate: () => Promise.resolve(auth.identity),
+        authenticate: () => Promise.resolve(auth.signedIn),
         flushIntervalMs: 60_000,
         reverseDns: null,
         checkIp: opts.checkIp ?? null,

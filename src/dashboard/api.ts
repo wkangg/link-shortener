@@ -294,8 +294,9 @@ export function apiRoutes(deps: ApiDeps) {
                     (deps.dev === true && isOwnAddress(origin, host));
                 if (!allowed) return error('Cross-origin request', 403);
             }
-            const identity = await deps.authenticate(req, server.requestIP(req)?.address ?? '');
-            if (!identity) return error('Not signed in through Cloudflare Access', 401);
+            const peerIp = server.requestIP(req)?.address ?? '';
+            if (!(await deps.authenticate(req, peerIp)))
+                return error('Not signed in through Cloudflare Access', 401);
             try {
                 return await handler(req, server);
             } catch (error_) {

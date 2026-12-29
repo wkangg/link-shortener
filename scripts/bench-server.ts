@@ -13,7 +13,7 @@ const app = startApp({
     config: loadConfig({ NODE_ENV: 'test', SHORT_PORT: '0', DASH_PORT: '0' }),
     db,
     version: 'bench',
-    authenticate: () => Promise.resolve(null),
+    authenticate: () => Promise.resolve(false),
     reverseDns: null,
     fetchText: null
 });
