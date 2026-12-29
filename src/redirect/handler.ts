@@ -410,8 +410,9 @@ function interstitial(
 }
 
 function redirect(location: string, status: number): Response {
-    // Legacy destinations can still contain Unicode when there was no query to merge.
-    if (/[^\p{ASCII}]/u.test(location)) location = URL.parse(location)?.href ?? location;
+    // Older destinations can still contain Unicode or control characters when there was no
+    // query to merge.
+    if (/[^ -~]/.test(location)) location = URL.parse(location)?.href ?? location;
     return new Response(null, {
         status,
         headers: { Location: location, 'Cache-Control': NO_STORE }

@@ -182,6 +182,12 @@ describe('link validation', () => {
         expect(parsed.tags).toEqual(['work', 'side']);
     });
 
+    test('control characters in a URL are encoded', () => {
+        expect(create.parse({ url: 'https://x.com/a\u{0}b\u{1F}c' }).url).toBe(
+            'https://x.com/a%00b%1Fc'
+        );
+    });
+
     test('rejects bad input', () => {
         expect(create.safeParse({ url: 'ftp://x.com' }).success).toBe(false);
         expect(create.safeParse({ url: 'https://s.example/loop' }).success).toBe(false);

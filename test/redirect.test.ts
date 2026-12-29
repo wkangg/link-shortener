@@ -560,6 +560,11 @@ describe('redirect handler', () => {
         expect(get('/p').status).toBe(301);
     });
 
+    test('control characters in a stored destination are encoded', () => {
+        const { get } = setup({ nul: { ...LINK, url: 'https://example.com/a\u{0}b' } });
+        expect(get('/nul').headers.get('location')).toBe('https://example.com/a%00b');
+    });
+
     test('HEAD redirects but is not counted', () => {
         const { get, recorded } = setup({ abc: LINK });
         expect(get('/abc', { method: 'HEAD' }).status).toBe(302);
