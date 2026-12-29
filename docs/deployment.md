@@ -29,7 +29,7 @@ All settings are environment variables. Copy [`.env.example`](../.env.example) t
 | `ABUSEIPDB_DAILY_LIMIT` | `1000`                      | Maximum lookups per day (the free plan allows 1,000)                                                                          |
 | `EVENTS_KEY`            | none                        | Lets your sites' servers report purchases (16+ characters). See [Sessions and events](./site-tracking.md#sessions-and-events) |
 | `STATS_WORKERS`         | one per spare core, up to 4 | Most dashboard stats queries to run at once. In a container with a CPU limit, set it to one less than the limit (at least 1)  |
-| `BACKUP_DIR`            | `/data/backups`             | Where `bun run backup` writes                                                                                                 |
+| `BACKUP_DIR`            | `backups` beside `DB_PATH`  | Where `bun run backup` writes (`/data/backups` in the Docker image)                                                           |
 | `BACKUP_KEEP`           | `14`                        | Number of backups to keep                                                                                                     |
 
 With AbuseIPDB on, each IP is checked at most once a week. Clicks from the last 30 days are checked at startup and every 6 hours, busiest IPs first.
