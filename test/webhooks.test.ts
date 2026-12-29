@@ -1318,6 +1318,17 @@ function bigEvent(): LinkClickedEvent {
     return e;
 }
 
+/** The text Discord counts toward its limit for a message. */
+const textOf = (message: DiscordMessage) =>
+    message.embeds
+        .flatMap(e => [
+            e.title,
+            e.description,
+            e.footer?.text,
+            ...(e.fields ?? []).flatMap(f => [f.name, f.value])
+        ])
+        .join('');
+
 describe('discord formatting', () => {
     test('recognizes and masks Discord webhook URLs', () => {
         expect(isDiscordWebhookUrl(DISCORD_URL)).toBe(true);
@@ -1460,15 +1471,7 @@ describe('discord formatting', () => {
 
     test('a batch stays inside the 6000 characters Discord allows per message', () => {
         const message = activityMessage(Array.from({ length: 10 }, bigEvent), DASH);
-        const text = message.embeds
-            .flatMap(e => [
-                e.title,
-                e.description,
-                e.footer?.text,
-                ...(e.fields ?? []).flatMap(f => [f.name, f.value])
-            ])
-            .join('');
-        expect(text.length).toBeLessThanOrEqual(6000);
+        expect(textOf(message).length).toBeLessThanOrEqual(6000);
 
         // Every click is either shown or counted in the summary.
         const [summary, ...clicks] = message.embeds;
@@ -1494,15 +1497,7 @@ describe('discord formatting', () => {
         e.data.link.shortUrl = `https://s.example/${'s'.repeat(300)}`;
         e.data.link.title = long;
         const message = activityMessage([e], DASH);
-        const text = message.embeds
-            .flatMap(m => [
-                m.title,
-                m.description,
-                m.footer?.text,
-                ...(m.fields ?? []).flatMap(f => [f.name, f.value])
-            ])
-            .join('');
-        expect(text.length).toBeLessThanOrEqual(6000);
+        expect(textOf(message).length).toBeLessThanOrEqual(6000);
     });
 
     test('a long summary gives way when it and one click are over the limit', () => {
@@ -1523,15 +1518,7 @@ describe('discord formatting', () => {
             return e;
         });
         const message = activityMessage(events, DASH);
-        const text = message.embeds
-            .flatMap(e => [
-                e.title,
-                e.description,
-                e.footer?.text,
-                ...(e.fields ?? []).flatMap(f => [f.name, f.value])
-            ])
-            .join('');
-        expect(text.length).toBeLessThanOrEqual(6000);
+        expect(textOf(message).length).toBeLessThanOrEqual(6000);
         expect(message.embeds).toHaveLength(2);
         expect(message.embeds[0]?.title).toBe('+159 more clicks');
     });
