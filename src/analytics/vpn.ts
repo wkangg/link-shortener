@@ -226,7 +226,6 @@ export class VpnLists {
     readonly #lists = new Map<string, { ranges: RangeSet; fetchedAt: number }>();
     readonly #upsert;
     #timer: ReturnType<typeof setInterval> | null = null;
-    #refreshing: Promise<boolean> | null = null;
     readonly #stopped = new AbortController();
 
     constructor(db: Database, opts: VpnListsOptions = {}) {
@@ -260,14 +259,7 @@ export class VpnLists {
     }
 
     /** Downloads lists older than their max age. Resolves to whether any list changed. */
-    refresh(): Promise<boolean> {
-        this.#refreshing ??= this.#refresh().finally(() => {
-            this.#refreshing = null;
-        });
-        return this.#refreshing;
-    }
-
-    async #refresh(): Promise<boolean> {
+    async refresh(): Promise<boolean> {
         const fetch = this.#fetch;
         if (!fetch) return false;
         const { signal } = this.#stopped;
