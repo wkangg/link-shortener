@@ -1614,9 +1614,10 @@ describe('discord delivery', () => {
     test('a 429 waits for retry_after and does not count as an attempt', async () => {
         const p = discordPipeline();
         p.click(raw(p.link.id));
-        p.replies.push(() => {
+        p.replies.push(async () => {
+            await Bun.sleep(0); // The reply comes after the request has started.
             p.clock.now += 5000;
-            return Promise.resolve(Response.json({ retry_after: 30 }, { status: 429 }));
+            return Response.json({ retry_after: 30 }, { status: 429 });
         });
         await p.deliverer.tick();
         expect(p.events()[0]).toMatchObject({ status: 'pending', attempts: 0 });
@@ -1821,13 +1822,14 @@ describe('discord delivery', () => {
         const p = discordPipeline();
         p.click(raw(p.link.id));
         const replacement = 'https://discord.com/api/webhooks/123456789/new-token';
-        p.replies.push(() => {
+        p.replies.push(async () => {
+            await Bun.sleep(0); // The reply comes after the request has started.
             p.db.run('UPDATE webhook_endpoints SET url = ? WHERE id = ?', [
                 replacement,
                 p.endpointId
             ]);
             p.clock.now += 5000;
-            return Promise.resolve(Response.json({ retry_after: 30 }, { status: 429 }));
+            return Response.json({ retry_after: 30 }, { status: 429 });
         });
         await p.deliverer.tick();
 
