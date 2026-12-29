@@ -1,4 +1,4 @@
-import { describe, expect, setSystemTime, spyOn, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 
 import { ClickBuffer, type ReverseDns } from '../src/analytics/clicks.ts';
 import { backfillDatacenterHostnames } from '../src/analytics/datacenter.ts';
@@ -472,8 +472,9 @@ describe('hostnames', () => {
             }
         });
         t.reputation.stop();
+        const clock = spyOn(performance, 'now');
         const visitAt = async (seconds: number) => {
-            setSystemTime(T0 + seconds * 1000);
+            clock.mockReturnValue(seconds * 1000);
             lookups = [];
             for (const ip of [...broken, HOME]) t.clicks.push(click(ip));
             t.clicks.flush();
@@ -488,7 +489,7 @@ describe('hostnames', () => {
             expect(await visitAt(2)).toEqual([...broken.slice(0, 16), HOME]);
             expect(await visitAt(12)).toEqual(broken);
         } finally {
-            setSystemTime();
+            clock.mockRestore();
         }
     });
 });

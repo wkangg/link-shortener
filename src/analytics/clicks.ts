@@ -520,7 +520,7 @@ export class ClickBuffer implements ClickSink {
         const failed = this.#failedLookups.get(ip);
         // With slots to spare, waiting would only lose hostnames.
         const busy = this.#lookups.size >= MAX_LOOKUPS / 2;
-        if (busy && failed && Date.now() < failed.retryAt) return;
+        if (busy && failed && performance.now() < failed.retryAt) return;
         const ids = [id];
         this.#lookups.set(ip, ids);
         void reverseDns(ip)
@@ -537,7 +537,7 @@ export class ClickBuffer implements ClickSink {
                     const failures = (failed?.failures ?? 0) + 1;
                     const wait = Math.min((failures - 1) * RETRY_STEP_MS, MAX_RETRY_WAIT_MS);
                     if (this.#failedLookups.size >= MAX_HOSTNAMES) this.#failedLookups.clear();
-                    this.#failedLookups.set(ip, { failures, retryAt: Date.now() + wait });
+                    this.#failedLookups.set(ip, { failures, retryAt: performance.now() + wait });
                 }
             )
             .finally(() => this.#lookups.delete(ip));
