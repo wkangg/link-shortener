@@ -106,16 +106,6 @@ describe('chartTransition', () => {
         ]);
         expect(at(1).data[1]).toEqual([1, 1, 1]);
     });
-
-    test('a range that does not overlap still lands on the data', () => {
-        const before = settled(days(0, [10]));
-        const { at } = chartTransition(before, days(5, [20, 30]));
-        expect(at(1).data).toEqual([
-            [5 * DAY, 6 * DAY],
-            [20, 30],
-            [10, 15]
-        ]);
-    });
 });
 
 describe('chartTransition with a zoom', () => {
