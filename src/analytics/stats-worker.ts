@@ -11,14 +11,13 @@ declare const self: Worker;
 export type StatsMethod =
     'summary' | 'behavior' | 'funnel' | 'timeseries' | 'top' | 'suggest' | 'history';
 export type StatsInit = { file: string; abuseMinScore: number };
-export type StatsRequest = { id: number } & (
-    { method: StatsMethod; args: unknown[] } | { method: 'linkPage'; args: [ListOptions, string] }
-);
+export type StatsRequest =
+    { method: StatsMethod; args: unknown[] } | { method: 'linkPage'; args: [ListOptions, string] };
 /** A query's answer, or `stopped` once the connection is closed. */
 export type StatsReply =
     | 'stopped'
-    | { id: number; ok: true; value: unknown }
-    | { id: number; ok: false; message: string; badQuery: boolean; linkOrderChanged?: boolean };
+    | { ok: true; value: unknown }
+    | { ok: false; message: string; badQuery: boolean; linkOrderChanged?: boolean };
 
 let db: Database | null = null;
 let stats: Stats | null = null;
@@ -33,7 +32,7 @@ self.addEventListener('message', (event: MessageEvent<StatsInit | StatsRequest |
         self.postMessage('stopped');
         return;
     }
-    if (!('id' in data)) {
+    if (!('method' in data)) {
         db = new Database(data.file, { readonly: true, strict: true });
         tuneReads(db);
         stats = new Stats(db, { abuseMinScore: data.abuseMinScore });
@@ -58,10 +57,9 @@ self.addEventListener('message', (event: MessageEvent<StatsInit | StatsRequest |
             const s = stats;
             value = db.transaction(() => method.apply(s, data.args))();
         }
-        reply = { id: data.id, ok: true, value };
+        reply = { ok: true, value };
     } catch (error) {
         reply = {
-            id: data.id,
             ok: false,
             message: error instanceof Error ? error.message : String(error),
             badQuery: error instanceof BadQueryError,

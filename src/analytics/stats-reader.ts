@@ -56,7 +56,6 @@ export class StatsReader {
     readonly #queue: Job[] = [];
     #closed = false;
     #drained: PromiseWithResolvers<void> | null = null;
-    #next = 0;
 
     constructor(db: Database, opts: StatsReaderOptions) {
         this.#stats = new Stats(db, opts);
@@ -86,10 +85,7 @@ export class StatsReader {
     async linkPage(links: LinkRepo, opts: ListOptions, token: string, signal: AbortSignal) {
         if (this.#closed) throw new Error('Stats are shut down');
         if (!this.#init) return links.list(opts, token);
-        return this.#enqueue<LinkListResponse>(
-            { id: this.#next++, method: 'linkPage', args: [opts, token] },
-            signal
-        );
+        return this.#enqueue<LinkListResponse>({ method: 'linkPage', args: [opts, token] }, signal);
     }
 
     /**
@@ -138,7 +134,7 @@ export class StatsReader {
                 return Promise.reject(error);
             }
         }
-        return this.#enqueue<ReturnType<Stats[M]>>({ id: this.#next++, method, args }, signal);
+        return this.#enqueue<ReturnType<Stats[M]>>({ method, args }, signal);
     }
 
     #enqueue<T>(request: StatsRequest, signal: AbortSignal | undefined): Promise<T> {
@@ -193,7 +189,7 @@ export class StatsReader {
             }
             const job = slot.job;
             slot.job = null;
-            if (job?.request.id === reply.id) {
+            if (job) {
                 if (reply.ok) job.reply.resolve(reply.value);
                 else if (reply.linkOrderChanged) job.reply.reject(new LinkOrderChangedError());
                 else if (reply.badQuery) job.reply.reject(new BadQueryError(reply.message));
