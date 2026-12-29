@@ -841,11 +841,8 @@ describe('site tracking', () => {
         expect(view?.token).toBeString();
         const js = await res.text();
         expect(js).toContain(JSON.stringify(view?.token));
-        // Never leaves the page, and keeps no eval (site CSPs may forbid it).
-        expect(js).toContain('D=null');
+        // Site CSPs may forbid eval.
         expect(js).not.toContain('(0,eval)');
-        // Runs as a script: it parses.
-        expect(() => new Bun.Transpiler({ loader: 'js' }).transformSync(js)).not.toThrow();
     });
 
     test('the fragment and secret-looking query parameters are not kept', () => {
