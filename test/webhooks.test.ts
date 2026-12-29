@@ -110,6 +110,18 @@ describe('signing', () => {
 });
 
 describe('payload', () => {
+    test("a pixel view's event says what recorded it", () => {
+        const { links, insertClick, read } = setup();
+        const pixel = links.create({ kind: 'pixel', title: 'Blog', slug: 'blog' });
+        const click = read(insertClick(pixel.id, { via: 'email' }));
+        if (!click?.slug || click.url === null) throw new Error('click not found');
+        const event = linkClickedEvent(
+            { ...click, slug: click.slug, url: click.url },
+            { shortOrigin: SHORT, includeIp: false, now: 0 }
+        );
+        expect(event.data.click.via).toBe('email');
+    });
+
     test('link.clicked carries the link, click and flags, without IP by default', () => {
         const { links, insertClick, read } = setup();
         const link = links.create({ url: 'https://example.com', slug: 'GitHub', tags: ['dev'] });
@@ -117,7 +129,6 @@ describe('payload', () => {
             utm_campaign: 'oct',
             vpn: 'Tor',
             via_qr: 1,
-            via: 'email',
             isp: 'Rogers'
         });
         const click = read(id);
@@ -148,7 +159,7 @@ describe('payload', () => {
                     source: 'X',
                     referrerHost: 't.co',
                     page: null,
-                    via: 'email',
+                    via: null,
                     qr: true,
                     device: 'mobile',
                     browser: 'Safari',
