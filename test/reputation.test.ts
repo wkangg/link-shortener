@@ -484,7 +484,8 @@ describe('hostnames', () => {
             expect(await visitAt(0)).toEqual(broken);
             // The first retry doesn't wait.
             expect(await visitAt(1)).toEqual(broken);
-            expect(await visitAt(2)).toEqual([HOME]);
+            // Now they wait while half the lookups are busy.
+            expect(await visitAt(2)).toEqual([...broken.slice(0, 16), HOME]);
             expect(await visitAt(12)).toEqual(broken);
         } finally {
             setSystemTime();
