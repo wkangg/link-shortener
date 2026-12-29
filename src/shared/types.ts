@@ -141,7 +141,6 @@ export const DIMENSIONS = [
 export type Dimension = (typeof DIMENSIONS)[number];
 
 export interface SuggestResponse {
-    field: string;
     /** Most common first. */
     values: { value: string; clicks: number }[];
 }

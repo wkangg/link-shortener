@@ -454,7 +454,6 @@ export class Stats {
             .all(...where.params, likePattern(text), Math.min(Math.max(limit, 1), 50));
         // REAL columns come back as "8.0".
         return {
-            field,
             values: rows.map(r => ({ ...r, value: r.value.replace(/^(-?\d+)\.0$/, '$1') }))
         };
     }
