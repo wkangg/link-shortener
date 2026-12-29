@@ -350,15 +350,7 @@ export class ClickBuffer implements ClickSink {
         }
         const now = Date.now();
         const expire = now - this.#lastExpiry >= EXPIRE_INTERVAL_MS;
-        if (
-            this.#pending.length === 0 &&
-            this.#signals.length === 0 &&
-            this.#events.length === 0 &&
-            this.#hostnames.length === 0 &&
-            !expire
-        ) {
-            return 0;
-        }
+        if (this.pending === 0 && !expire) return 0;
         const batch = this.#pending;
         const signals = this.#signals;
         const events = this.#events;
