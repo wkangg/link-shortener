@@ -1,13 +1,4 @@
-import {
-    Fragment,
-    memo,
-    useCallback,
-    useEffect,
-    useLayoutEffect,
-    useMemo,
-    useRef,
-    useState
-} from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { isPrivateIp } from '../../../shared/ip.ts';
 import type { ClickHistoryRow } from '../../../shared/types.ts';
@@ -28,13 +19,7 @@ import { clickSyntax, exactTerm, SearchBox } from './SearchBox.tsx';
 
 /** "All" still pages, just in very large pages, so a huge history can't freeze the tab. */
 const ALL = 10_000;
-const PAGE_SIZES = [
-    { value: 25, label: '25' },
-    { value: 50, label: '50' },
-    { value: 100, label: '100' },
-    { value: 250, label: '250' },
-    { value: ALL, label: 'All' }
-] as const;
+const PAGE_SIZES = [25, 50, 100, 250, ALL];
 const DEFAULT_SIZE = 50;
 const NO_CLICKS: ClickHistoryRow[] = [];
 /** Rows shown at once while the page animates; enough to fill the screen. */
@@ -45,7 +30,7 @@ const SIZE_KEY = 'clickHistory.pageSize';
 function savedSize(): number {
     try {
         const saved = Number(localStorage.getItem(SIZE_KEY));
-        return PAGE_SIZES.some(s => s.value === saved) ? saved : DEFAULT_SIZE;
+        return PAGE_SIZES.includes(saved) ? saved : DEFAULT_SIZE;
     } catch {
         return DEFAULT_SIZE;
     }
@@ -193,29 +178,15 @@ function vpnBadge(vpn: string): string {
 }
 
 interface IpCellProps {
+    /** `c.ip`, known to be set. */
     ip: string;
-    isDatacenter: boolean;
-    vpn: string | null;
-    scraper: string | null;
-    /** AbuseIPDB abuse confidence, or null when not checked. */
-    abuseScore: number | null;
-    isp: string | null;
-    /** The network name Cloudflare reports for the IP (AS organization). */
-    asOrg: string | null;
+    c: ClickHistoryRow;
     onAddTerm: (term: string, reverse: boolean) => void;
 }
 
 /** An IP address: a filter button, an external ISP lookup, and a datacenter badge. */
-function IpCell({
-    ip,
-    isDatacenter,
-    vpn,
-    scraper,
-    abuseScore,
-    isp,
-    asOrg,
-    onAddTerm
-}: IpCellProps) {
+function IpCell({ ip, c, onAddTerm }: IpCellProps) {
+    const { isDatacenter, vpn, scraper, abuseScore, isp, asOrg } = c;
     const { abuseMinScore } = useConfig();
     const reported = abuseScore !== null && abuseScore > 0;
     const abusive = reported && abuseScore >= abuseMinScore;
@@ -357,10 +328,7 @@ const HistoryRow = memo(({ c, isOpen, now, column, onToggle, onAddTerm }: Histor
                                 className="cell-filter"
                                 title="Search for this link"
                                 onClick={e =>
-                                    onAddTerm(
-                                        exactTerm('link', c.slug === '' ? '/' : (c.slug ?? '')),
-                                        e.shiftKey
-                                    )
+                                    onAddTerm(exactTerm('link', c.slug || '/'), e.shiftKey)
                                 }
                             >
                                 {c.slug === '' ? '/' : c.slug}
@@ -382,16 +350,7 @@ const HistoryRow = memo(({ c, isOpen, now, column, onToggle, onAddTerm }: Histor
                     {c.ip === null ? (
                         <span className="muted">–</span>
                     ) : (
-                        <IpCell
-                            ip={c.ip}
-                            isDatacenter={c.isDatacenter}
-                            vpn={c.vpn}
-                            scraper={c.scraper}
-                            abuseScore={c.abuseScore}
-                            isp={c.isp}
-                            asOrg={c.asOrg}
-                            onAddTerm={onAddTerm}
-                        />
+                        <IpCell ip={c.ip} c={c} onAddTerm={onAddTerm} />
                     )}
                 </td>
                 <td>
@@ -568,14 +527,7 @@ export function ClickHistory({
     // as a refresh only if the view is the same: a filter change can abort a refresh still
     // loading, and its rows would otherwise skip the short phase.
     const animating = useAnimating();
-    const view = new URLSearchParams(query);
-    // The window slides forward on every refresh (and `tz` shifts across DST), so only its
-    // length (the range picked) is part of the view.
-    view.set('span', String(span));
-    view.delete('from');
-    view.delete('to');
-    view.delete('tz');
-    const viewKey = String(view);
+    const viewKey = `${base}|${size}|${requested}`;
     // Rows kept from an earlier visit (useApi `keep`) are refreshed like a background
     // refresh, so the table doesn't drop to its first rows while the page animates in.
     const [full, setFull] = useState<{
@@ -587,8 +539,7 @@ export function ClickHistory({
     if (full.clicks !== clicks && (!animating || refreshed)) {
         setFull({ clicks, refreshKey, viewKey });
     }
-    const head = useMemo(() => clicks.slice(0, FIRST_ROWS), [clicks]);
-    const shownClicks = full.clicks === clicks ? clicks : head;
+    const shownClicks = full.clicks === clicks ? clicks : clicks.slice(0, FIRST_ROWS);
     // Space held for the rows still to come, from the average height of a full table, so
     // the page (and its scrollbar) doesn't jump when they arrive. Open details don't count.
     const tbody = useRef<HTMLTableSectionElement>(null);
@@ -610,8 +561,7 @@ export function ClickHistory({
     // Adjusting state while rendering is React's recommended alternative to an effect here.
     if (data && requested > pages - 1) setPaging({ base, page: pages - 1 });
     // BusyButton, so paging by keyboard keeps its place as pages load and at either end.
-    const goTo = (next: number) =>
-        setPaging({ base, page: Math.min(Math.max(next, 0), pages - 1) });
+    const goTo = (next: number) => setPaging({ base, page: next });
     const first = page * size + 1;
     const last = page * size + clicks.length;
     const count = data && {
@@ -766,8 +716,8 @@ export function ClickHistory({
                             Per page
                             <select value={size} onChange={e => changeSize(Number(e.target.value))}>
                                 {PAGE_SIZES.map(s => (
-                                    <option key={s.value} value={s.value}>
-                                        {s.label}
+                                    <option key={s} value={s}>
+                                        {s === ALL ? 'All' : s}
                                     </option>
                                 ))}
                             </select>

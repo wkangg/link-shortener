@@ -85,16 +85,10 @@ export function WebhooksSection() {
                                 })
                             }
                             onRotate={() =>
-                                void (async () => {
-                                    try {
-                                        const { secret } = await api.rotateWebhookSecret(
-                                            endpoint.id
-                                        );
-                                        setOpen({ kind: 'secret', secret });
-                                    } catch (error) {
-                                        toast.show(errorMessage(error));
-                                    }
-                                })()
+                                void act(async () => {
+                                    const { secret } = await api.rotateWebhookSecret(endpoint.id);
+                                    setOpen({ kind: 'secret', secret });
+                                }, 'Secret rotated')
                             }
                             onDelete={row =>
                                 void act(async () => {
@@ -253,7 +247,7 @@ function WebhookRow(props: WebhookRowProps) {
                 .
             </p>
             {confirm ? (
-                <span className="confirm">
+                <span className="button-row">
                     {confirm === 'delete'
                         ? 'Delete this webhook and its delivery log?'
                         : 'Make a new secret? The current one stops working right away.'}

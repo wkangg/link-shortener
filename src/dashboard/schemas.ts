@@ -9,6 +9,11 @@ const tag = z
     .toLowerCase()
     .regex(/^[\w-]{1,32}$/, 'Tags are 1-32 letters, digits, `-` or `_`');
 
+const tags = z
+    .array(tag)
+    .max(20)
+    .transform(names => [...new Set(names)]);
+
 const MAX_URL = 2048;
 const TOO_LONG = `URLs can have up to ${MAX_URL} characters`;
 
@@ -40,10 +45,7 @@ export function linkSchemas(shortHost: string) {
         trackMode: z.enum(['speed', 'complete']),
         blankPage: z.boolean(),
         emailImage: z.boolean(),
-        tags: z
-            .array(tag)
-            .max(20)
-            .transform(tags => [...new Set(tags)])
+        tags
     };
 
     // A union says only "Invalid input"; say what's wrong with the URL instead.
@@ -102,23 +104,19 @@ export function linkSchemas(shortHost: string) {
                     });
                 }
             }),
-        update: z.strictObject({
-            url: urlOrEmpty.optional(),
-            slug: root.or(fields.slug).optional(),
-            title: fields.title.optional(),
-            redirectType: fields.redirectType.optional(),
-            expiresAt: fields.expiresAt.optional(),
-            archived: fields.archived.optional(),
-            trackDevice: fields.trackDevice.optional(),
-            trackMode: fields.trackMode.optional(),
-            blankPage: fields.blankPage.optional(),
-            emailImage: fields.emailImage.optional(),
-            tags: fields.tags.optional()
-        })
+        update: z
+            .strictObject(fields)
+            .partial()
+            .extend({
+                url: urlOrEmpty.optional(),
+                slug: root.or(fields.slug).optional()
+            })
     };
 }
 
 export type LinkSchemas = ReturnType<typeof linkSchemas>;
+/** What a client sends; CreateLinkInput is that once parsed, where an empty slug is null. */
+export type CreateLinkBody = z.input<LinkSchemas['create']>;
 export type CreateLinkInput = z.infer<LinkSchemas['create']>;
 export type UpdateLinkInput = z.infer<LinkSchemas['update']>;
 
@@ -142,10 +140,7 @@ const webhookFields = {
         .array(z.number().int().positive())
         .max(1000)
         .transform(ids => [...new Set(ids)]),
-    tags: z
-        .array(tag)
-        .max(20)
-        .transform(tags => [...new Set(tags)]),
+    tags,
     includeIp: z.boolean(),
     // A click search; blank sends every click.
     filter: z
@@ -174,18 +169,7 @@ export const webhookSchemas = {
         // Missing: leave out what the dashboard hides by default; null for every click.
         filter: webhookFields.filter.optional()
     }),
-    update: z.strictObject({
-        url: webhookFields.url.optional(),
-        description: webhookFields.description.optional(),
-        enabled: webhookFields.enabled.optional(),
-        clicks: webhookFields.clicks.optional(),
-        siteEvents: webhookFields.siteEvents.optional(),
-        allLinks: webhookFields.allLinks.optional(),
-        links: webhookFields.links.optional(),
-        tags: webhookFields.tags.optional(),
-        includeIp: webhookFields.includeIp.optional(),
-        filter: webhookFields.filter.optional()
-    })
+    update: z.strictObject(webhookFields).omit({ kind: true }).partial()
 };
 
 export type CreateWebhookInput = z.infer<typeof webhookSchemas.create>;

@@ -40,18 +40,9 @@ function cloak(src: string): string {
 // Not on tracked sites (trackerJs): their Content-Security-Policy may not allow eval.
 const CLOAKED_SCRIPT = cloak(REPORT_JS + SCRIPT);
 
-function escapeHtml(value: string): string {
-    return value
-        .replaceAll('&', '&amp;')
-        .replaceAll('"', '&quot;')
-        .replaceAll('<', '&lt;')
-        .replaceAll('>', '&gt;');
-}
-
 /** A JS string literal that can't close the surrounding <script>. */
 function jsString(value: string): string {
-    // `<` becomes its JSON escape, so a destination can't close the script tag.
-    return JSON.stringify(value).replaceAll('<', `${String.fromCodePoint(92)}u003c`);
+    return JSON.stringify(value).replaceAll('<', String.raw`\u003c`);
 }
 
 /**
@@ -67,19 +58,17 @@ export function interstitialHtml(
     blank = false,
     signalsPath = SIGNALS_PATH
 ): string {
-    const href = escapeHtml(destination);
+    const href = Bun.escapeHTML(destination);
     // Warm the destination connection while Complete mode collects signals.
     const url = URL.parse(destination);
     const hint =
-        complete && url && (url.protocol === 'https:' || url.protocol === 'http:')
-            ? `<link rel="preconnect" href="${escapeHtml(url.origin)}">`
-            : '';
+        complete && url ? `<link rel="preconnect" href="${Bun.escapeHTML(url.origin)}">` : '';
     const visible = blank
         ? '<meta name="color-scheme" content="light dark">\n</head><body>'
         : `<title>Redirecting…</title>
 <style>body{font:15px system-ui,sans-serif;color:#666;display:grid;place-items:center;min-height:90vh;margin:0}a{color:inherit}</style>
 </head><body>
-<p>Redirecting to <a href="${href}">${escapeHtml(url?.host ?? destination)}</a>…</p>`;
+<p>Redirecting to <a href="${href}">${Bun.escapeHTML(url?.host ?? destination)}</a>…</p>`;
     return `<!doctype html>
 <html><head><meta charset="utf-8">${hint}
 <meta name="robots" content="noindex">

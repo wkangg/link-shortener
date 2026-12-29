@@ -142,7 +142,6 @@ const BATCH = 5000;
 const VPN_CACHE_LIMIT = 512;
 
 function batchLookup(rows: Row[], lookup: VpnLookup): VpnLookup {
-    if (rows.length < 2) return lookup;
     // Avoid a cache on mostly unique traffic by sampling the start of the batch.
     const seen = new Set<string>();
     for (const { ip } of rows.slice(0, VPN_CACHE_LIMIT)) {

@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from 'react';
 
-import type { Link, LinkKind } from '../../../shared/types.ts';
+import type { LinkKind } from '../../../shared/types.ts';
 import { api, ApiRequestError, errorMessage } from '../api.ts';
 import { hostOf } from '../format.ts';
 import { BusyButton } from './BusyButton.tsx';
@@ -8,18 +8,13 @@ import { useToast } from './Toast.tsx';
 
 interface CreateBarProps {
     /** A short link, or a site to track with a script tag. */
-    kind?: LinkKind;
+    kind: LinkKind;
     shortOrigin: string;
-    initialUrl?: string;
-    onCreated: (link: Link) => void;
+    initialUrl: string;
+    onCreated: () => void;
 }
 
-export function CreateBar({
-    kind = 'link',
-    shortOrigin,
-    initialUrl = '',
-    onCreated
-}: CreateBarProps) {
+export function CreateBar({ kind, shortOrigin, initialUrl, onCreated }: CreateBarProps) {
     const site = kind === 'pixel';
     const toast = useToast();
     const [url, setUrl] = useState(initialUrl);
@@ -53,7 +48,7 @@ export function CreateBar({
             }
             setUrl('');
             setSlug('');
-            onCreated(link);
+            onCreated();
         } catch (error_) {
             setError(
                 error_ instanceof ApiRequestError
@@ -67,7 +62,7 @@ export function CreateBar({
 
     return (
         <form className="create-bar" onSubmit={e => void submit(e)}>
-            <label className="create-url">
+            <label>
                 <span className="visually-hidden">{site ? 'Label' : 'Long URL'}</span>
                 <input
                     type={site ? 'text' : 'url'}
@@ -79,7 +74,7 @@ export function CreateBar({
                     onChange={e => setUrl(e.target.value)}
                 />
             </label>
-            <label className="create-slug slug-input">
+            <label className="slug-input">
                 {!site && <span className="slug-host">{hostOf(shortOrigin)}/</span>}
                 <span className="visually-hidden">
                     {site ? 'Pixel id (optional)' : 'Custom slug (optional)'}

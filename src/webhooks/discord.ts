@@ -90,8 +90,7 @@ export function clickEmbed(event: LinkClickedEvent, dashOrigin: string): Discord
     ]);
     field('UTM', utm && plain(utm));
     if (click.qr) field('QR', 'Scanned');
-    // A deleted pixel reads as a link, but its view still knows what recorded it.
-    if (click.via || link.kind === 'pixel') {
+    if (link.kind === 'pixel') {
         field('Recorded by', click.via ? PIXEL_VIA_LABELS[click.via] : 'Unknown');
     }
     const flags = flagsOf(click);
@@ -141,7 +140,7 @@ function codeOf(ip: string): string {
 }
 
 /** One embed for one site event: "Completed checkout · $49.98 · Shop · Toronto, CA · from Instagram". */
-export function siteEventEmbed(event: SiteEventEvent, dashOrigin: string): DiscordEmbed {
+function siteEventEmbed(event: SiteEventEvent, dashOrigin: string): DiscordEmbed {
     const { link, event: e, click } = event.data;
     const { fields, field } = fieldList();
     const place = joined([click.city, click.country], ', ');

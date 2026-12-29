@@ -5,6 +5,7 @@ import { api, ApiRequestError, errorMessage } from '../api.ts';
 import { hostOf } from '../format.ts';
 import { BusyButton } from './BusyButton.tsx';
 import { Dialog, DialogClose, type DialogHandle } from './Dialog.tsx';
+import { commaList } from './WebhookEditor.tsx';
 
 const UTM_FIELDS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'] as const;
 
@@ -105,10 +106,7 @@ export function LinkEditor({
                 // A title-only edit can come from a page opened before another rename finished.
                 slug: enteredSlug === (openedSlug || '/') ? undefined : enteredSlug,
                 title: title.trim() || null,
-                tags: tags
-                    .split(',')
-                    .map(t => t.trim())
-                    .filter(t => t !== ''),
+                tags: commaList(tags),
                 ...(expiresEdited && { expiresAt })
             };
             const saved = await api.updateLink(
@@ -151,8 +149,7 @@ export function LinkEditor({
         try {
             await api.deleteLink(link.id);
         } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
-            setErrors({ form: message.trim() ? message : 'Couldn’t delete the link. Try again.' });
+            setErrors({ form: errorMessage(error) });
             return;
         }
         onDeleted(link);
@@ -344,7 +341,7 @@ export function LinkEditor({
                 )}
                 <div className="button-row spread">
                     {confirmDelete ? (
-                        <span className="confirm">
+                        <span className="button-row">
                             {site
                                 ? 'Delete this pixel and all its views?'
                                 : 'Delete this link and all its clicks?'}

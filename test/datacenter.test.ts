@@ -40,10 +40,4 @@ describe('isDatacenterHostname', () => {
         expect(isDatacenterHostname('ec2.amazonaws.com.evil.example')).toBe(false);
         expect(isDatacenterHostname('myovh.net')).toBe(false);
     });
-
-    test('empty and missing hostnames are not datacenters', () => {
-        expect(isDatacenterHostname(null)).toBe(false);
-        expect(isDatacenterHostname()).toBe(false);
-        expect(isDatacenterHostname('')).toBe(false);
-    });
 });

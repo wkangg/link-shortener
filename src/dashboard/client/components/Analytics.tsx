@@ -84,35 +84,6 @@ function searchTerm(dim: string, row: TopRow): string {
     return row.value === null ? `-has:${field}` : exactTerm(field, row.value);
 }
 
-function statsParams(opts: {
-    preset: PresetId;
-    bots: boolean;
-    dc: boolean;
-    scrapers: boolean;
-    vpn: boolean;
-    abusive: boolean;
-    search: string;
-    linkId?: number;
-    now: number;
-}): URLSearchParams {
-    const ms = PRESETS.find(p => p.id === opts.preset)?.ms ?? 7 * DAY;
-    // Round `to` up to the minute so the key (and the cache) is stable within a minute.
-    const to = Math.ceil(opts.now / 60_000) * 60_000;
-    const params = new URLSearchParams({
-        from: String(to - ms),
-        to: String(to),
-        ...localTime()
-    });
-    if (opts.linkId !== undefined) params.set('link', String(opts.linkId));
-    if (opts.bots) params.set('bots', '1');
-    if (opts.dc) params.set('dc', '1');
-    if (opts.scrapers) params.set('scrapers', '1');
-    if (!opts.vpn) params.set('vpn', '0');
-    if (opts.abusive) params.set('abusive', '1');
-    if (opts.search) params.set('q', opts.search);
-    return params;
-}
-
 interface AnalyticsProps {
     linkId?: number;
     /** For a pixel: adds the pages panel, and shows what recorded its views in place of QR codes. */
@@ -155,7 +126,6 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
         applySearch(toggleTerm(text, term, reverse));
     const rangeSelect = useRef<HTMLSelectElement>(null);
     // Bumped every 30 s so open dashboards stay current.
-    const [tick, setTick] = useState(0);
     const [now, setNow] = useState(() => Date.now());
 
     useEffect(() => {
@@ -171,7 +141,6 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
             if (statsLoading()) return;
             missed = false;
             setNow(Date.now());
-            setTick(t => t + 1);
         };
         const shown = () => {
             if (missed) refresh();
@@ -184,18 +153,22 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
         };
     }, []);
 
-    const params = statsParams({
-        preset,
-        bots,
-        dc,
-        scrapers,
-        vpn,
-        abusive,
-        search,
-        linkId,
-        now
+    const ms = PRESETS.find(p => p.id === preset)?.ms ?? 7 * DAY;
+    // Round `to` up to the minute so the key (and the cache) is stable within a minute.
+    const to = Math.ceil(now / 60_000) * 60_000;
+    const params = new URLSearchParams({
+        from: String(to - ms),
+        to: String(to),
+        ...localTime()
     });
-    const key = `${tick}|${params}`;
+    if (linkId !== undefined) params.set('link', String(linkId));
+    if (bots) params.set('bots', '1');
+    if (dc) params.set('dc', '1');
+    if (scrapers) params.set('scrapers', '1');
+    if (!vpn) params.set('vpn', '0');
+    if (abusive) params.set('abusive', '1');
+    if (search) params.set('q', search);
+    const key = `${now}|${params}`;
     // Data is kept for next time only with the filters the page opens with (useApi).
     const atDefaults = preset === '30d' && !bots && !dc && !scrapers && vpn && !abusive && !search;
     const keep = atDefaults ? `stats|${linkId}` : undefined;
@@ -217,19 +190,31 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
     );
 
     const selectRow = (dim: string, row: TopRow, reverse: boolean) => {
-        if (dim === 'link' && linkId !== undefined) return;
         // Clicking the row again takes its filter back off.
         addTerm(searchTerm(dim, row), reverse);
     };
-    const isRowActive = (dim: string, row: TopRow) =>
-        !(dim === 'link' && linkId !== undefined) && hasTerm(text, searchTerm(dim, row));
+    const isRowActive = (dim: string, row: TopRow) => hasTerm(text, searchTerm(dim, row));
 
-    const toggles: Toggle[] = [
-        { label: 'Bots', on: bots, set: setBots },
-        { label: 'Scrapers', on: scrapers, set: setScrapers },
-        { label: 'Datacenter IPs', on: dc, set: setDc },
-        { label: 'VPN / relay', on: vpn, set: setVpn },
-        ...(reputation ? [{ label: 'Abusive IPs', on: abusive, set: setAbusive }] : [])
+    const toggles: (Toggle & { name: string; title?: string })[] = [
+        { label: 'Bots', name: 'bots', on: bots, set: setBots },
+        {
+            label: 'Scrapers',
+            name: 'scrapers',
+            title: "Scripts and headless browsers that don't say they're bots",
+            on: scrapers,
+            set: setScrapers
+        },
+        { label: 'Datacenter IPs', name: 'datacenter IPs', on: dc, set: setDc },
+        {
+            label: 'VPN / relay',
+            name: 'VPN / relay',
+            title: 'People on a VPN, Tor, iCloud Private Relay or Cloudflare WARP',
+            on: vpn,
+            set: setVpn
+        },
+        ...(reputation
+            ? [{ label: 'Abusive IPs', name: 'abusive IPs', on: abusive, set: setAbusive }]
+            : [])
     ];
 
     const exportUrl = `/api/export.csv?${params}`;
@@ -238,7 +223,7 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
     const sessionTotal = { failed: behavior.error !== undefined };
 
     return (
-        <div className="analytics">
+        <div>
             <div className="filter-bar">
                 <label className="field-inline">
                     <span className="visually-hidden">Date range</span>
@@ -254,46 +239,16 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
                         ))}
                     </select>
                 </label>
-                <label className="checkbox">
-                    <input
-                        type="checkbox"
-                        checked={bots}
-                        onChange={e => setBots(e.target.checked)}
-                    />
-                    Include bots
-                </label>
-                <label
-                    className="checkbox"
-                    title="Scripts and headless browsers that don't say they're bots"
-                >
-                    <input
-                        type="checkbox"
-                        checked={scrapers}
-                        onChange={e => setScrapers(e.target.checked)}
-                    />
-                    Include scrapers
-                </label>
-                <label className="checkbox">
-                    <input type="checkbox" checked={dc} onChange={e => setDc(e.target.checked)} />
-                    Include datacenter IPs
-                </label>
-                <label
-                    className="checkbox"
-                    title="People on a VPN, Tor, iCloud Private Relay or Cloudflare WARP"
-                >
-                    <input type="checkbox" checked={vpn} onChange={e => setVpn(e.target.checked)} />
-                    Include VPN / relay
-                </label>
-                {reputation && (
-                    <label className="checkbox">
+                {toggles.map(t => (
+                    <label key={t.label} className="checkbox" title={t.title}>
                         <input
                             type="checkbox"
-                            checked={abusive}
-                            onChange={e => setAbusive(e.target.checked)}
+                            checked={t.on}
+                            onChange={e => t.set(e.target.checked)}
                         />
-                        Include abusive IPs
+                        Include {t.name}
                     </label>
-                )}
+                ))}
                 <FilterChips search={search} onChange={applySearch} fallback={rangeSelect} />
                 <a className="text-button export" href={exportUrl} download>
                     Export CSV
@@ -369,7 +324,7 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
             )}
 
             {pages && (
-                <Funnel params={params} refreshKey={String(tick)} keep={keep && `${keep}|funnel`} />
+                <Funnel params={params} refreshKey={String(now)} keep={keep && `${keep}|funnel`} />
             )}
 
             <div className="panels">
@@ -384,7 +339,7 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
                         title={panel.title}
                         tabs={panel.tabs}
                         params={params}
-                        refreshKey={String(tick)}
+                        refreshKey={String(now)}
                         keep={keep && `${keep}|${panel.title}`}
                         drill={panel.drill}
                         onSelect={selectRow}
@@ -395,7 +350,7 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
 
             <ClickHistory
                 params={params}
-                refreshKey={String(tick)}
+                refreshKey={String(now)}
                 keep={keep && `${keep}|clicks`}
                 column={linkId === undefined ? 'link' : pages ? 'page' : null}
                 toggles={toggles}

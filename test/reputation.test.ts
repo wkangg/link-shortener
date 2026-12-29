@@ -350,7 +350,7 @@ describe('IpReputation', () => {
         expect(t.rows()).toEqual([{ ip: HOSTING, abuse_score: 0, isp: 'Example Cloud', dc: 1 }]);
     });
 
-    test('backfill restores datacenter flags that reverse DNS overwrote', async () => {
+    test('backfill sets datacenter flags a failed click update left out', async () => {
         const t = setup();
         t.clicks.push(click(HOSTING));
         t.clicks.flush();

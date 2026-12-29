@@ -5,21 +5,28 @@ const DURATION_MS = 600;
 
 const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
 
-// Called lazily so importing this module without a DOM (tests) doesn't throw.
-const reducedMotionQuery = () => matchMedia('(prefers-reduced-motion: reduce)');
+/** A media query, to read directly or pass to useSyncExternalStore. */
+export function mediaQuery(media: string) {
+    // Called lazily so importing this module without a DOM (tests) doesn't throw.
+    const query = () => matchMedia(media);
+    return {
+        matches: () => query().matches,
+        subscribe: (onChange: () => void) => {
+            const list = query();
+            list.addEventListener('change', onChange);
+            return () => list.removeEventListener('change', onChange);
+        }
+    };
+}
+
+const reducedMotion = mediaQuery('(prefers-reduced-motion: reduce)');
 
 /** Whether the user asked for reduced motion, for code outside React. */
-export const prefersReducedMotion = () => reducedMotionQuery().matches;
-
-function subscribeToReducedMotion(onChange: () => void): () => void {
-    const query = reducedMotionQuery();
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-}
+export const prefersReducedMotion = reducedMotion.matches;
 
 /** Whether the user asked for reduced motion, updating if they change it. */
 export function useReducedMotion(): boolean {
-    return useSyncExternalStore(subscribeToReducedMotion, prefersReducedMotion);
+    return useSyncExternalStore(reducedMotion.subscribe, reducedMotion.matches);
 }
 
 /** How many `animate` calls are running, for work that waits until nothing moves. */

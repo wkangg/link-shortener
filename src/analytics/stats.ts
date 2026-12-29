@@ -19,12 +19,10 @@ import {
 import { behavior } from './behavior.ts';
 import { BadQueryError } from './errors.ts';
 import { funnel } from './funnel.ts';
-import { compileSearch, likePattern, suggestColumn } from './search.ts';
+import { compileSearch, type Condition, likePattern, type Param, suggestColumn } from './search.ts';
 import { LocalClock } from './timezone.ts';
 
 export { BadQueryError } from './errors.ts';
-
-type Param = string | number;
 
 const COLUMNS = {
     country: 'c.country',
@@ -54,11 +52,6 @@ const DAY = 86_400_000;
 
 function isColumnDimension(dim: string): dim is ColumnDimension {
     return Object.hasOwn(COLUMNS, dim);
-}
-
-interface Condition {
-    sql: string;
-    params: Param[];
 }
 
 /** Default for `abuseMinScore`: matches ABUSEIPDB_MIN_SCORE's default. */
@@ -439,7 +432,7 @@ export class Stats {
      * Most common values of a search field containing `text`, for autocomplete.
      * Ignores the query's own search so suggestions don't narrow as it's typed.
      */
-    suggest(query: StatsQuery, field: string, text: string, limit = 8): SuggestResponse {
+    suggest(query: StatsQuery, field: string, text: string): SuggestResponse {
         const column = suggestColumn(field);
         if (!column) throw new BadQueryError(`No suggestions for ${field}:`);
         const where = this.#where({ ...query, q: undefined });
@@ -449,19 +442,14 @@ export class Stats {
                 `SELECT ${value} AS value, COUNT(*) AS clicks
                  FROM clicks c LEFT JOIN links l ON l.id = c.link_id
                  WHERE ${where.sql} AND ${value} != '' AND ${value} LIKE ? ESCAPE '\\'
-                 GROUP BY value ORDER BY clicks DESC, value LIMIT ?`
+                 GROUP BY value ORDER BY clicks DESC, value LIMIT 8`
             )
-            .all(...where.params, likePattern(text), Math.min(Math.max(limit, 1), 50));
+            .all(...where.params, likePattern(text));
         // REAL columns come back as "8.0".
         return {
             field,
             values: rows.map(r => ({ ...r, value: r.value.replace(/^(-?\d+)\.0$/, '$1') }))
         };
-    }
-
-    /** Raw clicks matching the query as CSV, newest first. For tests and small exports. */
-    csv(query: StatsQuery): string {
-        return [...this.csvPages(query)].join('');
     }
 
     /**

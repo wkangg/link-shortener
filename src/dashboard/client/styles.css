@@ -152,7 +152,6 @@ h3 {
     font-family: var(--display);
     font-size: 1.35rem;
     font-weight: 800;
-    color: var(--ink);
     text-decoration: none;
     letter-spacing: -0.03em;
 }
@@ -477,7 +476,8 @@ input::placeholder {
     margin-top: 0.75rem;
 }
 
-.track-device small {
+.track-device small,
+.link-webhooks small {
     display: block;
     color: var(--muted);
 }
@@ -540,14 +540,8 @@ input::placeholder {
     font-family: var(--display);
     font-weight: 700;
     font-size: 1.2rem;
-    color: var(--ink);
-    text-decoration: none;
     letter-spacing: -0.02em;
     overflow-wrap: anywhere;
-}
-
-a.slug:hover {
-    color: var(--accent-text);
 }
 
 .slug-host {
@@ -797,16 +791,8 @@ button.chip {
     border: 0;
     padding: 0;
     background: none;
-    font: inherit;
     text-align: left;
     cursor: pointer;
-}
-
-.link-row button.slug {
-    font-family: var(--display);
-    font-weight: 700;
-    font-size: 1.2rem;
-    color: var(--ink);
 }
 
 .link-row button.slug:hover,
@@ -847,6 +833,10 @@ button.chip {
     max-width: 4rem;
     overflow: hidden;
     white-space: nowrap;
+    transition:
+        max-width 300ms ease,
+        margin-right 300ms ease,
+        opacity 200ms ease;
 }
 
 .archived-flag.off {
@@ -857,13 +847,6 @@ button.chip {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-    .archived-flag {
-        transition:
-            max-width 300ms ease,
-            margin-right 300ms ease,
-            opacity 200ms ease;
-    }
-
     .swap-in {
         display: inline-block;
         animation: swap-in 220ms ease-out;
@@ -883,7 +866,6 @@ button.chip {
     border-radius: 999px;
     background: var(--accent-soft);
     color: var(--accent-text);
-    font-size: inherit;
     font-weight: 500;
 }
 
@@ -1366,14 +1348,9 @@ button.tag {
     background: var(--bar);
     border-radius: 8px;
     z-index: 0;
-}
-
-/* Bars grow in when a row appears and slide to their new width when the data changes. */
-@media (prefers-reduced-motion: no-preference) {
-    .top-bar {
-        transition: width 0.6s cubic-bezier(0.33, 1, 0.68, 1);
-        animation: top-bar-in 0.6s cubic-bezier(0.33, 1, 0.68, 1);
-    }
+    /* Bars grow in when a row appears and slide to their new width when the data changes. */
+    transition: width 0.6s cubic-bezier(0.33, 1, 0.68, 1);
+    animation: top-bar-in 0.6s cubic-bezier(0.33, 1, 0.68, 1);
 }
 
 @keyframes top-bar-in {
@@ -1709,20 +1686,11 @@ button.tag {
     color: var(--muted);
 }
 
-.history-tags .badge {
-    margin-left: 0;
-}
-
 /* The raw user agent, collapsed: the line above already says browser, OS and device. */
 .history-raw {
     margin-top: 0.2rem;
     font-size: 0.78rem;
     color: var(--muted);
-}
-
-.history-raw summary {
-    width: fit-content;
-    cursor: pointer;
 }
 
 .history-raw .mono {
@@ -1740,44 +1708,34 @@ button.tag {
     padding: 0;
     border: 0;
     background: none;
-    font: inherit;
     font-size: 0.78rem;
     cursor: pointer;
 }
 
 /* Every expander is accent-colored: the Details button and all <summary> toggles. */
 .details-toggle,
-.history-raw summary,
-.click-details-list summary,
-.snippet-more summary {
+summary {
     color: var(--accent-text);
 }
 
 .details-toggle:hover,
-.history-raw summary:hover,
-.click-details-list summary:hover,
-.snippet-more summary:hover {
-    color: var(--accent-text);
+summary:hover {
     text-decoration: underline;
 }
 
 /* One disclosure arrow for every expander (<summary> and the Details button), so they
    match: the browser's built-in marker differs in size and color from text arrows. */
-.history-raw summary,
-.click-details-list summary,
-.snippet-more summary {
+summary {
+    width: fit-content;
     list-style: none;
+    cursor: pointer;
 }
 
-.history-raw summary::-webkit-details-marker,
-.click-details-list summary::-webkit-details-marker,
-.snippet-more summary::-webkit-details-marker {
+summary::-webkit-details-marker {
     display: none;
 }
 
-.history-raw summary::before,
-.click-details-list summary::before,
-.snippet-more summary::before,
+summary::before,
 .details-toggle::before {
     content: '▶';
     display: inline-block;
@@ -1787,9 +1745,7 @@ button.tag {
     vertical-align: 0.08em;
 }
 
-.history-raw[open] > summary::before,
-.click-details-list[open] > summary::before,
-.snippet-more[open] > summary::before,
+[open] > summary::before,
 .details-toggle[aria-expanded='true']::before {
     content: '▼';
 }
@@ -1802,7 +1758,6 @@ button.tag {
 /* Zero width with min-width 100% (like .history-sub): the panel fills the row but never
    feeds its content back into the column widths, so opening a list doesn't shift columns. */
 .click-details {
-    box-sizing: border-box;
     width: 0;
     min-width: 100%;
     padding: 0.9rem 1rem;
@@ -1863,11 +1818,6 @@ button.tag {
     border-top: 1px solid var(--line);
 }
 
-.click-details-list summary {
-    width: fit-content;
-    cursor: pointer;
-}
-
 .click-details-chips {
     display: flex;
     flex-wrap: wrap;
@@ -1907,7 +1857,6 @@ button.tag {
 }
 
 .pager-size select {
-    font-size: 0.85rem;
     padding: 0.15rem 0.3rem;
 }
 
@@ -1931,8 +1880,6 @@ button.tag {
     border: 0;
     background: none;
     padding: 0;
-    font: inherit;
-    color: inherit;
     cursor: pointer;
     text-align: left;
 }
@@ -1963,10 +1910,6 @@ button.tag {
     flex-basis: 100%;
 }
 
-.ip-cell .badge {
-    margin-left: 0;
-}
-
 /* The network mismatch pill after the ISP name: an inline-block, so it's kept whole when
    it fits on the line and wrapped inside itself when it's wider than the column, never
    split across two lines. The space before it in the markup gives the gap, and unlike a
@@ -1981,7 +1924,8 @@ button.tag {
     font-size: 0.8rem;
 }
 
-.badge-danger {
+.badge-danger,
+.webhook-status-failed {
     border-color: var(--danger);
     color: var(--danger);
 }
@@ -1997,14 +1941,7 @@ a.badge {
 
 button.badge {
     background: none;
-    font-family: inherit;
-    line-height: inherit;
     cursor: pointer;
-}
-
-.ip-lookup:hover {
-    color: var(--accent-text);
-    text-decoration: none;
 }
 
 /* ---------- dialogs ---------- */
@@ -2129,13 +2066,6 @@ button.badge {
     font-size: 0.8rem;
 }
 
-.confirm {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    flex-wrap: wrap;
-}
-
 .qr-layout {
     display: grid;
     grid-template-columns: 13rem 1fr;
@@ -2199,16 +2129,10 @@ input[type='color'] {
     margin-top: 1rem;
 }
 
-.snippet-more summary {
-    cursor: pointer;
-    width: fit-content;
-}
-
 .site-snippet .code {
     /* The dialog is already --surface; --bg sets the code apart like on a page. */
     background: var(--bg);
     font-size: 0.8125rem;
-    line-height: 1.5;
 }
 
 /* ---------- webhooks ---------- */
@@ -2227,7 +2151,6 @@ input[type='color'] {
     flex-direction: column;
     gap: 0.4rem;
     padding: 0.9rem 1rem;
-    background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--radius-m);
 }
@@ -2282,14 +2205,6 @@ input[type='color'] {
     color: var(--success);
 }
 
-.webhook-health.warn {
-    color: var(--warn);
-}
-
-.webhook-health.muted {
-    color: var(--muted);
-}
-
 .webhook-meta {
     font-size: 0.85rem;
 }
@@ -2301,11 +2216,6 @@ input[type='color'] {
 .badge.webhook-status-delivered {
     border-color: var(--success);
     color: var(--success);
-}
-
-.badge.webhook-status-failed {
-    border-color: var(--danger);
-    color: var(--danger);
 }
 
 .badge.webhook-status-pending {
@@ -2380,18 +2290,13 @@ input[type='color'] {
 }
 
 .link-picker-chosen .chip {
-    display: inline-flex;
-    align-items: center;
     gap: 0.25rem;
     font-family: var(--mono);
 }
 
 .link-picker-chosen .icon-button {
-    width: auto;
-    height: auto;
     padding: 0 0.15rem;
     font-size: 1.1rem;
-    line-height: 1;
 }
 
 .link-picker-results {
@@ -2420,7 +2325,6 @@ input[type='color'] {
     padding: 0.5rem 0.75rem;
     background: none;
     border: none;
-    color: inherit;
     text-align: left;
     cursor: pointer;
 }
@@ -2459,11 +2363,6 @@ input[type='color'] {
     color: var(--ink);
 }
 
-.link-webhooks small {
-    display: block;
-    color: var(--muted);
-}
-
 /* ---------- toast ---------- */
 
 .toast-region {
@@ -2496,15 +2395,13 @@ input[type='color'] {
     font-weight: 500;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-    .toast {
-        animation: toast-in 280ms cubic-bezier(0.22, 1.2, 0.36, 1);
-    }
+.toast {
+    animation: toast-in 280ms cubic-bezier(0.22, 1.2, 0.36, 1);
+}
 
-    /* LEAVE_MS in Toast.tsx matches this duration. */
-    .toast-leaving {
-        animation: toast-out 200ms ease-in forwards;
-    }
+/* LEAVE_MS in Toast.tsx matches this duration. */
+.toast-leaving {
+    animation: toast-out 200ms ease-in forwards;
 }
 
 @keyframes toast-in {

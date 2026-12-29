@@ -7,7 +7,7 @@ import type { StatsInit, StatsMethod, StatsReply, StatsRequest } from './stats-w
 import { BadQueryError, Stats } from './stats.ts';
 
 type Run<M extends StatsMethod> = (...args: Parameters<Stats[M]>) => Promise<ReturnType<Stats[M]>>;
-export type StatsQueries = { [M in StatsMethod]: Run<M> };
+type StatsQueries = { [M in StatsMethod]: Run<M> };
 
 interface Job {
     request: StatsRequest;
@@ -24,7 +24,7 @@ interface Slot {
     idleTimer: ReturnType<typeof setTimeout> | null;
 }
 
-export interface StatsReaderOptions {
+interface StatsReaderOptions {
     abuseMinScore: number;
     /** At most this many workers. Defaults to one per spare core, up to 4. */
     workers?: number;
@@ -56,7 +56,6 @@ export class StatsReader {
     readonly #queue: Job[] = [];
     #closed = false;
     #drained: PromiseWithResolvers<void> | null = null;
-    #next = 0;
 
     constructor(db: Database, opts: StatsReaderOptions) {
         this.#stats = new Stats(db, opts);
@@ -74,11 +73,8 @@ export class StatsReader {
     }
 
     summary: Run<'summary'> = (...args) => this.#run('summary', args);
-    behavior: Run<'behavior'> = (...args) => this.#run('behavior', args);
-    funnel: Run<'funnel'> = (...args) => this.#run('funnel', args);
     timeseries: Run<'timeseries'> = (...args) => this.#run('timeseries', args);
     top: Run<'top'> = (...args) => this.#run('top', args);
-    suggest: Run<'suggest'> = (...args) => this.#run('suggest', args);
     history: Run<'history'> = (...args) => this.#run('history', args);
 
     csvPages(query: StatsQuery): Generator<string> {
@@ -89,10 +85,7 @@ export class StatsReader {
     async linkPage(links: LinkRepo, opts: ListOptions, token: string, signal: AbortSignal) {
         if (this.#closed) throw new Error('Stats are shut down');
         if (!this.#init) return links.list(opts, token);
-        return this.#enqueue<LinkListResponse>(
-            { id: this.#next++, method: 'linkPage', args: [opts, token] },
-            signal
-        );
+        return this.#enqueue<LinkListResponse>({ method: 'linkPage', args: [opts, token] }, signal);
     }
 
     /**
@@ -141,7 +134,7 @@ export class StatsReader {
                 return Promise.reject(error);
             }
         }
-        return this.#enqueue<ReturnType<Stats[M]>>({ id: this.#next++, method, args }, signal);
+        return this.#enqueue<ReturnType<Stats[M]>>({ method, args }, signal);
     }
 
     #enqueue<T>(request: StatsRequest, signal: AbortSignal | undefined): Promise<T> {
@@ -196,7 +189,7 @@ export class StatsReader {
             }
             const job = slot.job;
             slot.job = null;
-            if (job?.request.id === reply.id) {
+            if (job) {
                 if (reply.ok) job.reply.resolve(reply.value);
                 else if (reply.linkOrderChanged) job.reply.reject(new LinkOrderChangedError());
                 else if (reply.badQuery) job.reply.reject(new BadQueryError(reply.message));

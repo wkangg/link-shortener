@@ -9,19 +9,15 @@ import type {
     EventRow,
     SessionTotals
 } from '../shared/types.ts';
-
-export interface Where {
-    sql: string;
-    params: (string | number)[];
-}
+import type { Condition } from './search.ts';
 
 /** A checkout with no purchase after this long counts as abandoned. */
-export const ABANDONED_AFTER_MS = 3_600_000;
+const ABANDONED_AFTER_MS = 3_600_000;
 /** A session with one page view shorter than this, and nothing done, is a bounce. */
 const BOUNCE_MS = 10_000;
 const ROWS = 10;
 
-export function sessionTotals(db: Database, where: Where): SessionTotals {
+function sessionTotals(db: Database, where: Condition): SessionTotals {
     // Events a page sends by itself (product_viewed) aren't the visitor doing something.
     const row = db
         .query<
@@ -49,7 +45,7 @@ export function sessionTotals(db: Database, where: Where): SessionTotals {
 
 function checkoutFunnel(
     db: Database,
-    where: Where,
+    where: Condition,
     sessions: number,
     now: number
 ): CheckoutFunnel | null {
@@ -94,7 +90,7 @@ function checkoutFunnel(
 
 /** Select visits with the dashboard filters, then follow each visit once, even when
  * several matching pages led to a purchase on a page without the landing tags. */
-function campaigns(db: Database, where: Where, scope: Where): CampaignRow[] {
+function campaigns(db: Database, where: Condition, scope: Condition): CampaignRow[] {
     type Result = Omit<CampaignRow, 'conversionRate' | 'revenue'> & {
         currency: string | null;
         amount: number | null;
@@ -161,7 +157,7 @@ function campaigns(db: Database, where: Where, scope: Where): CampaignRow[] {
     return result;
 }
 
-function eventRows(db: Database, where: Where, name?: string): EventRow[] {
+function eventRows(db: Database, where: Condition, name?: string): EventRow[] {
     // Two links can read the same ("GitHub"), so links are told apart by address too.
     const url = name === 'link_click' ? `json_extract(e.props, '$.url')` : 'NULL';
     return db
@@ -180,11 +176,11 @@ function eventRows(db: Database, where: Where, name?: string): EventRow[] {
 
 export function behavior(
     db: Database,
-    where: Where,
-    previous: Where | null,
+    where: Condition,
+    previous: Condition | null,
     now: number,
     /** Which pages' orders count once `where` has picked the visits. */
-    scope: Where = where
+    scope: Condition = where
 ): BehaviorResponse {
     const totals = sessionTotals(db, where);
     const before = previous && sessionTotals(db, previous);

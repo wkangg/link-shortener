@@ -410,6 +410,9 @@ describe('typed and clicked terms', () => {
         expect(hasTerm('os:"x country:=CA y"', 'country:=CA')).toBe(false);
         expect(toggleTerm('(a || b) country:=CA', 'country:=CA')).toBe('(a || b)');
         expect(hasTerm('-country:=CA', 'country:=CA')).toBe(false);
+        // Terms and groups need no space between them.
+        expect(toggleTerm('country:=CA(is:qr)', 'country:=CA')).toBe('(is:qr)');
+        expect(toggleTerm('city:="New York"is:qr', 'is:qr')).toBe('city:="New York"');
     });
 
     test('a term typed with another name for its field is the same term', () => {

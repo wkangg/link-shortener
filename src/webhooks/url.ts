@@ -8,17 +8,12 @@ import { isPrivateIp } from '../shared/ip.ts';
 /** Every address a hostname resolves to. */
 export type ResolveHost = (hostname: string) => Promise<string[]>;
 
-export const resolveHost: ResolveHost = async hostname => {
+const resolveHost: ResolveHost = async hostname => {
     const addresses = await lookup(hostname, { all: true });
     return addresses.map(a => a.address);
 };
 
-export class WebhookUrlError extends Error {
-    constructor(message: string) {
-        super(message);
-        this.name = 'WebhookUrlError';
-    }
-}
+export class WebhookUrlError extends Error {}
 
 /** Throws a WebhookUrlError unless `raw` is an http(s) URL without credentials. */
 function parseWebhookUrl(raw: string): URL {

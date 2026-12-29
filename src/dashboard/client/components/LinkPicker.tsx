@@ -34,6 +34,10 @@ export function LinkPicker({ value, onChange }: LinkPickerProps) {
         onChange(links);
         search.current?.focus();
     };
+    const pick = (link: PickedLink) => {
+        choose([...value, { id: link.id, slug: link.slug }]);
+        updateQuery('');
+    };
     const chosen = new Set(value.map(l => l.id));
     const current = q && !results.loading ? results.data : undefined;
     const matches = (current?.links ?? []).filter(l => !chosen.has(l.id)).slice(0, MAX_MATCHES);
@@ -69,23 +73,14 @@ export function LinkPicker({ value, onChange }: LinkPickerProps) {
                     if (e.key !== 'Enter') return;
                     e.preventDefault();
                     const first = matches[0];
-                    if (first) {
-                        onChange([...value, { id: first.id, slug: first.slug }]);
-                        updateQuery('');
-                    }
+                    if (first) pick(first);
                 }}
             />
             {q && (
                 <ul className="link-picker-results">
                     {matches.map(link => (
                         <li key={link.id}>
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    choose([...value, { id: link.id, slug: link.slug }]);
-                                    updateQuery('');
-                                }}
-                            >
+                            <button type="button" onClick={() => pick(link)}>
                                 <span className="slug">/{link.slug}</span>
                                 <span className="muted">{link.title ?? link.url}</span>
                             </button>

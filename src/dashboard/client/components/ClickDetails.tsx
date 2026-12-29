@@ -48,11 +48,7 @@ const BACKENDS: Record<string, string> = {
     D3D9: 'Direct3D 9',
     D3D11: 'Direct3D 11',
     D3D11on12: 'Direct3D 11 on 12',
-    D3D12: 'Direct3D 12',
-    OpenGL: 'OpenGL',
-    'OpenGL ES': 'OpenGL ES',
-    Metal: 'Metal',
-    Vulkan: 'Vulkan'
+    D3D12: 'Direct3D 12'
 };
 
 /**
@@ -173,7 +169,6 @@ const NAV_TYPES: Record<string, string> = {
 };
 
 const VISIBILITY: Record<string, string> = {
-    visible: 'visible',
     hidden: 'background tab',
     prerender: 'prerendered, not yet shown'
 };
@@ -426,29 +421,8 @@ export function hasDetails(c: ClickHistoryRow): boolean {
         c.query,
         c.acceptLanguage,
         c.ipTimezone,
-        // From the device-signals page.
-        c.js,
-        c.screen,
-        c.gpu,
-        c.battery,
-        c.connection,
-        c.settings,
-        c.darkMode,
-        c.display,
-        c.viewport,
-        c.intl,
-        c.languages,
-        c.keyboard,
-        c.webgl,
-        c.webgpu,
-        c.mediaDevices,
-        c.permissions,
-        c.fonts,
-        c.codecs,
-        c.voices,
-        c.canvas,
-        c.audio,
-        c.math
+        // Set once the device-signals page is served, so it covers all that page reports.
+        c.js
     ].some(v => v !== null);
 }
 
@@ -555,10 +529,7 @@ export function ClickDetails({ c }: { c: ClickHistoryRow }) {
                         ['Usable', c.display && usable(c.display)],
                         ['Window', c.viewport?.replace('x', '×')],
                         ['Orientation', c.orientation?.split('-')[0]],
-                        [
-                            'Monitors',
-                            c.multiMonitor === null ? null : c.multiMonitor ? 'several' : 'one'
-                        ],
+                        ['Monitors', yesNo(c.multiMonitor, 'several', 'one')],
                         ['Color', gamut && `${gamut}${f?.hdr ? ' · HDR' : ''}`],
                         [
                             'Input',
@@ -727,8 +698,8 @@ export function ClickDetails({ c }: { c: ClickHistoryRow }) {
                     title="Privacy & hashes"
                     rows={[
                         ['Settings', settings(c)],
-                        ['Private', c.incognito === null ? null : c.incognito ? 'yes' : 'no'],
-                        ['Ad blocker', c.adBlocker === null ? null : c.adBlocker ? 'yes' : 'no'],
+                        ['Private', yesNo(c.incognito)],
+                        ['Ad blocker', yesNo(c.adBlocker)],
                         ['Permissions', c.permissions && permissions(c.permissions)],
                         [
                             'Storage',

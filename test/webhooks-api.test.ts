@@ -68,11 +68,11 @@ const create = (body: Record<string, unknown>) =>
 
 describe('webhook endpoints API', () => {
     test('needs auth', async () => {
-        t.auth.identity = null;
+        t.auth.signedIn = false;
         try {
             expect(await t.status('/api/webhooks')).toBe(401);
         } finally {
-            t.auth.identity = { subject: 'me@example.com' };
+            t.auth.signedIn = true;
         }
     });
 

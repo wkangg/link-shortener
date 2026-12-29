@@ -20,15 +20,15 @@ const RANDOM_SLUG_LENGTH = 6;
 const ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz';
 
 /** A random base36 slug (rejection sampling, so every character is equally likely). */
-export function randomSlug(length = RANDOM_SLUG_LENGTH): string {
+export function randomSlug(): string {
     let out = '';
-    const bytes = new Uint8Array(length * 2);
-    while (out.length < length) {
+    const bytes = new Uint8Array(RANDOM_SLUG_LENGTH * 2);
+    while (out.length < RANDOM_SLUG_LENGTH) {
         crypto.getRandomValues(bytes);
         for (const b of bytes) {
             // 252 = 36 * 7: values at or above it would bias the distribution.
             if (b < 252) out += ALPHABET.charAt(b % 36);
-            if (out.length === length) break;
+            if (out.length === RANDOM_SLUG_LENGTH) break;
         }
     }
     return out;

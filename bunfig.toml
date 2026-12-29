@@ -1,5 +1,4 @@
 # `bun fmt` (Prettier-compatible). See https://bun.com/docs/runtime/format
-# 4 spaces, single quotes, semicolons, no trailing commas, arrow parens only when needed.
 [fmt]
 printWidth = 100
 tabWidth = 4
@@ -27,14 +26,12 @@ sortPackageJson = true
 "no-lonely-if" = "error"
 "no-multi-str" = "error"
 "no-new-func" = "error"
-"no-new-wrappers" = "error"
 "no-promise-executor-return" = "error"
 "no-proto" = "error"
 "no-script-url" = "error"
 "no-self-compare" = "error"
 "no-sequences" = "error"
 "no-template-curly-in-string" = "error"
-"no-throw-literal" = "error"
 "no-undef-init" = "error"
 "no-unmodified-loop-condition" = "error"
 "no-unneeded-ternary" = "error"
@@ -78,7 +75,6 @@ sortPackageJson = true
 "unicorn/consistent-existence-index-check" = "error"
 "unicorn/consistent-function-scoping" = "error"
 "unicorn/consistent-template-literal-escape" = "error"
-"unicorn/empty-brace-spaces" = "error"
 "unicorn/error-message" = "error"
 "unicorn/escape-case" = "error"
 "unicorn/explicit-length-check" = "error"
@@ -111,7 +107,6 @@ sortPackageJson = true
 "unicorn/no-new-array" = "error"
 "unicorn/no-new-buffer" = "error"
 "unicorn/no-object-as-default-parameter" = "error"
-"unicorn/no-process-exit" = "error"
 "unicorn/no-single-promise-in-promise-methods" = "error"
 "unicorn/no-thenable" = "error"
 "unicorn/no-this-assignment" = "error"

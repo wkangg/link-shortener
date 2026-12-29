@@ -191,7 +191,7 @@ describe('filters', () => {
 
 describe('csv', () => {
     test('header, rows newest first, quoting', () => {
-        const lines = stats.csv(q()).trim().split('\n');
+        const lines = [...stats.csvPages(q())].join('').trim().split('\n');
         expect(lines[0]).toStartWith('time,slug,country');
         expect(lines).toHaveLength(5);
         expect(lines[1]).toStartWith(new Date(T0 + DAY + HOUR).toISOString());
@@ -201,13 +201,13 @@ describe('csv', () => {
     test('paged exports hold every click once, in the same order', () => {
         // With bots, two clicks share a timestamp, so a page boundary falls between them.
         const query = q({ bots: true });
-        const whole = stats.csv(query);
+        const whole = [...stats.csvPages(query)].join('');
         expect([...stats.csvPages(query, 1)].join('')).toBe(whole);
         expect([...stats.csvPages(query, 3)].join('')).toBe(whole);
     });
 
     test('a click written after the header is sent is left out', () => {
-        const whole = stats.csv(q());
+        const whole = [...stats.csvPages(q())].join('');
         const pages = stats.csvPages(q(), 1);
         const parts = [pages.next().value];
         const { lastInsertRowid } = db
@@ -239,7 +239,7 @@ describe('csv', () => {
                     (3, 2, ${T0 + 1}, 'Direct');
             `);
             const reader = new Stats(writer);
-            const whole = reader.csv(q());
+            const whole = [...reader.csvPages(q())].join('');
             const pages = reader.csvPages(q(), 1);
             try {
                 const parts = [pages.next().value];

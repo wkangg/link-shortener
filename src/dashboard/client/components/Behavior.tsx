@@ -7,7 +7,7 @@ import { Campaigns } from './Campaigns.tsx';
 import { exactTerm } from './SearchBox.tsx';
 
 /** What the page's search does with a term, and whether it's already in it. */
-export interface TermSearch {
+interface TermSearch {
     toggle: (term: string, reverse: boolean) => void;
     has: (term: string) => boolean;
 }
@@ -32,10 +32,12 @@ function Panel({
 }: {
     title: string;
     rows: Row[];
-    empty: string;
+    /** Shown when there are no rows; without it, the panel is left out. */
+    empty?: string;
     search: TermSearch;
     children?: ReactNode;
 }) {
+    if (rows.length === 0 && empty === undefined) return null;
     return (
         <section className="panel" aria-label={title}>
             <header className="panel-header">
@@ -172,14 +174,11 @@ export function BehaviorPanels({ data, search }: { data: BehaviorResponse; searc
                 empty="No links pressed yet"
                 search={search}
             />
-            {data.buttons.length > 0 && (
-                <Panel
-                    title="Buttons pressed"
-                    rows={eventRows(data.buttons, r => r.value ?? '(no text)')}
-                    empty=""
-                    search={search}
-                />
-            )}
+            <Panel
+                title="Buttons pressed"
+                rows={eventRows(data.buttons, r => r.value ?? '(no text)')}
+                search={search}
+            />
             <Panel
                 title="Time on page"
                 rows={data.pages.map(p => ({
@@ -193,22 +192,16 @@ export function BehaviorPanels({ data, search }: { data: BehaviorResponse; searc
                 empty="Nothing yet"
                 search={search}
             />
-            {data.cart.length > 0 && (
-                <Panel
-                    title="Added to cart"
-                    rows={eventRows(data.cart, r => r.value ?? '(no name)')}
-                    empty=""
-                    search={search}
-                />
-            )}
-            {data.searches.length > 0 && (
-                <Panel
-                    title="Searches"
-                    rows={eventRows(data.searches, r => r.value ?? '(empty)')}
-                    empty=""
-                    search={search}
-                />
-            )}
+            <Panel
+                title="Added to cart"
+                rows={eventRows(data.cart, r => r.value ?? '(no name)')}
+                search={search}
+            />
+            <Panel
+                title="Searches"
+                rows={eventRows(data.searches, r => r.value ?? '(empty)')}
+                search={search}
+            />
             <Panel
                 title="Events"
                 rows={eventRows(data.events, r => eventName(r.value ?? ''), true)}

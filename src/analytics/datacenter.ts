@@ -69,8 +69,7 @@ const SUFFIX_RE = new RegExp(
 const OVH_RE = /(?:^|\.)ip-\d{1,3}-\d{1,3}-\d{1,3}\.(?:net|eu|us)$/i;
 
 /** True when the reverse-DNS hostname belongs to a hosting/datacenter provider. */
-export function isDatacenterHostname(hostname?: string | null): boolean {
-    if (!hostname) return false;
+export function isDatacenterHostname(hostname: string): boolean {
     const host = hostname.replace(/\.$/, '');
     return SUFFIX_RE.test(host) || OVH_RE.test(host);
 }

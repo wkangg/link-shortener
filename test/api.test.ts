@@ -288,10 +288,10 @@ describe('links API + redirects + analytics, end to end', () => {
             expect(await t.status('/api/links', { headers: { Host: name } })).toBe(code);
         }
 
-        t.auth.identity = null;
+        t.auth.signedIn = false;
         expect(await t.status('/api/links')).toBe(401);
         expect(await t.status('/api/health')).toBe(200);
-        t.auth.identity = { subject: 'me@example.com' };
+        t.auth.signedIn = true;
     });
 
     test('clicks still buffered when a link is deleted go with it', async () => {
@@ -598,9 +598,9 @@ describe('export', () => {
         ).toEqual({ n: 1 });
         copy.close();
 
-        t.auth.identity = null;
+        t.auth.signedIn = false;
         expect(await t.status('/api/export')).toBe(401);
-        t.auth.identity = { subject: 'me@example.com' };
+        t.auth.signedIn = true;
     });
 
     test('refuses to export while buffered clicks can’t be saved', async () => {

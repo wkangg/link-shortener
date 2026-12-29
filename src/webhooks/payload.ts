@@ -7,7 +7,7 @@ import { EXPIRE_INTERVAL_MS } from '../analytics/clicks.ts';
 import type { LinkKind, PixelVia } from '../shared/types.ts';
 
 /** A click as stored, with its link. Link fields are null if the link was deleted. */
-export interface ClickSnapshot {
+interface ClickSnapshot {
     id: number;
     ts: number;
     link_id: number;
@@ -235,11 +235,6 @@ export function osVersionOf(
     return click.os_version;
 }
 
-/** The short URL of a slug ('' is the root link). */
-function shortUrlOf(shortOrigin: string, slug: string): string {
-    return `${shortOrigin}/${slug}`;
-}
-
 /** The `link.clicked` event for a click whose link still exists. */
 export function linkClickedEvent(
     click: ClickSnapshot & { slug: string; url: string },
@@ -253,7 +248,7 @@ export function linkClickedEvent(
                 id: click.link_id,
                 kind: click.kind ?? 'link',
                 slug: click.slug,
-                shortUrl: click.kind === 'pixel' ? null : shortUrlOf(opts.shortOrigin, click.slug),
+                shortUrl: click.kind === 'pixel' ? null : `${opts.shortOrigin}/${click.slug}`,
                 url: click.url,
                 title: click.title,
                 tags: click.tags

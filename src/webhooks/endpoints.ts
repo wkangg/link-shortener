@@ -281,10 +281,7 @@ export class EndpointRepo {
                 'Discord webhook URLs look like https://discord.com/api/webhooks/<id>/<token>'
             );
         }
-        await checkWebhookUrl(url, {
-            allowPrivate: this.#opts.allowPrivate,
-            resolve: this.#opts.resolve
-        });
+        await checkWebhookUrl(url, this.#opts);
     }
 
     /** Turns one link on or off for an endpoint that isn't for every link. */
@@ -411,12 +408,7 @@ export class EndpointRepo {
 }
 
 /** A bad filter (400, shown under the field). */
-export class WebhookFilterError extends Error {
-    constructor(message: string) {
-        super(message);
-        this.name = 'WebhookFilterError';
-    }
-}
+export class WebhookFilterError extends Error {}
 
 /** The filter to save (null for every click); throws for one the search can't run. */
 function checkFilter(filter: string | null): string | null {

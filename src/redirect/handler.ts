@@ -34,13 +34,13 @@ export interface RedirectHandlerOptions {
  * A tracked site's script tag: `/_/t/<slug>.js?u=<page URL>&r=<referrer>`, or with the
  * slug in the query, `/_/t.js?id=<slug>&u=…&r=…`.
  */
-export const TRACKER_PREFIX = '/_/t/';
+const TRACKER_PREFIX = '/_/t/';
 /**
  * A tracked site's image pixel, for emails: `/_/p/<slug>.gif`, or `/_/p.gif?id=<slug>`.
  * Its snippets add `v=e`, or `v=n` for the <noscript> fallback on a site's pages;
  * an image without either is recorded with no `via`.
  */
-export const PIXEL_PREFIX = '/_/p/';
+const PIXEL_PREFIX = '/_/p/';
 const TRACKER_PATH = '/_/t.js';
 const PIXEL_PATH = '/_/p.gif';
 /** Longest page URL or referrer a site's view keeps. */
@@ -65,13 +65,6 @@ const NO_STORE = 'private, no-store';
 /** A request's host (and port), as Bun.serve puts it in the URL from the Host header. */
 const HOST_RE = /^[a-z\d.-]+(?::\d{1,5})?$/i;
 
-/** The `host[:port]` of an absolute request URL. */
-function hostOf(url: string): string {
-    const start = url.indexOf('//') + 2;
-    const end = url.indexOf('/', start);
-    return end === -1 ? url.slice(start) : url.slice(start, end);
-}
-
 /**
  * Splits an absolute request URL into path and query without allocating a URL
  * object. Request URLs from Bun.serve are absolute (`http://host/path?q`), or only the path
@@ -82,10 +75,6 @@ export function splitUrl(url: string): [path: string, query: string] {
     if (start === -1) return ['/', ''];
     const q = url.indexOf('?', start);
     return q === -1 ? [url.slice(start), ''] : [url.slice(start, q), url.slice(q + 1)];
-}
-
-export function pathOf(url: string): string {
-    return splitUrl(url)[0];
 }
 
 /**
@@ -148,7 +137,7 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
     function signalsUrlFor(req: Request): string {
         // Only a path, so there's no valid Host to report to.
         if (req.url.startsWith('/')) return signalsUrl;
-        const host = hostOf(req.url);
+        const host = URL.parse(req.url)?.host ?? '';
         // The short domain's own URL can have a path in front, which other hosts don't.
         if (!signals || !HOST_RE.test(host) || host.toLowerCase() === signals.host)
             return signalsUrl;
@@ -254,15 +243,15 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
 
     return function handleRedirect(req: Request, server?: PeerInfo): Response | Promise<Response> {
         const isHead = req.method === 'HEAD';
-        if (req.method === 'POST' && pathOf(req.url) === SIGNALS_PATH) {
+        const [path, rawQuery] = splitUrl(req.url);
+        if (req.method === 'POST' && path === SIGNALS_PATH) {
             return receiveSignals(req, clicks, now());
         }
-        if (req.method === 'POST' && pathOf(req.url) === EVENTS_PATH) return receiveEvents(req);
+        if (req.method === 'POST' && path === EVENTS_PATH) return receiveEvents(req);
         if (req.method !== 'GET' && !isHead) {
             return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
         }
 
-        const [path, rawQuery] = splitUrl(req.url);
         if (path.startsWith('/_/')) return siteAsset(req, path, server) ?? notFound();
         // `/` is the root link (empty slug): 404 until one is created in the dashboard.
         const slug = path.slice(1);
@@ -355,17 +344,12 @@ function capture(
 
 /** An http(s) URL (cut to MAX_PAGE_URL), or null. `app`: also an android-app: referrer. */
 function parseUrl(value: string, app = false): URL | null {
-    if (!value) return null;
-    try {
-        const url = new URL(value.slice(0, MAX_PAGE_URL));
-        return url.protocol === 'https:' ||
-            url.protocol === 'http:' ||
-            (app && url.protocol === 'android-app:')
-            ? url
-            : null;
-    } catch {
-        return null;
-    }
+    const url = URL.parse(value.slice(0, MAX_PAGE_URL));
+    return url?.protocol === 'https:' ||
+        url?.protocol === 'http:' ||
+        (app && url?.protocol === 'android-app:')
+        ? url
+        : null;
 }
 
 /**

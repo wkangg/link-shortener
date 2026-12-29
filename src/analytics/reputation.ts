@@ -41,13 +41,12 @@ const DATACENTER_USAGE = [
     'Content Delivery Network',
     'Search Engine Spider'
 ];
-const DATACENTER_SET = new Set(DATACENTER_USAGE);
-
-function isDatacenterUsage(usageType: string | null): boolean {
-    return usageType !== null && DATACENTER_SET.has(usageType);
-}
 
 const DAY = 86_400_000;
+/** How long a result is trusted before the IP is checked again. */
+const TTL_MS = 7 * DAY;
+/** Lookups in flight at once. */
+const CONCURRENCY = 2;
 /** Results this old are forgotten; their clicks already carry the score and ISP. */
 const KEEP_MS = 90 * DAY;
 const MAX_TEXT = 200;
@@ -56,17 +55,13 @@ const ERROR_LOG_INTERVAL_MS = 60_000;
 const DATABASE_RETRY_MS = 60_000;
 
 /** AbuseIPDB's /check endpoint, with a timeout. `baseUrl` is for tests. */
-export function createAbuseIpdb(
-    apiKey: string,
-    opts: { timeoutMs?: number; baseUrl?: string } = {}
-): CheckIp {
+export function createAbuseIpdb(apiKey: string, opts: { baseUrl?: string } = {}): CheckIp {
     const base = opts.baseUrl ?? 'https://api.abuseipdb.com';
-    const timeoutMs = opts.timeoutMs ?? 5000;
     return async ip => {
         const url = `${base}/api/v2/check?ipAddress=${encodeURIComponent(ip)}&maxAgeInDays=90`;
         const res = await fetch(url, {
             headers: { Key: apiKey, Accept: 'application/json' },
-            signal: AbortSignal.timeout(timeoutMs)
+            signal: AbortSignal.timeout(5000)
         });
         if (res.status === 429) {
             const seconds = Number(res.headers.get('retry-after'));
@@ -107,10 +102,6 @@ interface IpReputationOptions {
     check: CheckIp;
     /** Lookups per UTC day. */
     dailyLimit?: number;
-    /** How long a result is trusted before the IP is checked again. */
-    ttlMs?: number;
-    /** Lookups in flight at once. */
-    concurrency?: number;
     now?: () => number;
     /** Runs after an IP's clicks get a fresh result (e.g. to reclassify them). */
     onUpdate?: (ip: string) => void;
@@ -126,8 +117,6 @@ export class IpReputation implements ClickAnnotator {
     readonly #db: Database;
     readonly #check: CheckIp;
     readonly #dailyLimit: number;
-    readonly #ttl: number;
-    readonly #concurrency: number;
     readonly #now: () => number;
     readonly #onUpdate: (ip: string) => void;
     readonly #known = new Map<string, Known>();
@@ -149,8 +138,6 @@ export class IpReputation implements ClickAnnotator {
         this.#db = db;
         this.#check = opts.check;
         this.#dailyLimit = opts.dailyLimit ?? 1000;
-        this.#ttl = opts.ttlMs ?? 7 * DAY;
-        this.#concurrency = opts.concurrency ?? 2;
         this.#now = opts.now ?? Date.now;
         this.#onUpdate = opts.onUpdate ?? (() => {});
 
@@ -197,7 +184,7 @@ export class IpReputation implements ClickAnnotator {
         if (this.#stopped || this.#queued.has(ip) || this.#inFlight.has(ip)) return false;
         if (!isPublicIp(ip) || this.#queued.size >= MAX_QUEUE) return false;
         const known = this.#known.get(ip);
-        if (known && this.#now() - known.checkedAt <= this.#ttl) return false;
+        if (known && this.#now() - known.checkedAt <= TTL_MS) return false;
         this.#queued.add(ip);
         // Not now: `annotate` runs inside the click flush's transaction, and an error there must
         // reach the flush. SQLite may have rolled back, and going on would store clicks twice.
@@ -208,10 +195,10 @@ export class IpReputation implements ClickAnnotator {
     /**
      * Catches up on clicks recorded before reputation was on (or while the quota
      * ran out): copies cached results onto clicks that lack them, then queues the
-     * busiest unchecked IPs from the last `days` days. Results too old to be useful are
+     * busiest unchecked IPs from the last 30 days. Results too old to be useful are
      * dropped on the way. Returns the number queued.
      */
-    backfill(days = 30): number {
+    backfill(): number {
         const now = this.#now();
         const marks = DATACENTER_USAGE.map(() => '?').join(', ');
         this.#db
@@ -223,7 +210,7 @@ export class IpReputation implements ClickAnnotator {
                  WHERE r.ip = clicks.ip AND clicks.abuse_score IS NULL`
             )
             .run(...DATACENTER_USAGE);
-        // Restores flags that reverse DNS used to overwrite after the lookup had set them.
+        // Sets flags still missing because the click update failed after the lookup was saved.
         this.#db
             .query(
                 `UPDATE clicks SET is_datacenter = 1
@@ -239,7 +226,7 @@ export class IpReputation implements ClickAnnotator {
                    AND (r.ip IS NULL OR r.checked_at < ?)
                  GROUP BY c.ip ORDER BY COUNT(*) DESC LIMIT ?`
             )
-            .all(now - days * DAY, now - this.#ttl, MAX_QUEUE);
+            .all(now - 30 * DAY, now - TTL_MS, MAX_QUEUE);
         let queued = 0;
         for (const row of rows) if (this.request(row.ip)) queued++;
         return queued;
@@ -269,13 +256,12 @@ export class IpReputation implements ClickAnnotator {
         return {
             known: this.#known.size,
             queued: this.#queued.size,
-            inFlight: this.#inFlight.size,
-            usedToday: this.#used
+            inFlight: this.#inFlight.size
         };
     }
 
     #pump(): void {
-        while (!this.#stopped && this.#inFlight.size < this.#concurrency && this.#queued.size > 0) {
+        while (!this.#stopped && this.#inFlight.size < CONCURRENCY && this.#queued.size > 0) {
             const now = this.#now();
             if (now < this.#pausedUntil) {
                 this.#resumeAt(this.#pausedUntil);
@@ -373,5 +359,6 @@ export class IpReputation implements ClickAnnotator {
 }
 
 function values(reputation: Reputation): Values {
-    return [reputation.score, reputation.isp, isDatacenterUsage(reputation.usageType) ? 1 : 0];
+    const datacenter = DATACENTER_USAGE.includes(reputation.usageType ?? '');
+    return [reputation.score, reputation.isp, datacenter ? 1 : 0];
 }

@@ -13,8 +13,6 @@ const LAUNCH_MS = 2 * 3_600_000;
 export const STANDARD_ENDPOINTS = 20;
 export const DISCORD_ENDPOINTS = 10;
 
-// ---- data ----
-
 /** mulberry32: the same numbers on every run. */
 let state = 1;
 function random(): number {

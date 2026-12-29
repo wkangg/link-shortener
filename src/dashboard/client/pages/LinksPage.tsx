@@ -42,19 +42,6 @@ async function loadLinks(
                 params.set('offset', String(links.length));
                 params.set('orderToken', orderToken);
                 const page = await api.links(params, signal);
-                if (page.orderToken === undefined) {
-                    if (links.length > 0) {
-                        throw new ApiRequestError(409, {
-                            error: 'The link list changed. Try again.'
-                        });
-                    }
-                    if (page.links.length < Math.min(depth, page.total)) {
-                        throw new Error(
-                            'This dashboard version can show up to 500 links. Reload the page to continue.'
-                        );
-                    }
-                    return page;
-                }
                 const previous = links.at(-1);
                 const next = page.links[0];
                 // Counts can change between batches without changing the server's link order.
@@ -69,7 +56,7 @@ async function loadLinks(
                 }
                 links.push(...page.links);
                 total = page.total;
-                orderToken = page.orderToken;
+                orderToken = page.orderToken ?? '';
                 if (page.links.length === 0) break;
             } while (links.length < Math.min(depth, total));
             return { links, total };
@@ -241,7 +228,6 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
                     <LinkRow
                         key={link.id}
                         link={link}
-                        host={hostOf(shortOrigin)}
                         now={now}
                         onTag={setTag}
                         onChanged={() => {
@@ -268,24 +254,13 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
     );
 }
 
-const LINK_VALUE_FIELDS = new Set([
-    'slug',
-    'id',
-    'destination',
-    'url',
-    'title',
-    'label',
-    'tag',
-    'webhook'
-]);
-
 /** Slugs, destinations or titles of links (or pixels) matching what's typed, each with a reminder of the link. */
 async function linkValues(kind: LinkKind, archived: boolean, typedField: string, text: string) {
     const field = LINK_SEARCH_DIALECT.aliases[typedField] ?? typedField;
     const params = new URLSearchParams({ limit: '20', kind });
     if (archived) params.set('archived', '1');
     // Search that field only, so the suggestions contain what's typed.
-    if (text) params.set('q', `${typedField}:${text.includes(' ') ? `"${text}"` : text}`);
+    if (text) params.set('q', `${typedField}:${text}`);
     const { links } = await api.linkSuggestions(params);
     const values = new Map<string, string>();
     for (const link of links) {
@@ -347,7 +322,7 @@ const LINK_SYNTAX: Omit<SearchSyntax, 'loadValues' | 'key'> = {
     flags: [],
     has: LINK_SEARCH_HAS,
     dialect: LINK_SEARCH_DIALECT,
-    hasValues: field => LINK_VALUE_FIELDS.has(field)
+    hasValues: field => LINK_SEARCH_DIALECT.fields.has(LINK_SEARCH_DIALECT.aliases[field] ?? field)
 };
 
 /** The Pixels page's search: the links search, worded for pixels and their email image. */
@@ -388,21 +363,21 @@ function WebhookMarker({ webhooks }: { webhooks: LinkWithStats['webhooks'] }) {
 
 function LinkRow({
     link,
-    host,
     now,
     onTag,
     onChanged
 }: {
     link: LinkWithStats;
-    host: string;
     now: number;
     onTag: (tag: string) => void;
     onChanged: () => void;
 }) {
     const { shortOrigin } = useConfig();
+    const host = hostOf(shortOrigin);
     const copy = useCopy();
     const expired = isExpired(link.expiresAt, now);
     const site = link.kind === 'pixel';
+    const name = site ? link.slug : `${host}/${link.slug}`;
     return (
         <li className="link-row">
             {/* Covers the whole row; the buttons inside sit above it. */}
@@ -410,39 +385,29 @@ function LinkRow({
                 className="row-link"
                 href={linkPath(link)}
                 onClick={linkClick}
-                aria-label={site ? `Pixel ${link.slug} details` : `${host}/${link.slug} details`}
+                aria-label={site ? `Pixel ${name} details` : `${name} details`}
             />
             <div className="link-main">
-                {site ? (
-                    <button
-                        type="button"
-                        className="slug"
-                        title="Copy pixel id"
-                        onClick={() => void copy(link.slug, `Copied ${link.slug}`)}
-                    >
-                        {link.slug}
-                    </button>
-                ) : (
-                    <button
-                        type="button"
-                        className="slug"
-                        title="Copy short link"
-                        onClick={() =>
-                            void copy(`${shortOrigin}/${link.slug}`, `Copied ${host}/${link.slug}`)
-                        }
-                    >
-                        <span className="slug-host">{host}/</span>
-                        {link.slug}
-                    </button>
-                )}
+                <button
+                    type="button"
+                    className="slug"
+                    title={site ? 'Copy pixel id' : 'Copy short link'}
+                    onClick={() =>
+                        void copy(
+                            site ? link.slug : `${shortOrigin}/${link.slug}`,
+                            `Copied ${name}`
+                        )
+                    }
+                >
+                    {!site && <span className="slug-host">{host}/</span>}
+                    {link.slug}
+                </button>
                 {link.url ? (
                     <button
                         type="button"
                         className="destination"
                         title={`Copy ${link.url}`}
-                        onClick={() =>
-                            void copy(link.url, site ? 'Copied address' : 'Copied destination')
-                        }
+                        onClick={() => void copy(link.url, 'Copied destination')}
                     >
                         {link.title && <strong>{link.title} </strong>}
                         {link.url}
@@ -480,23 +445,19 @@ function LinkRow({
                 <span title={`${site ? 'Page views' : 'Clicks'} in the last 7 days`}>
                     <Sparkline values={link.spark} />
                 </span>
-                {site ? (
-                    <Stat value={link.clicks} one="view" many="views" />
-                ) : (
-                    <Stat value={link.clicks} one="click" many="clicks" />
-                )}
-                <Stat value={link.visitors} one="visitor" many="visitors" />
+                <Stat value={link.clicks} noun={site ? 'view' : 'click'} />
+                <Stat value={link.visitors} noun="visitor" />
             </div>
             <LinkActions link={link} onChanged={onChanged} onDeleted={onChanged} />
         </li>
     );
 }
 
-function Stat({ value, one, many }: { value: number; one: string; many: string }) {
+function Stat({ value, noun }: { value: number; noun: string }) {
     return (
         <span className="link-stat">
             {formatCount(value)}
-            <span className="link-stat-label"> {value === 1 ? one : many}</span>
+            <span className="link-stat-label"> {value === 1 ? noun : `${noun}s`}</span>
         </span>
     );
 }

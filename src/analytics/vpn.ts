@@ -17,15 +17,9 @@ const HOUR = 3_600_000;
 type Range<T> = [start: T, end: T];
 
 function parseV4(ip: string): number | null {
-    const parts = ip.split('.');
-    if (parts.length !== 4) return null;
+    if (isIP(ip) !== 4) return null;
     let n = 0;
-    for (const part of parts) {
-        if (!/^\d{1,3}$/.test(part)) return null;
-        const byte = Number(part);
-        if (byte > 255) return null;
-        n = n * 256 + byte;
-    }
+    for (const part of ip.split('.')) n = n * 256 + Number(part);
     return n;
 }
 
@@ -43,7 +37,6 @@ function parseV6(ip: string): bigint | null {
     const left = head === '' ? [] : head.split(':');
     const right = tail === undefined || tail === '' ? [] : tail.split(':');
     const missing = 8 - left.length - right.length;
-    if (tail === undefined ? missing !== 0 : missing < 0) return null;
     let n = 0n;
     for (const group of [...left, ...Array.from({ length: missing }, () => '0'), ...right]) {
         n = (n << 16n) | BigInt(Number.parseInt(group, 16));
@@ -210,15 +203,13 @@ export const LIST_LABELS: ReadonlySet<string> = new Set([
 
 export type FetchText = (url: string, signal: AbortSignal) => Promise<string>;
 
-export function fetchText(timeoutMs = 60_000): FetchText {
-    return async (url, signal) => {
-        const res = await fetch(url, {
-            signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
-        });
-        if (!res.ok) throw new Error(`${url} answered ${res.status} ${res.statusText}`);
-        return res.text();
-    };
-}
+const fetchText: FetchText = async (url, signal) => {
+    const res = await fetch(url, {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)])
+    });
+    if (!res.ok) throw new Error(`${url} answered ${res.status} ${res.statusText}`);
+    return res.text();
+};
 
 interface VpnListsOptions {
     /** Downloads a list; null never fetches (only stored lists are used). */
@@ -233,11 +224,10 @@ export class VpnLists {
     readonly #lists = new Map<string, { ranges: RangeSet; fetchedAt: number }>();
     readonly #upsert;
     #timer: ReturnType<typeof setInterval> | null = null;
-    #refreshing: Promise<boolean> | null = null;
     readonly #stopped = new AbortController();
 
     constructor(db: Database, opts: VpnListsOptions = {}) {
-        this.#fetch = opts.fetchText === undefined ? fetchText() : opts.fetchText;
+        this.#fetch = opts.fetchText === undefined ? fetchText : opts.fetchText;
         this.#now = opts.now ?? Date.now;
         const rows = db
             .query<{ name: string; ranges: string; fetched_at: number }, []>(
@@ -267,14 +257,7 @@ export class VpnLists {
     }
 
     /** Downloads lists older than their max age. Resolves to whether any list changed. */
-    refresh(): Promise<boolean> {
-        this.#refreshing ??= this.#refresh().finally(() => {
-            this.#refreshing = null;
-        });
-        return this.#refreshing;
-    }
-
-    async #refresh(): Promise<boolean> {
+    async refresh(): Promise<boolean> {
         const fetch = this.#fetch;
         if (!fetch) return false;
         const { signal } = this.#stopped;
@@ -304,7 +287,6 @@ export class VpnLists {
 
     /** Refreshes now and then hourly (each list only when stale); `onChange` runs after a change. */
     start(onChange: () => unknown): void {
-        if (this.#timer) return;
         // Set from a change until `onChange` succeeds, so a failed reclassify is retried
         // next hour even though the lists are fresh by then.
         let pending = false;

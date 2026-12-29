@@ -64,4 +64,3 @@ jobs:
               with:
                   context: .
                   push: false
-                  tags: link-shortener:ci

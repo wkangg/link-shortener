@@ -24,7 +24,7 @@ has:gpu                   field is set
 -os:windows -is:bot       a leading - negates any term
 ```
 
-Terms are AND-ed. The search filters the totals, chart, top lists, history and CSV export together.
+Terms are AND-ed, except that the same field twice matches either value (`os:ios os:android`). `is:`, `has:`, negated terms and numeric ranges are always AND-ed. `||`, `&&` and brackets combine terms explicitly. The search filters the totals, chart, top lists, history and CSV export together.
 
 ## Traffic quality
 
@@ -60,7 +60,7 @@ This is an analytics tool, and it records a lot about each click. Know what's st
 - **Unique visitors** are counted with a hash of your `VISITOR_SALT`, the IP and the user agent. The same IP and browser count as one visitor across any date range.
 - **Location** comes from Cloudflare's headers. There's no GeoIP database.
 - **Device signals and fingerprints** are collected only on links with detailed tracking turned on, and on pages that run the [site tracking script](./site-tracking.md). A fingerprint is a hash of browser properties for grouping clicks, not an identifier for a person.
-- Every click lives in one SQLite file you control. No data goes to third parties, except IP lookups to AbuseIPDB when you configure a key, and the webhooks you add yourself.
+- Every click lives in one SQLite file you control. No data goes to third parties, except reverse DNS lookups of visitor IPs through the server's DNS resolver, IP lookups to AbuseIPDB when you configure a key, and the webhooks you add yourself.
 - **Webhooks** send coarse location, device, source and the visitor hash by default. IP addresses, ISPs and user agents go only to endpoints you turn that on for.
 
 You're responsible for meeting the privacy laws that apply to you (GDPR and similar) when you collect this data.

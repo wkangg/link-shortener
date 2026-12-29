@@ -108,9 +108,7 @@ function pick<T extends readonly unknown[]>(items: readonly T[]): T {
 
 const links = LINKS.map(l => repo.getBySlug(l.slug) ?? repo.create(l));
 // Zipf-ish popularity: the first link gets the most clicks.
-const weights = links.map((_, i) => 1 / (i + 1));
-let weightSum = 0;
-for (const w of weights) weightSum += w;
+const popular = links.map((link, i) => [link, 1 / (i + 1)] as const);
 const buffer = new ClickBuffer(db, {
     shortHost: new URL(config.shortOrigin).hostname,
     salt: 'seed'
@@ -136,16 +134,7 @@ function flush() {
 
 for (let n = 0; n < total; n++) {
     if (n > 0 && n % FLUSH_EVERY === 0) flush();
-    let roll = Math.random() * weightSum;
-    let link = links[0];
-    for (const [i, w] of weights.entries()) {
-        roll -= w;
-        if (roll <= 0) {
-            link = links[i];
-            break;
-        }
-    }
-    if (!link) continue;
+    const [link] = pick(popular);
     // Skew towards recent days, with a daily rhythm.
     const age = Math.random() ** 1.6 * SPAN;
     const ts = now - age;
