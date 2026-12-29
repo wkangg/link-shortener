@@ -181,8 +181,8 @@ export class ClickBuffer implements ClickSink {
     #events: EventBatch[] = [];
     #hostnames: { id: number; ip: string; hostname: string; datacenter: 0 | 1 }[] = [];
     readonly #hostnameCache = new Map<string, string | null>();
-    /** IPs whose last lookup failed. */
-    readonly #failedLookups = new Set<string>();
+    /** IPs whose last lookup failed, and when. */
+    readonly #failedLookups = new Map<string, number>();
     /** Lookups in flight for those IPs. */
     #retries = 0;
     /** The IPs being looked up, with the clicks waiting for each. */
@@ -458,7 +458,15 @@ export class ClickBuffer implements ClickSink {
                 }
                 this.#classifier.ids(touched);
             })();
-            for (const row of inserted) this.#resolve(row.id, row.ip);
+            const retries: { id: number; ip: string; failedAt: number }[] = [];
+            for (const row of inserted) {
+                const failedAt = this.#failedLookups.get(row.ip);
+                if (failedAt === undefined) this.#resolve(row.id, row.ip);
+                else retries.push({ ...row, failedAt });
+            }
+            // Oldest failure first, so IPs that always fail don't keep the others from a retry.
+            retries.sort((a, b) => a.failedAt - b.failedAt);
+            for (const row of retries) this.#resolve(row.id, row.ip);
             return written;
         } catch (error) {
             console.error('[clicks] flush failed, will retry', error);
@@ -530,10 +538,10 @@ export class ClickBuffer implements ClickSink {
                     this.#failedLookups.delete(ip);
                     if (hostname) for (const id of ids) this.#queueHostname(id, ip, hostname);
                 },
-                // Not cached: the IP's next click looks it up again.
+                // Not cached, so a later click can try again.
                 () => {
                     if (this.#failedLookups.size >= MAX_HOSTNAMES) this.#failedLookups.clear();
-                    this.#failedLookups.add(ip);
+                    this.#failedLookups.set(ip, Date.now());
                 }
             )
             .finally(() => {

@@ -466,22 +466,41 @@ describe('hostnames', () => {
         const broken = Array.from({ length: 32 }, (_, i) => `203.0.113.${i + 1}`);
         let lookups: string[] = [];
         const t = setup({
-            reverseDns: async ip => {
+            reverseDns: ip => {
                 lookups.push(ip);
-                await Bun.sleep(1);
-                throw new Error('timeout');
+                return Promise.reject(new Error('timeout'));
             }
         });
-        // The first round fills every slot. The second checks that retries give theirs back.
+        // The first round fills every slot. The third checks that retries gave theirs back.
         for (const expected of [32, 8, 9]) {
             lookups = [];
             for (const ip of broken) t.clicks.push(click(ip));
             if (expected === 9) t.clicks.push(click(HOME));
             t.clicks.flush();
             expect(lookups).toHaveLength(expected);
-            await Bun.sleep(20);
+            await settle();
         }
         expect(lookups).toContain(HOME);
+    });
+
+    test('IPs that always fail take turns with other retries', async () => {
+        const ips = [...Array.from({ length: 8 }, (_, i) => `203.0.113.${i + 1}`), HOME];
+        let lookups: string[] = [];
+        const t = setup({
+            reverseDns: ip => {
+                lookups.push(ip);
+                return Promise.reject(new Error('timeout'));
+            }
+        });
+        // All fail, then the first 8 are retried. HOME has now waited longest.
+        for (let i = 0; i < 3; i++) {
+            lookups = [];
+            for (const ip of ips) t.clicks.push(click(ip));
+            t.clicks.flush();
+            await settle();
+        }
+        expect(lookups).toHaveLength(8);
+        expect(lookups[0]).toBe(HOME);
     });
 });
 
