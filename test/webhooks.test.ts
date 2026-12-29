@@ -47,7 +47,7 @@ import {
     REPORT_RECHECK_MS,
     type SiteEventEvent
 } from '../src/webhooks/payload.ts';
-import { generateSecret, parseSecret, sign, signedHeaders } from '../src/webhooks/sign.ts';
+import { generateSecret, parseSecret, sign } from '../src/webhooks/sign.ts';
 import type { ResolveHost } from '../src/webhooks/url.ts';
 import { rawClick } from './helpers.ts';
 
@@ -99,17 +99,6 @@ describe('signing', () => {
         expect(() => parseSecret('nope')).toThrow();
         expect(() => parseSecret('whsec_')).toThrow();
         expect(() => parseSecret('whsec_c2hvcnQ=')).toThrow(/24 to 64 bytes/);
-    });
-
-    test('signed headers carry id, timestamp and signature', () => {
-        const secret = generateSecret();
-        const headers = signedHeaders(secret, 'evt_1', 1000, '{}');
-        expect(headers).toEqual({
-            'Content-Type': 'application/json',
-            'webhook-id': 'evt_1',
-            'webhook-timestamp': '1000',
-            'webhook-signature': sign(secret, 'evt_1', 1000, '{}')
-        });
     });
 });
 
@@ -500,6 +489,7 @@ describe('delivery', () => {
         const [req] = p.requests;
         if (!req) throw new Error('no request');
         expect(req.url).toBe('https://hooks.example/in');
+        expect(req.headers['Content-Type']).toBe('application/json');
         expect(req.headers['webhook-id']).toBe(queued.event_id);
         const ts = Number(req.headers['webhook-timestamp']);
         expect(ts).toBe(Math.floor(queued.due_at / 1000));
