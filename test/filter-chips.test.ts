@@ -88,6 +88,20 @@ describe('mergeChips', () => {
         expect(later.map(c => c.key)).toEqual([chipKey('a'), chipKey('country:=C')]);
     });
 
+    test('a term typed before a chip gets its own key', () => {
+        const after = mergeChips(shown('a'), searchChips('x a'));
+        expect(after.map(c => c.key)).toEqual([chipKey('x'), chipKey('a')]);
+    });
+
+    test('a term edited while another chip leaves keeps its chip', () => {
+        const leaving = mergeChips(shown('a b'), searchChips('b'));
+        const after = mergeChips(leaving, searchChips('bc'));
+        expect(after.map(c => [c.key, c.label, c.leaving])).toEqual([
+            [chipKey('a'), 'a', true],
+            [chipKey('b'), 'bc', false]
+        ]);
+    });
+
     test('the chips left after a removal carry the search without it', () => {
         const after = mergeChips(shown('a b c'), searchChips('a c'));
         expect(after.find(c => c.key === chipKey('c'))?.rest).toBe('a');
