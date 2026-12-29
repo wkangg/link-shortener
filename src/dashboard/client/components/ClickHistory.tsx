@@ -545,14 +545,7 @@ export function ClickHistory({
     // as a refresh only if the view is the same: a filter change can abort a refresh still
     // loading, and its rows would otherwise skip the short phase.
     const animating = useAnimating();
-    const view = new URLSearchParams(query);
-    // The window slides forward on every refresh (and `tz` shifts across DST), so only its
-    // length (the range picked) is part of the view.
-    view.set('span', String(span));
-    view.delete('from');
-    view.delete('to');
-    view.delete('tz');
-    const viewKey = String(view);
+    const viewKey = `${base}|${size}|${requested}`;
     // Rows kept from an earlier visit (useApi `keep`) are refreshed like a background
     // refresh, so the table doesn't drop to its first rows while the page animates in.
     const [full, setFull] = useState<{
