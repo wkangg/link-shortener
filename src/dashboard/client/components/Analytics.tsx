@@ -126,7 +126,6 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
         applySearch(toggleTerm(text, term, reverse));
     const rangeSelect = useRef<HTMLSelectElement>(null);
     // Bumped every 30 s so open dashboards stay current.
-    const [tick, setTick] = useState(0);
     const [now, setNow] = useState(() => Date.now());
 
     useEffect(() => {
@@ -142,7 +141,6 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
             if (statsLoading()) return;
             missed = false;
             setNow(Date.now());
-            setTick(t => t + 1);
         };
         const shown = () => {
             if (missed) refresh();
@@ -170,7 +168,7 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
     if (!vpn) params.set('vpn', '0');
     if (abusive) params.set('abusive', '1');
     if (search) params.set('q', search);
-    const key = `${tick}|${params}`;
+    const key = `${now}|${params}`;
     // Data is kept for next time only with the filters the page opens with (useApi).
     const atDefaults = preset === '30d' && !bots && !dc && !scrapers && vpn && !abusive && !search;
     const keep = atDefaults ? `stats|${linkId}` : undefined;
@@ -326,7 +324,7 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
             )}
 
             {pages && (
-                <Funnel params={params} refreshKey={String(tick)} keep={keep && `${keep}|funnel`} />
+                <Funnel params={params} refreshKey={String(now)} keep={keep && `${keep}|funnel`} />
             )}
 
             <div className="panels">
@@ -341,7 +339,7 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
                         title={panel.title}
                         tabs={panel.tabs}
                         params={params}
-                        refreshKey={String(tick)}
+                        refreshKey={String(now)}
                         keep={keep && `${keep}|${panel.title}`}
                         drill={panel.drill}
                         onSelect={selectRow}
@@ -352,7 +350,7 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
 
             <ClickHistory
                 params={params}
-                refreshKey={String(tick)}
+                refreshKey={String(now)}
                 keep={keep && `${keep}|clicks`}
                 column={linkId === undefined ? 'link' : pages ? 'page' : null}
                 toggles={toggles}
