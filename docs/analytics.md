@@ -24,7 +24,7 @@ has:gpu                   field is set
 -os:windows -is:bot       a leading - negates any term
 ```
 
-Terms are AND-ed. The search filters the totals, chart, top lists, history and CSV export together.
+Terms are AND-ed, except that the same field twice matches either value. `||`, `&&` and brackets combine terms explicitly. The search filters the totals, chart, top lists, history and CSV export together.
 
 ## Traffic quality
 
