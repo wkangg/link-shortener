@@ -26,6 +26,11 @@ describe('LocalClock', () => {
         expect(clock.utc(Date.UTC(2026, 10, 10))).toBe(Date.UTC(2026, 10, 10, 5));
     });
 
+    test('keeps the minutes of an offset between whole hours', () => {
+        const clock = new LocalClock({ zone: 'Asia/Kathmandu' }, 0, FALL_BACK);
+        expect(clock.offsetAt(FALL_BACK - 1)).toBe(345);
+    });
+
     test('without a zone, or one this server does not know, one offset throughout', () => {
         const one = { sql: '(c.ts + ?)', params: [-300 * 60_000] };
         expect(new LocalClock({ tz: -300 }, 0, DAY).sql('c.ts')).toEqual(one);
