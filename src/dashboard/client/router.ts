@@ -264,13 +264,12 @@ function onPopState(event: PopStateEvent) {
     currentKey = entryKey();
     notify(scrollOf.get(currentKey) ?? 0, event.hasUAVisualTransition);
 }
+addEventListener('popstate', onPopState);
 
 function subscribe(listener: () => void) {
-    if (listeners.size === 0) globalThis.addEventListener('popstate', onPopState);
     listeners.add(listener);
     return () => {
         listeners.delete(listener);
-        if (listeners.size === 0) globalThis.removeEventListener('popstate', onPopState);
     };
 }
 
