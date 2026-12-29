@@ -312,6 +312,7 @@ function loadValues(kind: LinkKind, archived: boolean): SearchSyntax['loadValues
         const endpoints = await api.webhooks();
         const names = new Set<string>();
         return endpoints
+            .toSorted((a, b) => Number(b.enabled) - Number(a.enabled))
             .map(e => {
                 const host = URL.parse(e.url)?.host;
                 // The search reads the URL as entered, where "bücher.example" isn't "xn--…".
