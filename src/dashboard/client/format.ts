@@ -75,10 +75,7 @@ export const hostOf = (origin: string) => origin.replace(/^https?:\/\//, '');
 /** A tab title that says which page it is, not just the short domain: "Links · s.example". */
 export const pageTitle = (page: string, shortOrigin: string) => `${page} · ${hostOf(shortOrigin)}`;
 
-const regionNames =
-    typeof Intl.DisplayNames === 'function'
-        ? new Intl.DisplayNames(undefined, { type: 'region' })
-        : null;
+const regionNames = new Intl.DisplayNames(undefined, { type: 'region' });
 
 /** U+1F1E6, the regional indicator for "A"; flags are two of these. */
 const REGIONAL_INDICATOR_A = 127_462;
@@ -89,13 +86,7 @@ export function countryLabel(code: string): string {
     const flag = String.fromCodePoint(
         ...[...code].map(c => REGIONAL_INDICATOR_A + (c.codePointAt(0) ?? 65) - 65)
     );
-    let name = code;
-    try {
-        name = regionNames?.of(code) ?? code;
-    } catch {
-        // Unknown code: keep it as is.
-    }
-    return `${flag} ${name}`;
+    return `${flag} ${regionNames.of(code) ?? code}`;
 }
 
 /**
