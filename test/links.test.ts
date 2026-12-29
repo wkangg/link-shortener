@@ -191,6 +191,7 @@ describe('link validation', () => {
     test('rejects bad input', () => {
         expect(create.safeParse({ url: 'ftp://x.com' }).success).toBe(false);
         expect(create.safeParse({ url: 'https://s.example/loop' }).success).toBe(false);
+        expect(create.safeParse({ url: 'https://s.example./loop' }).success).toBe(false);
         expect(create.safeParse({ url: 'https://x.com', slug: 'a b' }).success).toBe(false);
         expect(create.safeParse({ url: 'https://x.com', redirectType: 200 }).success).toBe(false);
         expect(create.safeParse({ url: 'https://x.com', extra: 1 }).success).toBe(false);

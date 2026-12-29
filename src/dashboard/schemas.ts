@@ -16,9 +16,13 @@ export function linkSchemas(shortHost: string) {
     const url = z
         .url({ protocol: /^https?$/, error: 'Enter a full http(s) URL' })
         .max(MAX_URL, TOO_LONG)
-        .refine(value => !URL.canParse(value) || new URL(value).hostname !== shortHost, {
-            error: 'A short link cannot point at the short domain itself'
-        })
+        .refine(
+            value =>
+                !URL.canParse(value) || new URL(value).hostname.replace(/\.$/, '') !== shortHost,
+            {
+                error: 'A short link cannot point at the short domain itself'
+            }
+        )
         .transform(value => (/[^ -~]/.test(value) ? new URL(value).href : value))
         .pipe(z.string().max(MAX_URL, TOO_LONG));
 
