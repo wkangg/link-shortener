@@ -66,11 +66,7 @@ export function App() {
     }
     if (!config.data) return null;
 
-    const current = path.startsWith('/links')
-        ? '/links'
-        : path.startsWith('/pixels')
-          ? '/pixels'
-          : path;
+    const current = `/${path.split('/')[1]}`;
 
     return (
         <ConfigContext value={config.data}>
