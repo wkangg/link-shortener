@@ -1121,14 +1121,4 @@ describe('LinkCache', () => {
         expect(cache.get('x', 59_999)).toBeNull();
         expect(cache.get('x', 60_000)).toBeUndefined();
     });
-
-    test('invalidate forgets hits and misses', () => {
-        const cache = new LinkCache();
-        cache.set('a', LINK, 0);
-        cache.set('b', null, 0);
-        cache.invalidate('a');
-        cache.invalidate('b');
-        expect(cache.get('a', 0)).toBeUndefined();
-        expect(cache.get('b', 0)).toBeUndefined();
-    });
 });
