@@ -37,7 +37,6 @@ function parseV6(ip: string): bigint | null {
     const left = head === '' ? [] : head.split(':');
     const right = tail === undefined || tail === '' ? [] : tail.split(':');
     const missing = 8 - left.length - right.length;
-    if (tail === undefined ? missing !== 0 : missing < 0) return null;
     let n = 0n;
     for (const group of [...left, ...Array.from({ length: missing }, () => '0'), ...right]) {
         n = (n << 16n) | BigInt(Number.parseInt(group, 16));
