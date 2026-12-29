@@ -1230,6 +1230,7 @@ describe('delivery', () => {
             }
         });
         void deliverer.tick();
+        void deliverer.tick(); // starts nothing: both are busy
         await Bun.sleep(0);
         expect(hosts.toSorted()).toEqual(['fast.example', 'slow.example']);
     });
