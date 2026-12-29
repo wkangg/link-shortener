@@ -882,6 +882,25 @@ describe('delivery', () => {
         expect(p.endpoint(endpoint)).toMatchObject({ enabled: 1, failing_since: null });
     });
 
+    test.each([
+        ['tried', 1, 0],
+        ['never tried', 0, 1]
+    ])(
+        'dropping an event that was %s from a full queue, 3 days into a failure streak',
+        (_, attempts, enabled) => {
+            const p = pipeline({ maxPending: 1 });
+            const link = p.links.create({ url: 'https://example.com' });
+            const endpoint = p.addEndpoint({ filter: null });
+            p.click(raw(link.id), raw(link.id));
+            p.db.query('UPDATE webhook_events SET attempts = ?').run(attempts);
+            p.db
+                .query('UPDATE webhook_endpoints SET failing_since = ? WHERE id = ?')
+                .run(p.clock.now - AUTO_DISABLE_AFTER_MS, endpoint);
+            p.deliverer.maintain();
+            expect(p.endpoint(endpoint)?.enabled).toBe(enabled);
+        }
+    );
+
     test.each([false, true])(
         'a queue-capped failure respects the endpoint reset (reset=%s)',
         async reset => {

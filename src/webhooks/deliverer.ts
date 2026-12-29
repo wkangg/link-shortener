@@ -286,17 +286,32 @@ export class WebhookDeliverer {
             .query("DELETE FROM webhook_events WHERE status != 'pending' AND finished_at < ?")
             .run(now - KEEP_FINISHED_MS);
         // A zero LIMIT skips the history scan when the pending index has no overflow.
-        this.#db
-            .query(
+        const dropped = this.#db
+            .query<{ endpoint_id: number; attempts: number }, [number, number, string]>(
                 `UPDATE webhook_events SET status = 'failed', last_error = ?3, finished_at = ?1
                  WHERE id IN (SELECT id FROM webhook_events WHERE status = 'pending'
                               ORDER BY id DESC
                               LIMIT CASE WHEN EXISTS (
                                   SELECT 1 FROM webhook_events INDEXED BY webhook_events_due
                                   WHERE status = 'pending' LIMIT 1 OFFSET ?2
-                              ) THEN -1 ELSE 0 END OFFSET ?2)`
+                              ) THEN -1 ELSE 0 END OFFSET ?2)
+                 RETURNING endpoint_id, attempts`
             )
-            .run(now, this.#opts.maxPending, QUEUE_CAP_ERROR);
+            .all(now, this.#opts.maxPending, QUEUE_CAP_ERROR);
+        // A full queue can drop every event before its last try, so a drop after a failed try
+        // counts as running out of retries.
+        const failed = new Set(dropped.filter(e => e.attempts > 0).map(e => e.endpoint_id));
+        for (const id of failed) {
+            const endpoint = this.#db
+                .query<{ failing_since: number | null }, [number]>(
+                    'SELECT failing_since FROM webhook_endpoints WHERE id = ?'
+                )
+                .get(id);
+            const since = endpoint?.failing_since ?? null;
+            if (since !== null && now - since >= AUTO_DISABLE_AFTER_MS) {
+                this.disable(id, 'Failing for 3 days', now);
+            }
+        }
     }
 
     async #attempt(row: DueRow): Promise<Outcome['kind']> {
