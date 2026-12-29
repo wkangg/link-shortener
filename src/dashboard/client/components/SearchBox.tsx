@@ -337,7 +337,7 @@ export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }:
     const values = useApi(open && asked !== null ? `suggest|${syntax.key}|${asked}` : null, () =>
         syntax
             .loadValues(askedField, asked?.slice(bar + 1) ?? '')
-            .then(list => ({ field: askedField, values: list }))
+            .then(list => ({ asked, values: list }))
     );
 
     let suggestions: Suggestion[] = [];
@@ -357,7 +357,7 @@ export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }:
         suggestions = options
             .filter(f => f.name.startsWith(text.toLowerCase()) && f.name !== text.toLowerCase())
             .map(f => ({ insert: `${negate}${field}:${f.name} `, label: f.name, hint: f.hint }));
-    } else if (values.data?.field === field && asked === wanted) {
+    } else if (values.data && values.data.asked === wanted) {
         suggestions = values.data.values
             .filter(v => v.value !== text)
             .slice(0, MAX_SUGGESTIONS)
