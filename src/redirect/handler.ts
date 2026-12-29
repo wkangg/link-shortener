@@ -65,13 +65,6 @@ const NO_STORE = 'private, no-store';
 /** A request's host (and port), as Bun.serve puts it in the URL from the Host header. */
 const HOST_RE = /^[a-z\d.-]+(?::\d{1,5})?$/i;
 
-/** The `host[:port]` of an absolute request URL. */
-function hostOf(url: string): string {
-    const start = url.indexOf('//') + 2;
-    const end = url.indexOf('/', start);
-    return end === -1 ? url.slice(start) : url.slice(start, end);
-}
-
 /**
  * Splits an absolute request URL into path and query without allocating a URL
  * object. Request URLs from Bun.serve are absolute (`http://host/path?q`), or only the path
@@ -144,7 +137,7 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
     function signalsUrlFor(req: Request): string {
         // Only a path, so there's no valid Host to report to.
         if (req.url.startsWith('/')) return signalsUrl;
-        const host = hostOf(req.url);
+        const host = URL.parse(req.url)?.host ?? '';
         // The short domain's own URL can have a path in front, which other hosts don't.
         if (!signals || !HOST_RE.test(host) || host.toLowerCase() === signals.host)
             return signalsUrl;
