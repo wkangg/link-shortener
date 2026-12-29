@@ -129,18 +129,6 @@ describe('chartTransition with a zoom', () => {
         expect(at(1).top).toBeCloseTo(55);
     });
 
-    test('zooming back out starts from the zoomed view', () => {
-        const data = days(0, [10, 100, 10, 20, 30]);
-        const zoomed = {
-            ...chartTransition(null, data, [2 * DAY, 4 * DAY]).at(1),
-            interval: data.interval
-        };
-        const { at } = chartTransition(zoomed, data);
-        expect(at(0).x).toEqual([2 * DAY, 4 * DAY]);
-        expect(at(0).top).toBeCloseTo(33);
-        expect(at(1).x).toEqual([0, 4 * DAY]);
-    });
-
     test('zooming out lifts the y axis for a peak the view reaches before the axis would', () => {
         const data = days(0, [10, 100, 10, 20, 30]);
         const zoomed = {
@@ -148,6 +136,7 @@ describe('chartTransition with a zoom', () => {
             interval: data.interval
         };
         const { at } = chartTransition(zoomed, data);
+        expect(at(0).top).toBeCloseTo(33);
         // Halfway, the view reaches back to day 1 (100 clicks), though the eased top is 71.5.
         expect(at(0.5).x).toEqual([DAY, 4 * DAY]);
         expect(at(0.5).top).toBeCloseTo(110);
