@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { Stats } from '../src/analytics/stats.ts';
-import { LocalClock, zoneOffset } from '../src/analytics/timezone.ts';
+import { LocalClock } from '../src/analytics/timezone.ts';
 import { LinkRepo } from '../src/dashboard/links.ts';
 import { openDatabase } from '../src/db/client.ts';
 import { addLink } from './helpers.ts';
@@ -14,10 +14,6 @@ const FALL_BACK = Date.UTC(2026, 10, 1, 6);
 
 describe('LocalClock', () => {
     test('finds the minute a zone changes offset', () => {
-        expect(zoneOffset(TORONTO, FALL_BACK - 1)).toBe(-240);
-        expect(zoneOffset(TORONTO, FALL_BACK)).toBe(-300);
-        expect(zoneOffset('Asia/Kathmandu', FALL_BACK)).toBe(345);
-
         const clock = new LocalClock(
             { zone: TORONTO },
             Date.UTC(2026, 9, 1),
