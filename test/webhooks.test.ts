@@ -129,7 +129,12 @@ describe('payload', () => {
     test('link.clicked carries the link, click and flags, without IP by default', () => {
         const { links, insertClick, read } = setup();
         const link = links.create({ url: 'https://example.com', slug: 'GitHub', tags: ['dev'] });
-        const id = insertClick(link.id, { utm_campaign: 'oct', vpn: 'Tor', via_qr: 1 });
+        const id = insertClick(link.id, {
+            utm_campaign: 'oct',
+            vpn: 'Tor',
+            via_qr: 1,
+            isp: 'Rogers'
+        });
         const click = read(id);
         if (!click?.slug || click.url === null) throw new Error('click not found');
         const event = linkClickedEvent(
@@ -181,7 +186,11 @@ describe('payload', () => {
             { ...click, slug: click.slug, url: click.url },
             { shortOrigin: SHORT, includeIp: true, now: 0 }
         );
-        expect(withIp.data.click).toMatchObject({ ip: '203.0.113.5', userAgent: 'Mozilla/5.0' });
+        expect(withIp.data.click).toMatchObject({
+            ip: '203.0.113.5',
+            isp: 'Rogers',
+            userAgent: 'Mozilla/5.0'
+        });
     });
 
     test('a click whose link was deleted reads back with null link fields', () => {
@@ -604,22 +613,6 @@ describe('delivery', () => {
         const embed = embedsOf(p.requests.find(r => r.url.includes('discord'))?.body)[0];
         expect(embed?.fields?.find(f => f.name === 'Device')?.value).toContain('Windows 11');
         expect(p.events().find(e => e.endpoint_id === discord)?.status).toBe('delivered');
-    });
-
-    test('signed JSON includes IP, ISP and user agent when IP sharing is enabled', async () => {
-        const p = pipeline();
-        const link = p.links.create({ url: 'https://example.com' });
-        p.addEndpoint({ filter: null, includeIp: true });
-        p.click(raw(link.id));
-        p.db.run("UPDATE clicks SET isp = 'A_B Telecom'");
-        p.clock.now = Date.now() + 1;
-        await p.deliverer.tick();
-        const body = JSON.parse(p.requests[0]?.body ?? '{}') as LinkClickedEvent;
-        expect(body.data.click).toMatchObject({
-            ip: '203.0.113.5',
-            isp: 'A_B Telecom',
-            userAgent: SAFARI
-        });
     });
 
     test('verdicts that land after the click are applied at send time', async () => {
