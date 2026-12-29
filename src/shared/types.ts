@@ -114,31 +114,28 @@ export interface ApiError {
 }
 
 /** Dimensions the analytics API can group by and filter on. */
-export const DIMENSIONS = [
-    'link',
-    'country',
-    'region',
-    'city',
-    'isp',
-    'referrer',
-    'source',
-    'os',
-    'browser',
-    'device',
-    'utm_source',
-    'utm_medium',
-    'utm_campaign',
-    'utm_term',
-    'utm_content',
-    'qr',
-    'param',
-    'ip',
-    'fingerprint',
-    'page',
-    'via'
-] as const;
-
-export type Dimension = (typeof DIMENSIONS)[number];
+export type Dimension =
+    | 'link'
+    | 'country'
+    | 'region'
+    | 'city'
+    | 'isp'
+    | 'referrer'
+    | 'source'
+    | 'os'
+    | 'browser'
+    | 'device'
+    | 'utm_source'
+    | 'utm_medium'
+    | 'utm_campaign'
+    | 'utm_term'
+    | 'utm_content'
+    | 'qr'
+    | 'param'
+    | 'ip'
+    | 'fingerprint'
+    | 'page'
+    | 'via';
 
 export interface SuggestResponse {
     /** Most common first. */
@@ -474,9 +471,7 @@ export interface ClickHistoryResponse {
  * What recorded a pixel's view: its script tag, its image in an email, or the same
  * image in a page's <noscript> fallback (the snippets add `v=e` and `v=n` to tell them apart).
  */
-export const PIXEL_VIA = ['script', 'email', 'noscript'] as const;
-
-export type PixelVia = (typeof PIXEL_VIA)[number];
+export type PixelVia = 'script' | 'email' | 'noscript';
 
 /** How each `via` reads in the dashboard and Discord. */
 export const PIXEL_VIA_LABELS: Record<PixelVia, string> = {
