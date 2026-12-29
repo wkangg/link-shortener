@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { linkPath } from '../../../shared/linkPath.ts';
 import type { LinkKind } from '../../../shared/types.ts';
@@ -36,6 +36,14 @@ export function LinkPage({
         error,
         loading
     } = useApi(`${path}|${version}`, signal => api.linkBySlug(kind, slug, signal));
+    const linkId = link?.id ?? null;
+    const activeLinkId = useRef<number | null>(null);
+    useLayoutEffect(() => {
+        activeLinkId.current = linkId;
+        return () => {
+            activeLinkId.current = null;
+        };
+    }, [linkId]);
     const loadedSlug = link?.slug;
     // Only a 404 means the link is gone; a network or server error says nothing about it.
     const missing = error instanceof ApiRequestError && error.status === 404;
@@ -134,7 +142,12 @@ export function LinkPage({
                         link={link}
                         editDisabled={loading}
                         onChanged={saved => {
-                            if (!isCurrentLocation(path, entry)) return;
+                            if (
+                                activeLinkId.current !== saved.id ||
+                                !isCurrentLocation(path, entry)
+                            ) {
+                                return;
+                            }
                             const nextPath = linkPath(saved);
                             if (saved.slug !== link.slug && nextPath !== path) {
                                 navigate(nextPath, true);
@@ -142,8 +155,11 @@ export function LinkPage({
                                 setVersion(v => v + 1);
                             }
                         }}
-                        onDeleted={() => {
-                            if (isCurrentLocation(path, entry)) {
+                        onDeleted={deleted => {
+                            if (
+                                activeLinkId.current === deleted.id &&
+                                isCurrentLocation(path, entry)
+                            ) {
                                 navigate(site ? '/pixels' : '/links');
                             }
                         }}
