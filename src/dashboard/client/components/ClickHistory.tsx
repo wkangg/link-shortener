@@ -28,13 +28,7 @@ import { clickSyntax, exactTerm, SearchBox } from './SearchBox.tsx';
 
 /** "All" still pages, just in very large pages, so a huge history can't freeze the tab. */
 const ALL = 10_000;
-const PAGE_SIZES = [
-    { value: 25, label: '25' },
-    { value: 50, label: '50' },
-    { value: 100, label: '100' },
-    { value: 250, label: '250' },
-    { value: ALL, label: 'All' }
-] as const;
+const PAGE_SIZES = [25, 50, 100, 250, ALL];
 const DEFAULT_SIZE = 50;
 const NO_CLICKS: ClickHistoryRow[] = [];
 /** Rows shown at once while the page animates; enough to fill the screen. */
@@ -45,7 +39,7 @@ const SIZE_KEY = 'clickHistory.pageSize';
 function savedSize(): number {
     try {
         const saved = Number(localStorage.getItem(SIZE_KEY));
-        return PAGE_SIZES.some(s => s.value === saved) ? saved : DEFAULT_SIZE;
+        return PAGE_SIZES.includes(saved) ? saved : DEFAULT_SIZE;
     } catch {
         return DEFAULT_SIZE;
     }
@@ -736,8 +730,8 @@ export function ClickHistory({
                             Per page
                             <select value={size} onChange={e => changeSize(Number(e.target.value))}>
                                 {PAGE_SIZES.map(s => (
-                                    <option key={s.value} value={s.value}>
-                                        {s.label}
+                                    <option key={s} value={s}>
+                                        {s === ALL ? 'All' : s}
                                     </option>
                                 ))}
                             </select>
