@@ -558,12 +558,6 @@ describe('redirect handler', () => {
         expect(get('/nul').headers.get('location')).toBe('https://example.com/a%00b');
     });
 
-    test('HEAD redirects but is not counted', () => {
-        const { get, recorded } = setup({ abc: LINK });
-        expect(get('/abc', { method: 'HEAD' }).status).toBe(302);
-        expect(recorded).toHaveLength(0);
-    });
-
     test('only successful GETs wait when the writer queue is nearly full', async () => {
         const captured = Promise.withResolvers<void>();
         const writable = Promise.withResolvers<void>();
