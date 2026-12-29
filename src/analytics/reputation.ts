@@ -248,8 +248,7 @@ export class IpReputation implements ClickAnnotator {
         return {
             known: this.#known.size,
             queued: this.#queued.size,
-            inFlight: this.#inFlight.size,
-            usedToday: this.#used
+            inFlight: this.#inFlight.size
         };
     }
 
