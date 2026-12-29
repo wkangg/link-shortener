@@ -540,14 +540,8 @@ input::placeholder {
     font-family: var(--display);
     font-weight: 700;
     font-size: 1.2rem;
-    color: var(--ink);
-    text-decoration: none;
     letter-spacing: -0.02em;
     overflow-wrap: anywhere;
-}
-
-a.slug:hover {
-    color: var(--accent-text);
 }
 
 .slug-host {
@@ -797,16 +791,8 @@ button.chip {
     border: 0;
     padding: 0;
     background: none;
-    font: inherit;
     text-align: left;
     cursor: pointer;
-}
-
-.link-row button.slug {
-    font-family: var(--display);
-    font-weight: 700;
-    font-size: 1.2rem;
-    color: var(--ink);
 }
 
 .link-row button.slug:hover,
