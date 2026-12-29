@@ -267,6 +267,7 @@ function pipeline(
         url: string;
         headers: Record<string, string>;
         body: string;
+        redirect?: string;
         tls?: { serverName?: string };
     }[] = [];
     const replies: Reply[] = [];
@@ -277,6 +278,7 @@ function pipeline(
             url,
             headers: init.headers as Record<string, string>,
             body: init.body as string,
+            redirect: init.redirect,
             tls: (init as { tls?: { serverName?: string } }).tls
         });
         const reply = replies.shift() ?? 200;
@@ -952,7 +954,9 @@ describe('delivery', () => {
         expect(p.requests[0]).toMatchObject({
             url: 'https://93.184.215.14:8443/in?x=1',
             headers: { Host: 'hooks.example:8443' },
-            tls: { serverName: 'hooks.example' }
+            tls: { serverName: 'hooks.example' },
+            // A redirect could lead to an address that wasn't.
+            redirect: 'manual'
         });
         expect(p.events()[0]?.status).toBe('delivered');
     });
