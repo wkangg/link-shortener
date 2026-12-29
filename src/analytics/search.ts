@@ -209,7 +209,7 @@ export function tokenize(q: string): Token[] {
         const value = eq + (quoted?.replaceAll(/\\(["\\])/g, '$1') ?? bare ?? '');
         if (!field && value === '') continue;
         // `ip:=` is still being typed; `ip:=""` is an empty value.
-        if (field && bare === '=') continue;
+        if (field && !eq && bare === '=') continue;
         // A URL ("https://…") or IPv6 address ("abcd:ef01::1") is text, not a field.
         if (field && bare !== undefined && looksLikeText(field, bare)) {
             tokens.push({ negate: minus === '-', field: null, value: `${field}:${eq}${bare}` });
@@ -578,7 +578,7 @@ function termCondition(
 
 /**
  * A field with nothing after it yet (`ip:`, `ip:=`), so results filter as you type.
- * The tokenizer reads these as text, and skips `ip:"`; `ip:=""` is an empty value.
+ * The tokenizer reads `ip:` as text, and skips `ip:=` and `ip:"`; `ip:=""` is an empty value.
  */
 function isUnfinished(term: Term): boolean {
     return term.field === null && !term.quoted && UNFINISHED_RE.test(term.value);
