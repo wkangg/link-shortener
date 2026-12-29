@@ -1008,6 +1008,7 @@ describe('site tracking', () => {
         expect(res.headers.get('content-type')).toBe('image/gif');
         expect(recorded).toHaveLength(1);
         expect(recorded[0]?.page).toBe('');
+        expect(recorded[0]?.url).toBe('');
         expect(recorded[0]?.referrer).toBe('');
         expect(recorded[0]?.token).toBeNull();
     });
@@ -1037,15 +1038,6 @@ describe('site tracking', () => {
             get(src.slice('https://s.example'.length));
         }
         expect(recorded.map(c => c.via)).toEqual(['email', 'noscript']);
-    });
-
-    test('a pixel with no page records no path and no URL to take UTM tags from', () => {
-        const { get, recorded } = setup({
-            site1: { ...SITE, url: 'https://blog.example/?utm_campaign=launch' }
-        });
-        get('/_/p/site1.gif');
-        expect(recorded[0]?.page).toBe('');
-        expect(recorded[0]?.url).toBe('');
     });
 
     test('a site has no redirect, and short links have no script or pixel', () => {
