@@ -193,29 +193,15 @@ function vpnBadge(vpn: string): string {
 }
 
 interface IpCellProps {
+    /** `c.ip`, known to be set. */
     ip: string;
-    isDatacenter: boolean;
-    vpn: string | null;
-    scraper: string | null;
-    /** AbuseIPDB abuse confidence, or null when not checked. */
-    abuseScore: number | null;
-    isp: string | null;
-    /** The network name Cloudflare reports for the IP (AS organization). */
-    asOrg: string | null;
+    c: ClickHistoryRow;
     onAddTerm: (term: string, reverse: boolean) => void;
 }
 
 /** An IP address: a filter button, an external ISP lookup, and a datacenter badge. */
-function IpCell({
-    ip,
-    isDatacenter,
-    vpn,
-    scraper,
-    abuseScore,
-    isp,
-    asOrg,
-    onAddTerm
-}: IpCellProps) {
+function IpCell({ ip, c, onAddTerm }: IpCellProps) {
+    const { isDatacenter, vpn, scraper, abuseScore, isp, asOrg } = c;
     const { abuseMinScore } = useConfig();
     const reported = abuseScore !== null && abuseScore > 0;
     const abusive = reported && abuseScore >= abuseMinScore;
@@ -382,16 +368,7 @@ const HistoryRow = memo(({ c, isOpen, now, column, onToggle, onAddTerm }: Histor
                     {c.ip === null ? (
                         <span className="muted">–</span>
                     ) : (
-                        <IpCell
-                            ip={c.ip}
-                            isDatacenter={c.isDatacenter}
-                            vpn={c.vpn}
-                            scraper={c.scraper}
-                            abuseScore={c.abuseScore}
-                            isp={c.isp}
-                            asOrg={c.asOrg}
-                            onAddTerm={onAddTerm}
-                        />
+                        <IpCell ip={c.ip} c={c} onAddTerm={onAddTerm} />
                     )}
                 </td>
                 <td>
