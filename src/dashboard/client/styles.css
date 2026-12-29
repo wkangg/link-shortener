@@ -1720,11 +1720,6 @@ button.tag {
     color: var(--muted);
 }
 
-.history-raw summary {
-    width: fit-content;
-    cursor: pointer;
-}
-
 .history-raw .mono {
     display: block;
     width: 0;
@@ -1747,37 +1742,28 @@ button.tag {
 
 /* Every expander is accent-colored: the Details button and all <summary> toggles. */
 .details-toggle,
-.history-raw summary,
-.click-details-list summary,
-.snippet-more summary {
+summary {
     color: var(--accent-text);
 }
 
 .details-toggle:hover,
-.history-raw summary:hover,
-.click-details-list summary:hover,
-.snippet-more summary:hover {
-    color: var(--accent-text);
+summary:hover {
     text-decoration: underline;
 }
 
 /* One disclosure arrow for every expander (<summary> and the Details button), so they
    match: the browser's built-in marker differs in size and color from text arrows. */
-.history-raw summary,
-.click-details-list summary,
-.snippet-more summary {
+summary {
+    width: fit-content;
     list-style: none;
+    cursor: pointer;
 }
 
-.history-raw summary::-webkit-details-marker,
-.click-details-list summary::-webkit-details-marker,
-.snippet-more summary::-webkit-details-marker {
+summary::-webkit-details-marker {
     display: none;
 }
 
-.history-raw summary::before,
-.click-details-list summary::before,
-.snippet-more summary::before,
+summary::before,
 .details-toggle::before {
     content: '▶';
     display: inline-block;
@@ -1787,9 +1773,7 @@ button.tag {
     vertical-align: 0.08em;
 }
 
-.history-raw[open] > summary::before,
-.click-details-list[open] > summary::before,
-.snippet-more[open] > summary::before,
+[open] > summary::before,
 .details-toggle[aria-expanded='true']::before {
     content: '▼';
 }
@@ -1861,11 +1845,6 @@ button.tag {
     margin-top: 1rem;
     padding-top: 0.8rem;
     border-top: 1px solid var(--line);
-}
-
-.click-details-list summary {
-    width: fit-content;
-    cursor: pointer;
 }
 
 .click-details-chips {
@@ -2197,11 +2176,6 @@ input[type='color'] {
 
 .snippet-more {
     margin-top: 1rem;
-}
-
-.snippet-more summary {
-    cursor: pointer;
-    width: fit-content;
 }
 
 .site-snippet .code {
