@@ -42,19 +42,6 @@ async function loadLinks(
                 params.set('offset', String(links.length));
                 params.set('orderToken', orderToken);
                 const page = await api.links(params, signal);
-                if (page.orderToken === undefined) {
-                    if (links.length > 0) {
-                        throw new ApiRequestError(409, {
-                            error: 'The link list changed. Try again.'
-                        });
-                    }
-                    if (page.links.length < Math.min(depth, page.total)) {
-                        throw new Error(
-                            'This dashboard version can show up to 500 links. Reload the page to continue.'
-                        );
-                    }
-                    return page;
-                }
                 const previous = links.at(-1);
                 const next = page.links[0];
                 // Counts can change between batches without changing the server's link order.
@@ -69,7 +56,7 @@ async function loadLinks(
                 }
                 links.push(...page.links);
                 total = page.total;
-                orderToken = page.orderToken;
+                orderToken = page.orderToken ?? '';
                 if (page.links.length === 0) break;
             } while (links.length < Math.min(depth, total));
             return { links, total };
