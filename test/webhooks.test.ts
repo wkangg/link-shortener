@@ -479,7 +479,8 @@ describe('delivery', () => {
         const p = pipeline();
         const link = p.links.create({ url: 'https://example.com', slug: 'gh' });
         const secret = generateSecret();
-        p.addEndpoint({ secret, filter: '-is:bot' });
+        const endpoint = p.addEndpoint({ secret, filter: '-is:bot' });
+        p.db.run('UPDATE webhook_endpoints SET failing_since = 1');
         p.click(raw(link.id));
         const [queued] = p.events();
         if (!queued) throw new Error('nothing queued');
@@ -506,6 +507,7 @@ describe('delivery', () => {
         expect(body.data.click).toMatchObject({ country: 'CA', browser: 'Safari', os: 'iOS' });
         expect(body.data.click).not.toHaveProperty('ip');
         expect(p.events()[0]).toMatchObject({ status: 'delivered', attempts: 1, last_status: 200 });
+        expect(p.endpoint(endpoint)?.failing_since).toBeNull();
     });
 
     test('a database error is logged and retried, never thrown from the timer', async () => {
