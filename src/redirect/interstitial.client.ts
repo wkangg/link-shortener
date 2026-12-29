@@ -29,7 +29,6 @@ interface ExtraNavigator {
         saveData?: boolean;
     };
     deviceMemory?: number;
-    doNotTrack?: string | null;
     duckduckgo?: unknown;
     getBattery?: () => Promise<{ level: number; charging: boolean }>;
     globalPrivacyControl?: boolean;
@@ -41,15 +40,9 @@ interface ExtraNavigator {
         getHighEntropyValues?: (hints: string[]) => Promise<HighEntropyValues>;
     };
 }
-interface GpuInfo {
-    vendor?: string;
-    architecture?: string;
-    device?: string;
-    description?: string;
-}
 interface GpuAdapter {
-    info?: GpuInfo;
-    requestAdapterInfo?: () => Promise<GpuInfo>;
+    info?: GPUAdapterInfo;
+    requestAdapterInfo?: () => Promise<GPUAdapterInfo>;
 }
 interface HighEntropyValues {
     platformVersion?: string;
