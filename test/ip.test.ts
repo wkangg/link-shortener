@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { isPublicIp } from '../src/analytics/hostname.ts';
+import { isPublicIp, ptrName } from '../src/analytics/hostname.ts';
 import { isPrivateIp } from '../src/shared/ip.ts';
 
 describe('isPrivateIp', () => {
@@ -41,3 +41,14 @@ describe('isPublicIp', () => {
         expect(isPublicIp('not an ip')).toBe(false);
     });
 });
+
+test.each([
+    ['1.2.3.4', '4.3.2.1.in-addr.arpa'],
+    ['203.0.113.255', '255.113.0.203.in-addr.arpa'],
+    ['::ffff:8.8.4.4', '4.4.8.8.in-addr.arpa'],
+    [
+        '2001:db8::567:89ab',
+        'b.a.9.8.7.6.5.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa'
+    ],
+    ['not an ip', null]
+])('the hostname of %s is looked up under %s', (ip, name) => expect(ptrName(ip)).toBe(name));

@@ -444,6 +444,25 @@ describe('hostnames', () => {
         expect(t.clicks.pending).toBe(1);
         expect(t.clicks.unsaved).toBe(0);
     });
+
+    test('a failed lookup is tried again on the next click, a missing hostname isn’t', async () => {
+        const lookups: string[] = [];
+        const t = setup({
+            reverseDns: ip => {
+                lookups.push(ip);
+                if (ip === HOSTING) return Promise.resolve(null);
+                return lookups.filter(other => other === ip).length === 1
+                    ? Promise.reject(new Error('timeout'))
+                    : Promise.resolve('host.example.net');
+            }
+        });
+        for (let i = 0; i < 3; i++) {
+            for (const ip of [HOME, HOSTING]) t.clicks.push(click(ip));
+            t.clicks.flush();
+            await settle();
+        }
+        expect(lookups).toEqual([HOME, HOSTING, HOME]);
+    });
 });
 
 describe('backfillDatacenterHostnames', () => {

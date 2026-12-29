@@ -141,7 +141,7 @@ export interface ClickAnnotator {
     annotate(id: number, ip: string): void;
 }
 
-/** Reverse DNS: the IP's hostname, or null. */
+/** Reverse DNS: the IP's hostname, or null if it has none. Rejects if the lookup failed. */
 export type ReverseDns = (ip: string) => Promise<string | null>;
 
 interface PendingSignals {
@@ -521,12 +521,15 @@ export class ClickBuffer implements ClickSink {
         if (this.#lookups >= MAX_LOOKUPS) return;
         this.#lookups++;
         void reverseDns(ip)
-            .catch(() => null)
-            .then(hostname => {
-                if (this.#hostnameCache.size >= MAX_HOSTNAMES) this.#hostnameCache.clear();
-                this.#hostnameCache.set(ip, hostname);
-                if (hostname) this.#queueHostname(id, ip, hostname);
-            })
+            .then(
+                hostname => {
+                    if (this.#hostnameCache.size >= MAX_HOSTNAMES) this.#hostnameCache.clear();
+                    this.#hostnameCache.set(ip, hostname);
+                    if (hostname) this.#queueHostname(id, ip, hostname);
+                },
+                // Not remembered: the IP's next click looks it up again.
+                () => {}
+            )
             .finally(() => this.#lookups--);
     }
 
