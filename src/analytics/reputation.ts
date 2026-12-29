@@ -41,11 +41,6 @@ const DATACENTER_USAGE = [
     'Content Delivery Network',
     'Search Engine Spider'
 ];
-const DATACENTER_SET = new Set(DATACENTER_USAGE);
-
-function isDatacenterUsage(usageType: string | null): boolean {
-    return usageType !== null && DATACENTER_SET.has(usageType);
-}
 
 const DAY = 86_400_000;
 /** How long a result is trusted before the IP is checked again. */
@@ -357,5 +352,6 @@ export class IpReputation implements ClickAnnotator {
 }
 
 function values(reputation: Reputation): Values {
-    return [reputation.score, reputation.isp, isDatacenterUsage(reputation.usageType) ? 1 : 0];
+    const datacenter = DATACENTER_USAGE.includes(reputation.usageType ?? '');
+    return [reputation.score, reputation.isp, datacenter ? 1 : 0];
 }
