@@ -497,8 +497,8 @@ describe('delivery', () => {
         expect(req.url).toBe('https://hooks.example/in');
         expect(req.headers['Content-Type']).toBe('application/json');
         expect(req.headers['webhook-id']).toBe(queued.event_id);
-        const ts = Number(req.headers['webhook-timestamp']);
-        expect(ts).toBe(Math.floor(queued.due_at / 1000));
+        const ts = Math.floor(queued.due_at / 1000);
+        expect(req.headers['webhook-timestamp']).toBe(String(ts));
         expect(req.headers['webhook-signature']).toBe(sign(secret, queued.event_id, ts, req.body));
         const body = JSON.parse(req.body) as LinkClickedEvent;
         expect(body.type).toBe('link.clicked');
