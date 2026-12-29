@@ -1685,10 +1685,6 @@ button.tag {
     color: var(--muted);
 }
 
-.history-tags .badge {
-    margin-left: 0;
-}
-
 /* The raw user agent, collapsed: the line above already says browser, OS and device. */
 .history-raw {
     margin-top: 0.2rem;
@@ -1911,10 +1907,6 @@ summary::before,
 /* The ISP goes on its own line under the address. */
 .ip-cell .history-sub {
     flex-basis: 100%;
-}
-
-.ip-cell .badge {
-    margin-left: 0;
 }
 
 /* The network mismatch pill after the ISP name: an inline-block, so it's kept whole when
