@@ -13,6 +13,9 @@ const files = readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter(f =
 const IMPORT_RE = /\b(?:from|import)\s*\(?\s*["']([^"']+)["']/g;
 
 describe('src/redirect import boundary', () => {
+    // An empty test.each passes.
+    test('has files to check', () => expect(files.length).toBeGreaterThan(0));
+
     test.each(files)('%s', file => {
         const src = readFileSync(path.join(dir, file), 'utf8');
         const bad = [...src.matchAll(IMPORT_RE)]
