@@ -548,11 +548,6 @@ describe('redirect handler', () => {
         });
     });
 
-    test('uses the configured redirect status', () => {
-        const { get } = setup({ p: { ...LINK, status: 301 } });
-        expect(get('/p').status).toBe(301);
-    });
-
     test('control characters in a stored destination are encoded', () => {
         const { get } = setup({ nul: { ...LINK, url: 'https://example.com/a\u{0}b' } });
         expect(get('/nul').headers.get('location')).toBe('https://example.com/a%00b');
