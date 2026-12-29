@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { isExpired, plural } from '../src/dashboard/client/format.ts';
+import { formatBytes, isExpired, plural } from '../src/dashboard/client/format.ts';
 
 describe('isExpired', () => {
     test('compares the expiry with now, as the redirect does', () => {
@@ -16,3 +16,10 @@ test('plural', () => {
     expect(plural(1, 'click')).toBe('1 click');
     expect(plural(0, 'click')).toBe('0 clicks');
 });
+
+test.each([
+    [1023, '1023 B'],
+    [1024, '1.0 KB'],
+    [1023 * 1024, '1023 KB'],
+    [1024 ** 2 - 1, '1.0 MB']
+])('formatBytes(%i)', (bytes, text) => expect(formatBytes(bytes)).toBe(text));

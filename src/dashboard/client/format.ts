@@ -12,7 +12,8 @@ const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const;
 /** "512 B", "1.4 MB" (1 KB = 1024 B). */
 export function formatBytes(n: number): string {
     let unit = 0;
-    while (n >= 1024 && unit < BYTE_UNITS.length - 1) {
+    // From 1023.5 on, it would round to 1024 of this unit.
+    while (n >= 1023.5 && unit < BYTE_UNITS.length - 1) {
         n /= 1024;
         unit++;
     }
