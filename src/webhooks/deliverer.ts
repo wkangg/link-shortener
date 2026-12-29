@@ -118,10 +118,10 @@ function discordCooldownKey(endpointId: number, rawUrl: string): string {
     return `${endpointId}:${discordWebhookKey(rawUrl)}`;
 }
 
-function discordDestinationKey(endpointId: number, rawUrl: string): string {
+function discordDestinationKey(rawUrl: string): string {
     const url = URL.parse(rawUrl);
     if (url) url.hash = ''; // Fragments never reach Discord.
-    return `${endpointId}:${url?.href ?? rawUrl}`;
+    return url?.href ?? rawUrl;
 }
 
 export class WebhookDeliverer {
@@ -378,7 +378,7 @@ export class WebhookDeliverer {
         this.#discordNext.set(destination, now + DISCORD_INTERVAL_MS);
         // The attempt belongs to each event, but only the same credentials own the streak.
         const recordBatch = (outcome: Outcome) => {
-            const current = this.#isCurrentDiscordDestination(first, discordCooldownKey);
+            const current = this.#isCurrentDiscordDestination(first, discordWebhookKey);
             for (const row of batch) this.#record(row, outcome, current);
         };
         let res: Response;
@@ -419,10 +419,7 @@ export class WebhookDeliverer {
                 "SELECT url FROM webhook_endpoints WHERE id = ? AND kind = 'discord' AND enabled = 1"
             )
             .get(row.endpoint_id);
-        return (
-            endpoint !== null &&
-            key(row.endpoint_id, endpoint.url) === key(row.endpoint_id, row.url)
-        );
+        return endpoint !== null && key(endpoint.url) === key(row.url);
     }
 
     /** The event to send, why not to send it, or when it will be ready. */
