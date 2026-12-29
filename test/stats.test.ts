@@ -289,12 +289,7 @@ describe('datacenter and fingerprint', () => {
         ins.run(1, T + 4 * HOUR, 'Direct', 0, 0, 1, null, 'v4', 'US');
     });
 
-    const qq = (overrides: Partial<StatsQuery> = {}): StatsQuery => ({
-        from: T,
-        to: T + DAY,
-        tz: 0,
-        ...overrides
-    });
+    const qq = (overrides: Partial<StatsQuery> = {}) => q({ from: T, to: T + DAY, ...overrides });
 
     test('datacenter clicks are hidden unless dc is set', () => {
         expect(stats2.summary(qq()).clicks).toBe(3);
