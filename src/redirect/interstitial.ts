@@ -63,9 +63,7 @@ export function interstitialHtml(
     // Warm the destination connection while Complete mode collects signals.
     const url = URL.parse(destination);
     const hint =
-        complete && url && (url.protocol === 'https:' || url.protocol === 'http:')
-            ? `<link rel="preconnect" href="${Bun.escapeHTML(url.origin)}">`
-            : '';
+        complete && url ? `<link rel="preconnect" href="${Bun.escapeHTML(url.origin)}">` : '';
     const visible = blank
         ? '<meta name="color-scheme" content="light dark">\n</head><body>'
         : `<title>Redirecting…</title>
