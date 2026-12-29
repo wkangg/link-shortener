@@ -216,7 +216,7 @@ export class ClickBuffer implements ClickSink {
         );
         // The user agent and headers of the click a token belongs to, so its
         // fingerprint can be recomputed with the browser signals folded in (and
-        // its Apple model narrowed down by screen size).
+        // its Apple model narrowed down by screen size). Only shortly after the click.
         this.#rowForToken = db.query<
             {
                 id: number;
@@ -231,7 +231,7 @@ export class ClickBuffer implements ClickSink {
             `SELECT id, user_agent AS ua, language, timezone, os, device_model AS model
              FROM clicks WHERE token = ? AND ts >= ? LIMIT 1`
         );
-        // One use per token, and only shortly after the click.
+        // One use per token.
         this.#applySignals = db.query(
             `UPDATE clicks SET ${SIGNAL_COLUMNS.map(c => `${c} = ?`).join(', ')},
                 timezone = COALESCE(?, timezone), language = COALESCE(?, language),
@@ -239,7 +239,7 @@ export class ClickBuffer implements ClickSink {
                 os_version = COALESCE(?, os_version), device = COALESCE(?, device),
                 device_model = COALESCE(?, device_model), clock_skew = ?, report_ms = ? - ts,
                 js = 1, token = NULL
-             WHERE token = ? AND ts >= ?`
+             WHERE id = ?`
         );
         this.#setHostname = db.query(
             // Only ever adds the flag: AbuseIPDB may have set it before reverse DNS answered.
@@ -399,34 +399,31 @@ export class ClickBuffer implements ClickSink {
                     if (!parsed) continue;
                     const since = s.ts - SIGNALS_WINDOW_MS;
                     const click = this.#rowForToken.get(s.token, since);
-                    if (click) touched.push(click.id);
-                    const fingerprint = click
-                        ? computeFingerprint({
-                              ua: click.ua,
-                              language: parsed.language ?? click.language,
-                              timezone: parsed.timezone ?? click.timezone,
-                              screen: parsed.screen,
-                              gpu: parsed.gpu,
-                              platform: parsed.platform,
-                              memory: parsed.memory,
-                              touchPoints: parsed.touch_points,
-                              browserVersion: parsed.browser_version,
-                              display: parsed.display,
-                              codecs: parsed.codecs,
-                              fonts: parsed.fonts,
-                              settings: parsed.settings,
-                              webgl: parsed.webgl,
-                              keyboard: parsed.keyboard,
-                              intl: parsed.intl,
-                              languages: parsed.languages
-                          })
-                        : null;
-                    const apple = click
-                        ? refineApple(click, {
-                              screen: parsed.screen,
-                              touchPoints: parsed.touch_points
-                          })
-                        : null;
+                    if (!click) continue;
+                    touched.push(click.id);
+                    const fingerprint = computeFingerprint({
+                        ua: click.ua,
+                        language: parsed.language ?? click.language,
+                        timezone: parsed.timezone ?? click.timezone,
+                        screen: parsed.screen,
+                        gpu: parsed.gpu,
+                        platform: parsed.platform,
+                        memory: parsed.memory,
+                        touchPoints: parsed.touch_points,
+                        browserVersion: parsed.browser_version,
+                        display: parsed.display,
+                        codecs: parsed.codecs,
+                        fonts: parsed.fonts,
+                        settings: parsed.settings,
+                        webgl: parsed.webgl,
+                        keyboard: parsed.keyboard,
+                        intl: parsed.intl,
+                        languages: parsed.languages
+                    });
+                    const apple = refineApple(click, {
+                        screen: parsed.screen,
+                        touchPoints: parsed.touch_points
+                    });
                     this.#applySignals.run(
                         ...SIGNAL_COLUMNS.map(column => parsed[column]),
                         parsed.timezone,
@@ -438,8 +435,7 @@ export class ClickBuffer implements ClickSink {
                         apple?.model ?? parsed.hint_model,
                         parsed.client_clock === null ? null : parsed.client_clock - s.ts,
                         s.ts,
-                        s.token,
-                        since
+                        click.id
                     );
                 }
                 for (const batch of events) this.#writeEvents(batch, now);
