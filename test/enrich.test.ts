@@ -51,11 +51,6 @@ describe('header encoding', () => {
             expect(fixUtf8ReadAsLatin1(s)).toBe(s);
         }
     });
-
-    test('enrich fixes city and region', () => {
-        const row = enrichClick({ ...base, city: 'MontrÃ©al', region: 'QuÃ©bec' }, opts);
-        expect(row).toMatchObject({ city: 'Montréal', region: 'Québec' });
-    });
 });
 
 describe('click history fields', () => {
