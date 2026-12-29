@@ -846,6 +846,8 @@ describe('delivery', () => {
         p.db
             .query('UPDATE webhook_endpoints SET failing_since = ? WHERE id = ?')
             .run(p.clock.now - AUTO_DISABLE_AFTER_MS, endpoint);
+        // Both on their last try.
+        p.db.query('UPDATE webhook_events SET attempts = ?').run(RETRY_DELAYS_MS.length);
         p.replies.push(500, 500);
         await p.deliverer.tick();
         expect(p.disabled()).toBe(1);
@@ -858,6 +860,26 @@ describe('delivery', () => {
         // Clicks after that queue nothing.
         p.click(raw(link.id));
         expect(p.events()).toHaveLength(2);
+    });
+
+    test('an old failure streak doesn’t turn off an endpoint while an event has retries left', async () => {
+        const p = pipeline();
+        const link = p.links.create({ url: 'https://example.com' });
+        const endpoint = p.addEndpoint({ filter: null });
+        p.click(raw(link.id));
+        p.clock.now = Date.now() + 1;
+        p.db
+            .query('UPDATE webhook_endpoints SET failing_since = ? WHERE id = ?')
+            .run(p.clock.now - AUTO_DISABLE_AFTER_MS, endpoint);
+        p.replies.push(500, 204);
+        await p.deliverer.tick();
+        expect(p.endpoint(endpoint)?.enabled).toBe(1);
+        expect(p.events()[0]).toMatchObject({ status: 'pending', attempts: 1 });
+
+        p.clock.now += RETRY_DELAYS_MS[0] ?? 0;
+        await p.deliverer.tick();
+        expect(p.events()[0]?.status).toBe('delivered');
+        expect(p.endpoint(endpoint)).toMatchObject({ enabled: 1, failing_since: null });
     });
 
     test.each([false, true])(

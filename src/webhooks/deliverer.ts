@@ -25,7 +25,10 @@ import { checkWebhookUrl, type ResolveHost, type WebhookTarget } from './url.ts'
 
 /** Wait before attempt 2, 3, ...; after the last one the event fails (~21 h in all). */
 export const RETRY_DELAYS_MS = [60_000, 300_000, 1_800_000, 7_200_000, 21_600_000, 43_200_000];
-/** An endpoint failing without a single success for this long is turned off. */
+/**
+ * An endpoint failing without a single success for this long is turned off, once an event runs
+ * out of retries. One failed try proves little when nothing was sent since an old outage.
+ */
 export const AUTO_DISABLE_AFTER_MS = 3 * 86_400_000;
 /** Delivered, skipped and failed events are kept this long for the delivery log. */
 export const KEEP_FINISHED_MS = 7 * 86_400_000;
@@ -598,7 +601,7 @@ export class WebhookDeliverer {
             case 'failed': {
                 const delay = RETRY_DELAYS_MS[attempts - 1];
                 const error = outcome.error.slice(0, MAX_ERROR);
-                const failingSince = this.#db.transaction(() => {
+                const turnOff = this.#db.transaction(() => {
                     const schedule =
                         delay === undefined ? "status = 'failed', finished_at = ?" : 'due_at = ?';
                     const { changes } = this.#db
@@ -614,7 +617,7 @@ export class WebhookDeliverer {
                             row.id,
                             row.event_id
                         );
-                    if (!updateFailureStreak) return null;
+                    if (!updateFailureStreak) return false;
                     // A queue cap drop ends retries, but the response still counts against the endpoint.
                     if (changes === 0) {
                         const dropped = this.#db
@@ -624,23 +627,24 @@ export class WebhookDeliverer {
                                    AND status = 'failed' AND last_error = ?`
                             )
                             .get(row.id, row.event_id, row.endpoint_id, QUEUE_CAP_ERROR);
-                        if (!dropped) return null;
+                        if (!dropped) return false;
                     }
                     // Read back: a delivery that finished meanwhile may have ended the streak.
+                    const streak = this.#db
+                        .query<{ failing_since: number }, [number, number, number]>(
+                            `UPDATE webhook_endpoints SET failing_since = COALESCE(failing_since, ?)
+                             WHERE id = ? AND enabled = 1 AND failure_streak_revision = ?
+                             RETURNING failing_since`
+                        )
+                        .get(now, row.endpoint_id, row.failure_streak_revision);
+                    const retriesLeft = delay !== undefined && changes > 0;
                     return (
-                        this.#db
-                            .query<{ failing_since: number }, [number, number, number]>(
-                                `UPDATE webhook_endpoints SET failing_since = COALESCE(failing_since, ?)
-                                 WHERE id = ? AND enabled = 1 AND failure_streak_revision = ?
-                                 RETURNING failing_since`
-                            )
-                            .get(now, row.endpoint_id, row.failure_streak_revision)
-                            ?.failing_since ?? null
+                        streak !== null &&
+                        !retriesLeft &&
+                        now - streak.failing_since >= AUTO_DISABLE_AFTER_MS
                     );
                 })();
-                if (failingSince !== null && now - failingSince >= AUTO_DISABLE_AFTER_MS) {
-                    this.disable(row.endpoint_id, 'Failing for 3 days', now);
-                }
+                if (turnOff) this.disable(row.endpoint_id, 'Failing for 3 days', now);
             }
         }
     }
