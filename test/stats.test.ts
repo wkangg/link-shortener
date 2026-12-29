@@ -352,19 +352,12 @@ describe("what recorded a pixel's view", () => {
         expect(search('script')).toBe(0);
     });
 
-    test('history says each view is a pixel, so details can show Unknown', () => {
-        expect(stats3.history(qv()).clicks.every(c => c.kind === 'pixel')).toBe(true);
-    });
-
     test('can be searched and is in history and the CSV', () => {
         expect(search('via:email')).toBe(1);
-        expect(stats3.history(qv()).clicks.map(c => c.via)).toEqual([
-            null,
-            'noscript',
-            'email',
-            'script',
-            'script'
-        ]);
+        const { clicks } = stats3.history(qv());
+        // The kind lets details show Unknown for a view with no `via`.
+        expect(clicks.every(c => c.kind === 'pixel')).toBe(true);
+        expect(clicks.map(c => c.via)).toEqual([null, 'noscript', 'email', 'script', 'script']);
         const csv = [...stats3.csvPages(qv(), 10)].join('');
         expect(csv.split('\n')[0]?.endsWith(',page,via')).toBe(true);
         expect(csv).toContain(',noscript\n');
