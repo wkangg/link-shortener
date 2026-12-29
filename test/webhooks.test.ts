@@ -117,6 +117,7 @@ describe('payload', () => {
             utm_campaign: 'oct',
             vpn: 'Tor',
             via_qr: 1,
+            via: 'email',
             isp: 'Rogers'
         });
         const click = read(id);
@@ -147,7 +148,7 @@ describe('payload', () => {
                     source: 'X',
                     referrerHost: 't.co',
                     page: null,
-                    via: null,
+                    via: 'email',
                     qr: true,
                     device: 'mobile',
                     browser: 'Safari',
