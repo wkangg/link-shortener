@@ -62,7 +62,8 @@ describe('root link', () => {
         const again = await send('POST', '/api/links', { url: 'https://example.net/', slug: '/' });
         expect(again.status).toBe(409);
 
-        // Random slugs still work when the slug is left empty.
+        // Random slugs still work when the slug is left out or empty.
+        expect((await createLink()).slug).toMatch(/^[\w-]{6}$/);
         const random = await send('POST', '/api/links', { url: 'https://example.net/', slug: '' });
         expect(((await random.json()) as Link).slug).toMatch(/^[\w-]{6}$/);
 
