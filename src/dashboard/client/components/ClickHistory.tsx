@@ -1,13 +1,4 @@
-import {
-    Fragment,
-    memo,
-    useCallback,
-    useEffect,
-    useLayoutEffect,
-    useMemo,
-    useRef,
-    useState
-} from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { isPrivateIp } from '../../../shared/ip.ts';
 import type { ClickHistoryRow } from '../../../shared/types.ts';
@@ -548,8 +539,7 @@ export function ClickHistory({
     if (full.clicks !== clicks && (!animating || refreshed)) {
         setFull({ clicks, refreshKey, viewKey });
     }
-    const head = useMemo(() => clicks.slice(0, FIRST_ROWS), [clicks]);
-    const shownClicks = full.clicks === clicks ? clicks : head;
+    const shownClicks = full.clicks === clicks ? clicks : clicks.slice(0, FIRST_ROWS);
     // Space held for the rows still to come, from the average height of a full table, so
     // the page (and its scrollbar) doesn't jump when they arrive. Open details don't count.
     const tbody = useRef<HTMLTableSectionElement>(null);
