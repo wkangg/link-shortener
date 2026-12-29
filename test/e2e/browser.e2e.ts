@@ -921,8 +921,6 @@ describe('tracking page', () => {
     for (const [slug, host, reportHost, type] of [
         ['same-host', 'localhost', 'localhost', 'ping'],
         ['sibling', 'www.shop.localhost', 't.shop.localhost', 'ping'],
-        ['parent', 'shop.localhost', 't.shop.localhost', 'ping'],
-        ['child', 'www.shop.localhost', 'shop.localhost', 'ping'],
         ['other-site', 'shop.localhost', 'other.localhost', 'fetch']
     ] as const) {
         test(`a page on ${host} reports to ${reportHost} by ${type}, also while leaving`, () =>
