@@ -426,29 +426,8 @@ export function hasDetails(c: ClickHistoryRow): boolean {
         c.query,
         c.acceptLanguage,
         c.ipTimezone,
-        // From the device-signals page.
-        c.js,
-        c.screen,
-        c.gpu,
-        c.battery,
-        c.connection,
-        c.settings,
-        c.darkMode,
-        c.display,
-        c.viewport,
-        c.intl,
-        c.languages,
-        c.keyboard,
-        c.webgl,
-        c.webgpu,
-        c.mediaDevices,
-        c.permissions,
-        c.fonts,
-        c.codecs,
-        c.voices,
-        c.canvas,
-        c.audio,
-        c.math
+        // Set once the device-signals page is served, so it covers all that page reports.
+        c.js
     ].some(v => v !== null);
 }
 
