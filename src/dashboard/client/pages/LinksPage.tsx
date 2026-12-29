@@ -241,7 +241,6 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
                     <LinkRow
                         key={link.id}
                         link={link}
-                        host={hostOf(shortOrigin)}
                         now={now}
                         onTag={setTag}
                         onChanged={() => {
@@ -388,18 +387,17 @@ function WebhookMarker({ webhooks }: { webhooks: LinkWithStats['webhooks'] }) {
 
 function LinkRow({
     link,
-    host,
     now,
     onTag,
     onChanged
 }: {
     link: LinkWithStats;
-    host: string;
     now: number;
     onTag: (tag: string) => void;
     onChanged: () => void;
 }) {
     const { shortOrigin } = useConfig();
+    const host = hostOf(shortOrigin);
     const copy = useCopy();
     const expired = isExpired(link.expiresAt, now);
     const site = link.kind === 'pixel';
