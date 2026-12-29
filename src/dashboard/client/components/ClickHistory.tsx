@@ -561,8 +561,7 @@ export function ClickHistory({
     // Adjusting state while rendering is React's recommended alternative to an effect here.
     if (data && requested > pages - 1) setPaging({ base, page: pages - 1 });
     // BusyButton, so paging by keyboard keeps its place as pages load and at either end.
-    const goTo = (next: number) =>
-        setPaging({ base, page: Math.min(Math.max(next, 0), pages - 1) });
+    const goTo = (next: number) => setPaging({ base, page: next });
     const first = page * size + 1;
     const last = page * size + clicks.length;
     const count = data && {
