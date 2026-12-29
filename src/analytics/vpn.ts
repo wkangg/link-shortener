@@ -203,15 +203,13 @@ export const LIST_LABELS: ReadonlySet<string> = new Set([
 
 export type FetchText = (url: string, signal: AbortSignal) => Promise<string>;
 
-export function fetchText(timeoutMs = 60_000): FetchText {
-    return async (url, signal) => {
-        const res = await fetch(url, {
-            signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
-        });
-        if (!res.ok) throw new Error(`${url} answered ${res.status} ${res.statusText}`);
-        return res.text();
-    };
-}
+const fetchText: FetchText = async (url, signal) => {
+    const res = await fetch(url, {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)])
+    });
+    if (!res.ok) throw new Error(`${url} answered ${res.status} ${res.statusText}`);
+    return res.text();
+};
 
 interface VpnListsOptions {
     /** Downloads a list; null never fetches (only stored lists are used). */
@@ -229,7 +227,7 @@ export class VpnLists {
     readonly #stopped = new AbortController();
 
     constructor(db: Database, opts: VpnListsOptions = {}) {
-        this.#fetch = opts.fetchText === undefined ? fetchText() : opts.fetchText;
+        this.#fetch = opts.fetchText === undefined ? fetchText : opts.fetchText;
         this.#now = opts.now ?? Date.now;
         const rows = db
             .query<{ name: string; ranges: string; fetched_at: number }, []>(
