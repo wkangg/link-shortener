@@ -306,7 +306,7 @@ describe('same-field OR edge cases', () => {
     });
 });
 
-describe('second review', () => {
+describe('typed and clicked terms', () => {
     test('field:"" is an exact empty value; field:" is still being typed', () => {
         expect(tokenize('query.ref:==')).toEqual([
             { negate: false, field: 'query.ref', value: '==' }
