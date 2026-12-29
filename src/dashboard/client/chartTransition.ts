@@ -50,7 +50,7 @@ function fullSpan(data: TimeseriesResponse): Span {
  * so a zoom onto the oldest bucket survives that bucket rolling out of a refreshed range.
  */
 export function clampZoom(zoom: Span | null, data: TimeseriesResponse): Span | null {
-    if (!zoom) return null;
+    if (!zoom || data.points.length < 2) return null;
     const [first, last] = fullSpan(data);
     const bucket = BUCKET[data.interval];
     let [min, max] = zoom;
