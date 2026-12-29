@@ -461,6 +461,28 @@ describe('hostnames', () => {
             t.db.query("SELECT count(*) AS n FROM clicks WHERE hostname = 'host.example.net'").get()
         ).toEqual({ n: 41 });
     });
+
+    test('IPs whose lookups keep failing leave room for other IPs', async () => {
+        const broken = Array.from({ length: 32 }, (_, i) => `203.0.113.${i + 1}`);
+        let lookups: string[] = [];
+        const t = setup({
+            reverseDns: async ip => {
+                lookups.push(ip);
+                await Bun.sleep(1);
+                throw new Error('timeout');
+            }
+        });
+        // The first round fills every slot. The second checks that retries give theirs back.
+        for (const expected of [32, 8, 9]) {
+            lookups = [];
+            for (const ip of broken) t.clicks.push(click(ip));
+            if (expected === 9) t.clicks.push(click(HOME));
+            t.clicks.flush();
+            expect(lookups).toHaveLength(expected);
+            await Bun.sleep(20);
+        }
+        expect(lookups).toContain(HOME);
+    });
 });
 
 describe('backfillDatacenterHostnames', () => {

@@ -132,6 +132,8 @@ const SIGNAL_COLUMNS = [
 export const EXPIRE_INTERVAL_MS = 60_000;
 /** Reverse DNS lookups in flight at once; clicks beyond it just get no hostname. */
 const MAX_LOOKUPS = 32;
+/** How many of those can be for IPs whose last lookup failed, so they can't take every slot. */
+const MAX_RETRIES = 8;
 const MAX_HOSTNAMES = 5000;
 /** A page may report events for this long after it was opened (a tab left open). */
 const EVENTS_WINDOW_MS = 24 * 3_600_000;
@@ -179,6 +181,10 @@ export class ClickBuffer implements ClickSink {
     #events: EventBatch[] = [];
     #hostnames: { id: number; ip: string; hostname: string; datacenter: 0 | 1 }[] = [];
     readonly #hostnameCache = new Map<string, string | null>();
+    /** IPs whose last lookup failed. */
+    readonly #failedLookups = new Set<string>();
+    /** Lookups in flight for those IPs. */
+    #retries = 0;
     /** The IPs being looked up, with the clicks waiting for each. */
     readonly #lookups = new Map<string, number[]>();
     #timer: ReturnType<typeof setInterval> | null = null;
@@ -511,6 +517,9 @@ export class ClickBuffer implements ClickSink {
             return;
         }
         if (this.#lookups.size >= MAX_LOOKUPS) return;
+        const retry = this.#failedLookups.has(ip);
+        if (retry && this.#retries >= MAX_RETRIES) return;
+        if (retry) this.#retries++;
         const ids = [id];
         this.#lookups.set(ip, ids);
         void reverseDns(ip)
@@ -518,12 +527,19 @@ export class ClickBuffer implements ClickSink {
                 hostname => {
                     if (this.#hostnameCache.size >= MAX_HOSTNAMES) this.#hostnameCache.clear();
                     this.#hostnameCache.set(ip, hostname);
+                    this.#failedLookups.delete(ip);
                     if (hostname) for (const id of ids) this.#queueHostname(id, ip, hostname);
                 },
-                // Not remembered: the IP's next click looks it up again.
-                () => {}
+                // Not cached: the IP's next click looks it up again.
+                () => {
+                    if (this.#failedLookups.size >= MAX_HOSTNAMES) this.#failedLookups.clear();
+                    this.#failedLookups.add(ip);
+                }
             )
-            .finally(() => this.#lookups.delete(ip));
+            .finally(() => {
+                this.#lookups.delete(ip);
+                if (retry) this.#retries--;
+            });
     }
 
     #queueHostname(id: number, ip: string, hostname: string): void {
