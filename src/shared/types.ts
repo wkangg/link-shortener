@@ -309,7 +309,7 @@ export interface ClickHistoryRow {
     osVersion: string | null;
     bot: boolean;
     botName: string | null;
-    /** 1 when the IP belongs to a hosting/datacenter provider. */
+    /** True when the IP belongs to a hosting/datacenter provider. */
     isDatacenter: boolean;
     /** The VPN or relay the click came through (e.g. "Tor"), or null. */
     vpn: string | null;
