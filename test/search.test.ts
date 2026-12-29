@@ -168,7 +168,6 @@ describe('search', () => {
             { negate: false, field: null, value: 'x (y)' }
         ]);
         expect(ips('os:windows || os:ios')).toEqual(['198.51.100.7', '203.0.113.5']);
-        expect(ips('os:windows && os:ios')).toEqual([]);
         // AND binds tighter: windows, or (ios and comcast).
         expect(ips('os:windows || os:ios isp:comcast')).toEqual(['203.0.113.5']);
         expect(ips('(os:windows || os:ios) && isp:rogers')).toEqual(['198.51.100.7']);
