@@ -17,9 +17,8 @@ import { useApi } from '../useApi.ts';
 export function SettingsPage() {
     const { dashOrigin, shortOrigin, version, reputation, abuseMinScore } = useConfig();
     const copy = useCopy();
-    const origin = dashOrigin || location.origin;
-    const bookmarklet = `javascript:location.href='${origin}/links?new='+encodeURIComponent(location.href)`;
-    const curl = `curl -X POST ${origin}/api/links \\
+    const bookmarklet = `javascript:location.href='${dashOrigin}/links?new='+encodeURIComponent(location.href)`;
+    const curl = `curl -X POST ${dashOrigin}/api/links \\
   -H "CF-Access-Client-Id: <id>" -H "CF-Access-Client-Secret: <secret>" \\
   -H "Content-Type: application/json" \\
   -d '{"url":"https://example.com","slug":"optional"}'`;
