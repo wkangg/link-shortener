@@ -252,12 +252,7 @@ export class LinkRepo {
         const custom = input.slug ?? null;
         if (input.kind === 'pixel') {
             if (custom === ROOT_SLUG) throw new BadQueryError(SITE_ROOT);
-            if (!input.title?.trim()) throw new BadQueryError(PIXEL_LABEL);
-            if (input.url) throw new BadQueryError(PIXEL_NO_URL);
-        } else {
-            if (!input.url?.trim()) throw new BadQueryError(LINK_URL);
-            if (input.emailImage) throw new BadQueryError(LINK_NO_IMAGE);
-        }
+        } else if (input.emailImage) throw new BadQueryError(LINK_NO_IMAGE);
 
         for (let attempt = 0; attempt < 8; attempt++) {
             const slug = custom ?? randomSlug();
