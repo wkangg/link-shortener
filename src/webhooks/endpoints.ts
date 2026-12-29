@@ -281,10 +281,7 @@ export class EndpointRepo {
                 'Discord webhook URLs look like https://discord.com/api/webhooks/<id>/<token>'
             );
         }
-        await checkWebhookUrl(url, {
-            allowPrivate: this.#opts.allowPrivate,
-            resolve: this.#opts.resolve
-        });
+        await checkWebhookUrl(url, this.#opts);
     }
 
     /** Turns one link on or off for an endpoint that isn't for every link. */
