@@ -95,8 +95,8 @@ const statsQuerySchema = z.object({
     q: z.string().optional()
 });
 
-export function json(body: unknown, status = 200, headers?: HeadersInit): Response {
-    return Response.json(body, { status, headers: { 'Cache-Control': 'no-store', ...headers } });
+function json(body: unknown, status = 200): Response {
+    return Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 }
 
 function error(message: string, status: number, issues?: ApiError['issues']): Response {
