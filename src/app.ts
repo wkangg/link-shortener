@@ -17,7 +17,6 @@ import { SIGNALS_PATH } from './redirect/interstitial.ts';
 import { WebhookDeliverer, type WebhookFetch } from './webhooks/deliverer.ts';
 import { EndpointRepo } from './webhooks/endpoints.ts';
 import { WebhookOutbox } from './webhooks/outbox.ts';
-import type { ResolveHost } from './webhooks/url.ts';
 
 interface AppOptions {
     config: Config;
@@ -35,8 +34,6 @@ interface AppOptions {
     fetchText?: FetchText | null;
     /** Sends webhooks (tests pass a fake). */
     webhookFetch?: WebhookFetch;
-    /** Resolves webhook hostnames for the private-network check (tests pass a fake). */
-    resolveHost?: ResolveHost;
     /** Webhook outbox poll interval (tests drive it by hand). */
     webhookIntervalMs?: number;
 }
@@ -89,7 +86,6 @@ export function startApp(opts: AppOptions) {
         abuseMinScore: config.abuseMinScore,
         allowPrivate: !config.isProd,
         fetch: opts.webhookFetch,
-        resolve: opts.resolveHost,
         intervalMs: opts.webhookIntervalMs,
         onDisable: () => outbox.refresh(),
         lookupPending: reputation ? ip => reputation.pending(ip) : undefined
@@ -125,10 +121,7 @@ export function startApp(opts: AppOptions) {
         db,
         version: opts.version,
         links: new LinkRepo(db, short, Date.now, config.abuseMinScore),
-        webhooks: new EndpointRepo(db, outbox, {
-            allowPrivate: !config.isProd,
-            resolve: opts.resolveHost
-        }),
+        webhooks: new EndpointRepo(db, outbox, { allowPrivate: !config.isProd }),
         stats,
         schemas: linkSchemas(shortHost),
         authenticate: opts.authenticate ?? createAuthenticator(config.cfAccess),
