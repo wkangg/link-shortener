@@ -138,6 +138,7 @@ export type Dimension =
     | 'via';
 
 export interface SuggestResponse {
+    field: string;
     /** Most common first. */
     values: { value: string; clicks: number }[];
 }
