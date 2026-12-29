@@ -87,6 +87,9 @@ describe('loadConfig', () => {
         expect(dev({ SHORT_ORIGIN: 'https://s.example/short/' }).shortOrigin).toBe(
             'https://s.example/short'
         );
+        expect(dev({ SHORT_ORIGIN: 'https://s.example?x=1#y' }).shortOrigin).toBe(
+            'https://s.example'
+        );
     });
 
     test('empty strings count as unset', () => {

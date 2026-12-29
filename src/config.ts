@@ -2,9 +2,9 @@ import { z } from 'zod/v4';
 
 const port = z.coerce.number().int().min(0).max(65535);
 const origin = z.url({ protocol: /^https?$/ }).transform(s => {
+    // Paths are added to it, so it can't keep a query or fragment.
     const url = new URL(s);
-    const base = s.replace(/\/+$/, '');
-    return url.pathname === '/' && !url.search && !url.hash ? url.origin : base;
+    return url.origin + url.pathname.replace(/\/+$/, '');
 });
 
 const schema = z.object({
