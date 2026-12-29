@@ -456,12 +456,10 @@ export class ClickBuffer implements ClickSink {
             return written;
         } catch (error) {
             console.error('[clicks] flush failed, will retry', error);
-            const room = this.#opts.maxBuffered - this.#pending.length;
-            this.#dropped += Math.max(0, batch.length - room);
-            this.#pending = [...batch.slice(0, room), ...this.#pending];
-            this.#signals = [...signals, ...this.#signals];
-            this.#events = [...events, ...this.#events];
-            this.#hostnames = [...hostnames, ...this.#hostnames];
+            this.#pending = batch;
+            this.#signals = signals;
+            this.#events = events;
+            this.#hostnames = hostnames;
             return 0;
         }
     }
