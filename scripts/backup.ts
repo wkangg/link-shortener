@@ -25,7 +25,7 @@ const db = new Database(dbPath, { readonly: true });
 // VACUUM INTO writes a compact, consistent copy without blocking redirects.
 try {
     db.run('PRAGMA busy_timeout = 5000');
-    mkdirSync(dir, { recursive: true });
+    mkdirSync(path.resolve(dir), { recursive: true });
     removeLeftovers();
     db.query('VACUUM INTO ?').run(partial);
     renameSync(partial, target);

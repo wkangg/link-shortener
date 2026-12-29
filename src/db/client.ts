@@ -13,7 +13,7 @@ export const MIGRATIONS_DIR = path.join(import.meta.dir, 'migrations');
  * and runs pending migrations. Pass ":memory:" for tests.
  */
 export function openDatabase(file: string, opts: { log?: boolean } = {}): Database {
-    if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true });
+    if (file !== ':memory:') mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
 
     const db = new Database(file, { create: true, strict: true });
 
