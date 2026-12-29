@@ -337,10 +337,7 @@ const HistoryRow = memo(({ c, isOpen, now, column, onToggle, onAddTerm }: Histor
                                 className="cell-filter"
                                 title="Search for this link"
                                 onClick={e =>
-                                    onAddTerm(
-                                        exactTerm('link', c.slug === '' ? '/' : (c.slug ?? '')),
-                                        e.shiftKey
-                                    )
+                                    onAddTerm(exactTerm('link', c.slug || '/'), e.shiftKey)
                                 }
                             >
                                 {c.slug === '' ? '/' : c.slug}
