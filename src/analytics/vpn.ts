@@ -51,7 +51,7 @@ function parseV6(ip: string): bigint | null {
     return n;
 }
 
-function parseAddress(ip: string): number | bigint | null {
+export function parseAddress(ip: string): number | bigint | null {
     const v4 = parseV4(ip);
     if (v4 !== null) return v4;
     const v6 = parseV6(ip);

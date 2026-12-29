@@ -84,6 +84,30 @@ describe('root link', () => {
 });
 
 describe('links API + redirects + analytics, end to end', () => {
+    test.each([
+        [
+            'own domain',
+            'https://s.example/x',
+            'A short link cannot point at the short domain itself'
+        ],
+        ['not http', 'ftp://example.com/', 'Enter a full http(s) URL'],
+        [
+            'too long',
+            `https://example.com/${'a'.repeat(2048)}`,
+            'URLs can have up to 2048 characters'
+        ]
+    ])('a refused URL says why: %s', async (_, url, message) => {
+        const link = await createLink();
+        for (const res of [
+            await send('POST', '/api/links', { url }),
+            await send('PATCH', `/api/links/${link.id}`, { url })
+        ]) {
+            expect(res.status).toBe(400);
+            const { issues } = (await res.json()) as ApiError;
+            expect(issues).toEqual([{ path: 'url', message }]);
+        }
+    });
+
     test('dashboard slugs resolve by kind without reusing the identity behind a stale edit', async () => {
         const other = await createLink();
         const slug = String(other.id);

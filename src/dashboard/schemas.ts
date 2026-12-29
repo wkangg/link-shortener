@@ -9,15 +9,18 @@ const tag = z
     .toLowerCase()
     .regex(/^[\w-]{1,32}$/, 'Tags are 1-32 letters, digits, `-` or `_`');
 
+const MAX_URL = 2048;
+const TOO_LONG = `URLs can have up to ${MAX_URL} characters`;
+
 export function linkSchemas(shortHost: string) {
     const url = z
         .url({ protocol: /^https?$/, error: 'Enter a full http(s) URL' })
-        .max(2048)
+        .max(MAX_URL, TOO_LONG)
         .refine(value => !URL.canParse(value) || new URL(value).hostname !== shortHost, {
             error: 'A short link cannot point at the short domain itself'
         })
         .transform(value => (/[^\p{ASCII}]/u.test(value) ? new URL(value).href : value))
-        .pipe(z.string().max(2048));
+        .pipe(z.string().max(MAX_URL, TOO_LONG));
 
     const fields = {
         url,
@@ -39,6 +42,12 @@ export function linkSchemas(shortHost: string) {
             .transform(tags => [...new Set(tags)])
     };
 
+    // A union says only "Invalid input"; say what's wrong with the URL instead.
+    const urlOrEmpty = z.union([z.literal(''), fields.url], {
+        error: issue =>
+            issue.code === 'invalid_union' ? issue.errors.at(-1)?.[0]?.message : undefined
+    });
+
     // `/` means the root link (stored as an empty slug).
     const root = z.literal(ROOT_SLUG_INPUT).transform(() => ROOT_SLUG);
 
@@ -48,7 +57,7 @@ export function linkSchemas(shortHost: string) {
                 // A pixel is a script tag (and email image) instead of a redirect.
                 kind: z.enum(['link', 'pixel']).optional(),
                 // A short link's destination. A pixel has none; its title is its label.
-                url: fields.url.or(z.literal('')).optional(),
+                url: urlOrEmpty.optional(),
                 // Empty or missing: a random slug.
                 slug: root
                     .or(fields.slug)
@@ -90,7 +99,7 @@ export function linkSchemas(shortHost: string) {
                 }
             }),
         update: z.strictObject({
-            url: fields.url.or(z.literal('')).optional(),
+            url: urlOrEmpty.optional(),
             slug: root.or(fields.slug).optional(),
             title: fields.title.optional(),
             redirectType: fields.redirectType.optional(),

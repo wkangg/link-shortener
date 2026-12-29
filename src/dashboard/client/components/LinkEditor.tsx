@@ -133,7 +133,10 @@ export function LinkEditor({
             setSaving(false);
             if (error instanceof ApiRequestError) {
                 const fieldErrors: Record<string, string> = { form: error.message };
-                for (const issue of error.issues ?? []) fieldErrors[issue.path] = issue.message;
+                for (const issue of error.issues ?? []) {
+                    // The path of a refused tag is e.g. `tags.0`.
+                    fieldErrors[issue.path.split('.')[0] || 'form'] = issue.message;
+                }
                 setErrors(fieldErrors);
             } else {
                 setErrors({ form: String(error) });
@@ -209,6 +212,7 @@ export function LinkEditor({
                         <label className="field">
                             <span>Title</span>
                             <input
+                                maxLength={200}
                                 value={title}
                                 placeholder="Optional"
                                 onChange={e => setTitle(e.target.value)}

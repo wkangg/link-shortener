@@ -101,6 +101,16 @@ describe('extra click fields', () => {
                 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36'
             ).model
         ).toBe('Pixel 8');
+        // Instagram's and Facebook's in-app browsers.
+        expect(
+            parseUserAgent(
+                'Mozilla/5.0 (Linux; Android 14; SM-S918B Build/UP1A.231005.007; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0 Mobile Safari/537.36'
+            ).model
+        ).toBe('SM-S918B');
+        expect(
+            parseUserAgent('Mozilla/5.0 (Android 14; Mobile; rv:120.0) Gecko/120.0 Firefox/120.0')
+                .model
+        ).toBeNull();
     });
 
     test('edge coordinates are range-checked', () => {

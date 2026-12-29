@@ -17,8 +17,9 @@ interface UaInfo {
 }
 
 // Android puts the model after the OS version: "Android 14; Pixel 8)" or "...; SM-S918B Build/...".
+// Apps that open links themselves (Instagram, Facebook) add "; wv" at the end.
 // Chrome's reduced UA sends "K" instead of the real model.
-const ANDROID_MODEL_RE = /Android [\d.]+; ([^;)]+?)(?: Build\/[^;)]*)?\)/;
+const ANDROID_MODEL_RE = /Android [\d.]+; ([^;)]+?)(?: Build\/[^;)]*)?(?:; wv)?\)/;
 
 const MAX_CACHE = 2000;
 const cache = new Map<string, UaInfo>();
