@@ -151,8 +151,7 @@ export function LinkEditor({
         try {
             await api.deleteLink(link.id);
         } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
-            setErrors({ form: message.trim() ? message : 'Couldn’t delete the link. Try again.' });
+            setErrors({ form: errorMessage(error) });
             return;
         }
         onDeleted(link);
