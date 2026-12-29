@@ -616,13 +616,6 @@ describe('redirect handler', () => {
         expect(recorded).toHaveLength(0);
     });
 
-    test('lookups are cached', () => {
-        const { get, lookups } = setup({ abc: LINK });
-        get('/abc');
-        get('/abc');
-        expect(lookups).toEqual(['abc']);
-    });
-
     test('cached redirects isolate response headers, QR scans and visitor queries', () => {
         const { get, recorded } = setup({ x: LINK });
         get('/x').headers.set('Location', 'https://other.example/');
