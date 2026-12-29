@@ -85,10 +85,18 @@ describe('root link', () => {
 
 describe('links API + redirects + analytics, end to end', () => {
     test.each([
-        ['https://s.example/x', 'A short link cannot point at the short domain itself'],
-        ['ftp://example.com/', 'Enter a full http(s) URL'],
-        [`https://example.com/${'a'.repeat(2048)}`, 'URLs can have up to 2048 characters']
-    ])('a refused URL says why: %.30s', async (url, message) => {
+        [
+            'own domain',
+            'https://s.example/x',
+            'A short link cannot point at the short domain itself'
+        ],
+        ['not http', 'ftp://example.com/', 'Enter a full http(s) URL'],
+        [
+            'too long',
+            `https://example.com/${'a'.repeat(2048)}`,
+            'URLs can have up to 2048 characters'
+        ]
+    ])('a refused URL says why: %s', async (_, url, message) => {
         const link = await createLink();
         for (const res of [
             await send('POST', '/api/links', { url }),
