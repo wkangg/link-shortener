@@ -432,7 +432,7 @@ export class Stats {
      * Most common values of a search field containing `text`, for autocomplete.
      * Ignores the query's own search so suggestions don't narrow as it's typed.
      */
-    suggest(query: StatsQuery, field: string, text: string, limit = 8): SuggestResponse {
+    suggest(query: StatsQuery, field: string, text: string): SuggestResponse {
         const column = suggestColumn(field);
         if (!column) throw new BadQueryError(`No suggestions for ${field}:`);
         const where = this.#where({ ...query, q: undefined });
@@ -442,9 +442,9 @@ export class Stats {
                 `SELECT ${value} AS value, COUNT(*) AS clicks
                  FROM clicks c LEFT JOIN links l ON l.id = c.link_id
                  WHERE ${where.sql} AND ${value} != '' AND ${value} LIKE ? ESCAPE '\\'
-                 GROUP BY value ORDER BY clicks DESC, value LIMIT ?`
+                 GROUP BY value ORDER BY clicks DESC, value LIMIT 8`
             )
-            .all(...where.params, likePattern(text), Math.min(Math.max(limit, 1), 50));
+            .all(...where.params, likePattern(text));
         // REAL columns come back as "8.0".
         return {
             values: rows.map(r => ({ ...r, value: r.value.replace(/^(-?\d+)\.0$/, '$1') }))

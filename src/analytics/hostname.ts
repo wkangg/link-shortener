@@ -26,8 +26,8 @@ export function ptrName(ip: string): string | null {
  * PTR lookups with a short timeout, one try. Private addresses are skipped. Null when the IP
  * has no hostname; rejects when the lookup failed, so a later click can try again.
  */
-export function createReverseDns(timeoutMs = 2000): ReverseDns {
-    const resolver = new Resolver({ timeout: timeoutMs, tries: 1 });
+export function createReverseDns(): ReverseDns {
+    const resolver = new Resolver({ timeout: 2000, tries: 1 });
     return async ip => {
         if (!isPublicIp(ip)) return null;
         const name = ptrName(ip);

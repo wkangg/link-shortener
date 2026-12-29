@@ -151,8 +151,7 @@ export const api = {
         getStats<TimeseriesResponse>(`/api/stats/timeseries?${params}`, signal),
     top: (params: URLSearchParams, signal?: AbortSignal) =>
         getStats<TopResponse>(`/api/stats/top?${params}`, signal),
-    suggest: (params: URLSearchParams, signal?: AbortSignal) =>
-        getJson<SuggestResponse>(`/api/stats/suggest?${params}`, signal),
+    suggest: (params: URLSearchParams) => getJson<SuggestResponse>(`/api/stats/suggest?${params}`),
     clicks: (params: URLSearchParams, signal?: AbortSignal) =>
         getStats<ClickHistoryResponse>(`/api/stats/clicks?${params}`, signal),
     webhooks: () => getJson<WebhookEndpoint[]>('/api/webhooks'),
