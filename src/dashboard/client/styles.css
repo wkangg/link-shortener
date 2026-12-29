@@ -2215,14 +2215,6 @@ input[type='color'] {
     color: var(--success);
 }
 
-.webhook-health.warn {
-    color: var(--warn);
-}
-
-.webhook-health.muted {
-    color: var(--muted);
-}
-
 .webhook-meta {
     font-size: 0.85rem;
 }
