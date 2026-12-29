@@ -10,7 +10,7 @@ const dir = path.join(import.meta.dir, '..', 'src', 'redirect');
 const files = readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter(f =>
     f.endsWith('.ts')
 );
-const IMPORT_RE = /(?<!["'])\b(?:from|import)\s*\(?\s*["']([^"']+)["']/g;
+const IMPORT_RE = /(?<!["'])\b(?:from|import(?:\s*\()?)\s*["']([^"']+)["']/g;
 
 describe('src/redirect import boundary', () => {
     // An empty test.each passes.
