@@ -405,38 +405,19 @@ export function parseSignals(body: string): DeviceSignals | null {
     const str = (key: string) => (typeof s[key] === 'string' ? s[key] : '');
     const match = (key: string, re: RegExp) => (re.test(str(key)) ? str(key) : null);
     const flag = (key: string) => (typeof s[key] === 'boolean' ? (s[key] ? 1 : 0) : null);
-    const battery = s.battery;
     return {
         screen: SCREEN_RE.test(str('screen')) ? str('screen') : null,
         orientation: ORIENTATIONS.has(str('orientation')) ? str('orientation') : null,
-        battery:
-            typeof battery === 'number' &&
-            Number.isInteger(battery) &&
-            battery >= 0 &&
-            battery <= 100
-                ? battery
-                : null,
+        battery: whole(s.battery, 0, 100),
         charging: flag('charging'),
         connection: CONNECTIONS.has(str('connection')) ? str('connection') : null,
         gpu: clean(str('gpu').slice(0, MAX_GPU)),
         incognito: flag('incognito'),
         ad_blocker: flag('adBlocker'),
         memory: typeof s.memory === 'number' && s.memory > 0 && s.memory <= 1024 ? s.memory : null,
-        cpu_cores:
-            typeof s.cores === 'number' &&
-            Number.isInteger(s.cores) &&
-            s.cores >= 1 &&
-            s.cores <= 1024
-                ? s.cores
-                : null,
+        cpu_cores: whole(s.cores, 1, 1024),
         platform: PLATFORM_RE.test(str('platform')) ? clean(str('platform')) : null,
-        touch_points:
-            typeof s.touch === 'number' &&
-            Number.isInteger(s.touch) &&
-            s.touch >= 0 &&
-            s.touch <= 100
-                ? s.touch
-                : null,
+        touch_points: whole(s.touch, 0, 100),
         webdriver: flag('webdriver'),
         dark_mode: flag('darkMode'),
         timezone: timezone(str('timezone')),
@@ -458,13 +439,7 @@ export function parseSignals(body: string): DeviceSignals | null {
         audio: match('audio', AUDIO_RE),
         media_features: traitRecord(s.mediaFeatures, MEDIA_FEATURES_SCHEMA),
         voices: jsonOrNull(traitList(s.voices, MAX_LIST) ?? []),
-        emoji:
-            typeof s.emoji === 'number' &&
-            Number.isInteger(s.emoji) &&
-            s.emoji >= 0 &&
-            s.emoji <= 99
-                ? s.emoji
-                : null,
+        emoji: whole(s.emoji, 0, 99),
         math: match('math', HASH_RE),
         media_devices: traitRecord(s.mediaDevices, MEDIA_DEVICES_SCHEMA),
         permissions: traitRecord(s.permissions, PERMISSIONS_SCHEMA),
@@ -514,6 +489,13 @@ function number(value: unknown, max: number, integer: boolean): number | null {
     if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > max)
         return null;
     return integer ? Math.round(value) : value;
+}
+
+/** A whole number in [min, max]; else null. Unlike number(), a fraction isn't rounded. */
+function whole(value: unknown, min: number, max: number): number | null {
+    return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
+        ? value
+        : null;
 }
 
 /** "x86 64-bit" / "arm 64-bit", noting a 32-bit browser on 64-bit Windows. */
