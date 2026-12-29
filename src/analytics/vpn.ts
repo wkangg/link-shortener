@@ -292,7 +292,7 @@ export class VpnLists {
                 this.#upsert.run(source.name, text, fetchedAt);
                 this.#lists.set(source.name, { ranges, fetchedAt });
             } catch (error) {
-                if (signal.aborted) break;
+                if (signal.aborted) return false;
                 console.error(
                     `[vpn] couldn't update the ${source.label} list:`,
                     error instanceof Error ? error.message : error
