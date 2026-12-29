@@ -487,9 +487,9 @@ describe('redirect handler', () => {
     });
 
     test('root link redirects and records a click like any other link', () => {
-        const { get, recorded } = setup({ '': { ...LINK, id: 9 } });
+        const { get, recorded } = setup({ '': { ...LINK, id: 9, status: 301 } });
         const res = get('/?qr&ref=x');
-        expect(res.status).toBe(302);
+        expect(res.status).toBe(301);
         expect(res.headers.get('location')).toBe('https://example.com/page?a=1&ref=x');
         expect(recorded).toHaveLength(1);
         expect(recorded[0]).toMatchObject({ linkId: 9, qr: true, query: 'ref=x' });
