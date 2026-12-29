@@ -37,7 +37,7 @@ describe('isDatacenterHostname', () => {
 
     test('must match a domain boundary, not a substring', () => {
         // A lookalike that merely contains the provider name is not flagged.
-        expect(isDatacenterHostname('not-amazonaws.com.evil.example')).toBe(false);
+        expect(isDatacenterHostname('ec2.amazonaws.com.evil.example')).toBe(false);
         expect(isDatacenterHostname('myovh.net')).toBe(false);
     });
 
