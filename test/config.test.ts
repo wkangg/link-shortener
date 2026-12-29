@@ -91,6 +91,7 @@ describe('loadConfig', () => {
 
     test('empty strings count as unset', () => {
         expect(dev({ SHORT_PORT: '', DB_PATH: '' }).shortPort).toBe(3000);
+        expect(dev({ SHORT_PORT: ' ' }).shortPort).toBe(3000);
     });
 
     test('rejects bad values', () => {

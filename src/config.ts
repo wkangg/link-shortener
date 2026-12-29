@@ -56,10 +56,8 @@ export interface Config {
 type Env = Record<string, string | undefined>;
 
 export function loadConfig(env: Env = process.env): Config {
-    // Treat empty strings (common in container platforms and .env files) as unset.
-    const cleaned = Object.fromEntries(
-        Object.entries(env).filter(([, v]) => v !== undefined && v !== '')
-    );
+    // Treat blank strings (common in container platforms and .env files) as unset.
+    const cleaned = Object.fromEntries(Object.entries(env).filter(([, v]) => v?.trim()));
     const parsed = schema.safeParse(cleaned);
     if (!parsed.success) {
         throw new Error(`Invalid environment configuration:\n${z.prettifyError(parsed.error)}`);
