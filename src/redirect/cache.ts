@@ -41,12 +41,6 @@ class CacheMap<V> extends Map<string, V> {
         }
         return true;
     }
-
-    override clear(): void {
-        this.#oldest = undefined;
-        this.#deletes = 0;
-        super.clear();
-    }
 }
 
 export class LinkCache {
@@ -98,12 +92,6 @@ export class LinkCache {
         const key = slug.toLowerCase();
         this.#hits.delete(key);
         this.#misses.delete(key);
-    }
-
-    clear(): void {
-        this.#hits.clear();
-        this.#misses.clear();
-        this.#newest = undefined;
     }
 
     get size(): number {
