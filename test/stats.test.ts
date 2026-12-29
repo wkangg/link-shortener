@@ -6,6 +6,7 @@ import path from 'node:path';
 import { BadQueryError, csvCell, Stats, whereClause } from '../src/analytics/stats.ts';
 import { openDatabase } from '../src/db/client.ts';
 import type { StatsQuery } from '../src/shared/types.ts';
+import { addLink } from './helpers.ts';
 
 const T0 = Date.UTC(2026, 9, 10);
 const HOUR = 3_600_000;
@@ -360,9 +361,7 @@ describe('datacenter and fingerprint', () => {
     const T = Date.UTC(2026, 0, 1);
 
     beforeAll(() => {
-        db2.run(
-            "INSERT INTO links (id, slug, url, created_at, updated_at) VALUES (1, 'a', 'https://a.com', 0, 0)"
-        );
+        addLink(db2);
         const ins = db2.query(
             `INSERT INTO clicks (link_id, ts, source, via_qr, is_bot, is_datacenter, fingerprint, visitor_hash, country)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`

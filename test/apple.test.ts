@@ -9,7 +9,7 @@ import {
 import { ClickBuffer } from '../src/analytics/clicks.ts';
 import { parseUserAgent } from '../src/analytics/ua.ts';
 import { openDatabase } from '../src/db/client.ts';
-import { rawClick } from './helpers.ts';
+import { addLink, rawClick } from './helpers.ts';
 
 const SAFARI_17 =
     'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
@@ -123,9 +123,7 @@ const click = (ua: string, token: string | null) => rawClick({ ua, token });
 
 function setup() {
     const db = openDatabase(':memory:');
-    db.run(
-        `INSERT INTO links (id, slug, url, created_at, updated_at) VALUES (1, 'a', 'https://e.x', 0, 0)`
-    );
+    addLink(db);
     return db;
 }
 

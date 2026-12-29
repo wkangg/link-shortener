@@ -1,3 +1,5 @@
+import type { Database } from 'bun:sqlite';
+
 import type { CheckIp } from '../src/analytics/reputation.ts';
 import { startApp } from '../src/app.ts';
 import { loadConfig } from '../src/config.ts';
@@ -119,4 +121,11 @@ export function rawClick(fields: Partial<RawClick>): RawClick {
         token: null,
         ...fields
     };
+}
+
+/** Adds link 1, for clicks to belong to. */
+export function addLink(db: Database): void {
+    db.run(
+        "INSERT INTO links (id, slug, url, created_at, updated_at) VALUES (1, 'a', 'https://a.com', 0, 0)"
+    );
 }

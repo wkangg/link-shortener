@@ -9,6 +9,7 @@ import { BadQueryError, Stats } from '../src/analytics/stats.ts';
 import { LinkOrderChangedError, LinkRepo } from '../src/dashboard/links.ts';
 import { openDatabase } from '../src/db/client.ts';
 import type { StatsQuery } from '../src/shared/types.ts';
+import { addLink } from './helpers.ts';
 
 const tmp = mkdtempSync(path.join(tmpdir(), 'shortener-stats-'));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -22,9 +23,7 @@ const q = (extra: Partial<StatsQuery> = {}): StatsQuery => ({
 
 function database(name: string) {
     const db = openDatabase(path.join(tmp, name));
-    db.run(
-        "INSERT INTO links (id, slug, url, created_at, updated_at) VALUES (1, 'a', 'https://a.com', 0, 0)"
-    );
+    addLink(db);
     const click = db.query(
         'INSERT INTO clicks (link_id, ts, country, browser, visitor_hash) VALUES (1, ?, ?, ?, ?)'
     );

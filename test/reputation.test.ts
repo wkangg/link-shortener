@@ -12,7 +12,7 @@ import {
 import { Stats } from '../src/analytics/stats.ts';
 import { openDatabase } from '../src/db/client.ts';
 import type { StatsQuery } from '../src/shared/types.ts';
-import { rawClick } from './helpers.ts';
+import { addLink, rawClick } from './helpers.ts';
 
 const T0 = Date.UTC(2026, 9, 10, 12);
 const HOUR = 3_600_000;
@@ -45,9 +45,7 @@ const click = (ip: string, ts = T0) =>
 
 function setup(opts: { dailyLimit?: number; now?: () => number; reverseDns?: ReverseDns } = {}) {
     const db = openDatabase(':memory:');
-    db.run(
-        "INSERT INTO links (id, slug, url, created_at, updated_at) VALUES (1, 'a', 'https://a.com', 0, 0)"
-    );
+    addLink(db);
     const checked: string[] = [];
     let failNext: Error | null = null;
     const reputation = new IpReputation(db, {
@@ -365,9 +363,7 @@ describe('IpReputation', () => {
 
 describe('abuse filter', () => {
     const db = openDatabase(':memory:');
-    db.run(
-        "INSERT INTO links (id, slug, url, created_at, updated_at) VALUES (1, 'a', 'https://a.com', 0, 0)"
-    );
+    addLink(db);
     const insert = db.query(
         "INSERT INTO clicks (link_id, ts, source, abuse_score) VALUES (1, ?, 'Direct', ?)"
     );
@@ -470,9 +466,7 @@ describe('hostnames', () => {
 describe('backfillDatacenterHostnames', () => {
     test('flags old clicks whose hostname is a datacenter', () => {
         const db = openDatabase(':memory:');
-        db.run(
-            "INSERT INTO links (id, slug, url, created_at, updated_at) VALUES (1, 'a', 'https://a.com', 0, 0)"
-        );
+        addLink(db);
         const insert = db.query(
             "INSERT INTO clicks (link_id, ts, source, hostname) VALUES (1, 0, 'Direct', ?)"
         );

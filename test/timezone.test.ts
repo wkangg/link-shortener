@@ -4,6 +4,7 @@ import { Stats } from '../src/analytics/stats.ts';
 import { LocalClock, zoneOffset } from '../src/analytics/timezone.ts';
 import { LinkRepo } from '../src/dashboard/links.ts';
 import { openDatabase } from '../src/db/client.ts';
+import { addLink } from './helpers.ts';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -82,9 +83,7 @@ describe('local days across a daylight saving change', () => {
 
     function database() {
         const db = openDatabase(':memory:');
-        db.run(
-            "INSERT INTO links (id, slug, url, created_at, updated_at) VALUES (1, 'a', 'https://a.com', 0, 0)"
-        );
+        addLink(db);
         const click = db.query('INSERT INTO clicks (link_id, ts, visitor_hash) VALUES (1, ?, ?)');
         click.run(OCT_21, 'v1');
         click.run(NOV_10, 'v2');
