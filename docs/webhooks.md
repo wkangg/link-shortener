@@ -39,6 +39,7 @@ A `link.clicked` event looks like this:
     "data": {
         "link": {
             "id": 12,
+            "kind": "link",
             "slug": "GitHub",
             "shortUrl": "https://s.example/GitHub",
             "url": "https://github.com/example",
@@ -48,6 +49,8 @@ A `link.clicked` event looks like this:
         "click": {
             "id": 98123,
             "ts": "2026-10-17T12:00:00.000Z",
+            "page": null,
+            "via": null,
             "country": "CA",
             "region": "Ontario",
             "city": "Toronto",
