@@ -31,6 +31,7 @@ import {
 import { EndpointRepo } from '../src/webhooks/endpoints.ts';
 import {
     MAX_NEW_PER_SITE,
+    MAX_PENDING_PER_SITE,
     MAX_PER_VIEW,
     SETTLE_DELAY_MS,
     SIGNALS_DELAY_MS,
@@ -2040,6 +2041,20 @@ describe('site event webhooks', () => {
         p.click(raw(other.id, { view: 'other' }));
         p.report('other', [p.event('spam')]);
         expect(p.events()).toHaveLength(MAX_NEW_PER_SITE + 3);
+
+        // Those waiting for a retry have a limit of their own.
+        p.db.run(
+            `INSERT INTO webhook_events
+                (endpoint_id, type, click_id, site_event_id, site_id, event_id, due_at, created_at)
+             SELECT w.endpoint_id, w.type, click_id, site_event_id, site_id, event_id, due_at, created_at
+             FROM webhook_events w, json_each('[1, 2]') WHERE site_id = ? LIMIT ?`,
+            [p.site.id, MAX_PENDING_PER_SITE - (MAX_NEW_PER_SITE + 2)]
+        );
+        p.db.run('UPDATE webhook_events SET attempts = 1');
+        await Bun.sleep(2);
+        p.open('v4');
+        p.report('v4', [p.event('spam')]);
+        expect(p.events()).toHaveLength(MAX_PENDING_PER_SITE + 1);
     });
 
     test('deleting the site skips waiting events, which never send a reused id', async () => {
