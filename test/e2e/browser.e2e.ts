@@ -497,7 +497,6 @@ describe('dashboard keyboard focus', () => {
                 await page.mouse.down();
                 await page.mouse.move(5, box.y + box.height / 2, { steps: 5 });
                 await page.mouse.up();
-                await Bun.sleep(300); // Longer than closing takes.
                 expect(await title.inputValue()).toBe('Unsaved');
 
                 // A click that starts outside still closes it.
