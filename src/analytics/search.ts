@@ -23,7 +23,7 @@
 import { SEARCH_FLAGS } from '../shared/search.ts';
 import { BadQueryError } from './errors.ts';
 
-type Param = string | number;
+export type Param = string | number;
 
 export interface Condition {
     sql: string;

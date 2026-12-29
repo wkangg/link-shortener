@@ -19,12 +19,10 @@ import {
 import { behavior } from './behavior.ts';
 import { BadQueryError } from './errors.ts';
 import { funnel } from './funnel.ts';
-import { compileSearch, likePattern, suggestColumn } from './search.ts';
+import { compileSearch, type Condition, likePattern, type Param, suggestColumn } from './search.ts';
 import { LocalClock } from './timezone.ts';
 
 export { BadQueryError } from './errors.ts';
-
-type Param = string | number;
 
 const COLUMNS = {
     country: 'c.country',
@@ -54,11 +52,6 @@ const DAY = 86_400_000;
 
 function isColumnDimension(dim: string): dim is ColumnDimension {
     return Object.hasOwn(COLUMNS, dim);
-}
-
-interface Condition {
-    sql: string;
-    params: Param[];
 }
 
 /** Default for `abuseMinScore`: matches ABUSEIPDB_MIN_SCORE's default. */

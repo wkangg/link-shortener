@@ -2,7 +2,7 @@
 import type { Database } from 'bun:sqlite';
 
 import type { FunnelResponse } from '../shared/types.ts';
-import type { Where } from './behavior.ts';
+import type { Condition } from './search.ts';
 
 /** Any page can make up event names, so the list to choose from has a limit. */
 const MAX_NAMES = 200;
@@ -12,7 +12,7 @@ const MAX_NAMES = 200;
  * belongs to one site: pixels on the same origin can share an id. Views that never reported
  * a session can't be followed from page to page, so they're left out.
  */
-export function funnel(db: Database, where: Where, steps: string[]): FunnelResponse {
+export function funnel(db: Database, where: Condition, steps: string[]): FunnelResponse {
     const scope = `${where.sql} AND c.session IS NOT NULL`;
     const names = db
         .query<{ name: string }, (string | number)[]>(
