@@ -547,6 +547,7 @@ describe('user agents', () => {
 describe('sources', () => {
     test('referrer hosts', () => {
         expect(referrerHost('https://www.reddit.com/r/x')).toBe('reddit.com');
+        expect(referrerHost('https://www.google.com./x')).toBe('google.com');
         expect(referrerHost('android-app://com.slack/')).toBe('com.slack');
         expect(referrerHost('nonsense')).toBeNull();
         expect(referrerHost('')).toBeNull();

@@ -56,13 +56,13 @@ const ANDROID_APPS = new Map<string, string>([
     ['com.instagram.android', 'Instagram']
 ]);
 
-/** The host part of a referrer, without `www.`. Null when absent or unparseable. */
+/** The host part of a referrer, without `www.` or a trailing dot. Null when absent or unparseable. */
 export function referrerHost(referrer: string): string | null {
     if (referrer === '') return null;
     try {
         const url = new URL(referrer);
         if (url.protocol === 'android-app:') return url.hostname || null;
-        return url.hostname.replace(/^www\./, '') || null;
+        return url.hostname.replaceAll(/^www\.|\.$/g, '') || null;
     } catch {
         return null;
     }
