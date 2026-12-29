@@ -84,10 +84,6 @@ export function splitUrl(url: string): [path: string, query: string] {
     return q === -1 ? [url.slice(start), ''] : [url.slice(start, q), url.slice(q + 1)];
 }
 
-export function pathOf(url: string): string {
-    return splitUrl(url)[0];
-}
-
 /**
  * Removes the `qr` flag from a query string. Returns the remaining query and
  * whether the flag was present.
@@ -254,15 +250,15 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
 
     return function handleRedirect(req: Request, server?: PeerInfo): Response | Promise<Response> {
         const isHead = req.method === 'HEAD';
-        if (req.method === 'POST' && pathOf(req.url) === SIGNALS_PATH) {
+        const [path, rawQuery] = splitUrl(req.url);
+        if (req.method === 'POST' && path === SIGNALS_PATH) {
             return receiveSignals(req, clicks, now());
         }
-        if (req.method === 'POST' && pathOf(req.url) === EVENTS_PATH) return receiveEvents(req);
+        if (req.method === 'POST' && path === EVENTS_PATH) return receiveEvents(req);
         if (req.method !== 'GET' && !isHead) {
             return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
         }
 
-        const [path, rawQuery] = splitUrl(req.url);
         if (path.startsWith('/_/')) return siteAsset(req, path, server) ?? notFound();
         // `/` is the root link (empty slug): 404 until one is created in the dashboard.
         const slug = path.slice(1);

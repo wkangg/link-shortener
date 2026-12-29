@@ -8,7 +8,6 @@ import { parseEvents } from '../src/redirect/events.ts';
 import {
     createRedirectHandler,
     mergeQuery,
-    pathOf,
     splitUrl,
     takeQrFlag
 } from '../src/redirect/handler.ts';
@@ -448,7 +447,6 @@ describe('url helpers', () => {
         ['/abc?x=1', '/abc', 'x=1']
     ])('splitUrl(%s)', (url, path, query) => {
         expect(splitUrl(url)).toEqual([path, query]);
-        expect(pathOf(url)).toBe(path);
     });
 
     test('takeQrFlag', () => {
