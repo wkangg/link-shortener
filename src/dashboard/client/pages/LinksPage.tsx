@@ -254,17 +254,6 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
     );
 }
 
-const LINK_VALUE_FIELDS = new Set([
-    'slug',
-    'id',
-    'destination',
-    'url',
-    'title',
-    'label',
-    'tag',
-    'webhook'
-]);
-
 /** Slugs, destinations or titles of links (or pixels) matching what's typed, each with a reminder of the link. */
 async function linkValues(kind: LinkKind, archived: boolean, typedField: string, text: string) {
     const field = LINK_SEARCH_DIALECT.aliases[typedField] ?? typedField;
@@ -333,7 +322,7 @@ const LINK_SYNTAX: Omit<SearchSyntax, 'loadValues' | 'key'> = {
     flags: [],
     has: LINK_SEARCH_HAS,
     dialect: LINK_SEARCH_DIALECT,
-    hasValues: field => LINK_VALUE_FIELDS.has(field)
+    hasValues: field => LINK_SEARCH_DIALECT.fields.has(LINK_SEARCH_DIALECT.aliases[field] ?? field)
 };
 
 /** The Pixels page's search: the links search, worded for pixels and their email image. */
