@@ -53,6 +53,12 @@ import { rawClick } from './helpers.ts';
 
 const SHORT = 'https://s.example';
 const DASH = 'https://dash.example';
+const DELIVERER = {
+    shortOrigin: SHORT,
+    dashOrigin: DASH,
+    abuseMinScore: 25,
+    allowPrivate: true
+};
 
 function setup() {
     const db = openDatabase(':memory:');
@@ -281,9 +287,7 @@ function pipeline(
         );
     };
     const deliverer = new WebhookDeliverer(db, {
-        shortOrigin: SHORT,
-        dashOrigin: DASH,
-        abuseMinScore: 25,
+        ...DELIVERER,
         allowPrivate: opts.allowPrivate ?? true,
         resolve: opts.resolve,
         maxPending: opts.maxPending,
@@ -349,7 +353,6 @@ function pipeline(
         outbox,
         deliverer,
         buffer,
-        fakeFetch,
         addEndpoint,
         events,
         endpoint,
@@ -883,10 +886,7 @@ describe('delivery', () => {
             const started = Promise.withResolvers<void>();
             const response = Promise.withResolvers<Response>();
             const deliverer = new WebhookDeliverer(p.db, {
-                shortOrigin: SHORT,
-                dashOrigin: DASH,
-                abuseMinScore: 25,
-                allowPrivate: true,
+                ...DELIVERER,
                 maxPending: 1,
                 now: () => now,
                 fetch: () => {
@@ -963,10 +963,7 @@ describe('delivery', () => {
         const endpoint = p.addEndpoint({ filter: null });
         p.click(raw(link.id));
         const deliverer: WebhookDeliverer = new WebhookDeliverer(p.db, {
-            shortOrigin: SHORT,
-            dashOrigin: DASH,
-            abuseMinScore: 25,
-            allowPrivate: true,
+            ...DELIVERER,
             now: () => Date.now() + 1,
             fetch: () => {
                 deliverer.disable(endpoint, 'Turned off');
@@ -1168,10 +1165,7 @@ describe('delivery', () => {
         const release: (() => void)[] = [];
         let answer = false;
         const deliverer = new WebhookDeliverer(p.db, {
-            shortOrigin: SHORT,
-            dashOrigin: DASH,
-            abuseMinScore: 25,
-            allowPrivate: true,
+            ...DELIVERER,
             concurrency: 2,
             now: () => Date.now() + 1,
             fetch: () =>
@@ -1203,10 +1197,7 @@ describe('delivery', () => {
         p.click(...Array.from({ length: STANDARD_BATCH + 5 }, () => raw(link.id)));
         const hosts: string[] = [];
         const deliverer = new WebhookDeliverer(p.db, {
-            shortOrigin: SHORT,
-            dashOrigin: DASH,
-            abuseMinScore: 25,
-            allowPrivate: true,
+            ...DELIVERER,
             concurrency: 1,
             now: () => Date.now() + 1,
             fetch: url => {
@@ -1230,10 +1221,7 @@ describe('delivery', () => {
         p.click(raw(link.id));
         const hosts: string[] = [];
         const deliverer = new WebhookDeliverer(p.db, {
-            shortOrigin: SHORT,
-            dashOrigin: DASH,
-            abuseMinScore: 25,
-            allowPrivate: true,
+            ...DELIVERER,
             concurrency: 4,
             now: () => Date.now() + 1,
             fetch: url => {
