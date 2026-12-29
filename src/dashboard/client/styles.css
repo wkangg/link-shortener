@@ -316,7 +316,7 @@ h3 {
     margin: 0 0 0.75rem;
 }
 
-.prose section > :last-child {
+.prose section > :last-child:not(dialog) {
     margin-bottom: 0;
 }
 
