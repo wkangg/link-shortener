@@ -61,10 +61,9 @@ function setup(links: Record<string, CachedLink>, now = 1_000_000) {
         signalsUrl: 'https://s.example/_/signals',
         eventsKey: 'test-events-key-1'
     });
-    // Only the signals POST is async.
+    // Only the signals and events POSTs are async.
     const get = (path: string, init?: RequestInit) =>
         handle(new Request(`https://s.example${path}`, init)) as Response;
-    /** Status of a POST (only the signals POST is async). */
     const post = async (path: string, body: string) => {
         const res = await handle(new Request(`https://s.example${path}`, { method: 'POST', body }));
         return res.status;
