@@ -285,7 +285,7 @@ async function linkValues(kind: LinkKind, archived: boolean, typedField: string,
     const params = new URLSearchParams({ limit: '20', kind });
     if (archived) params.set('archived', '1');
     // Search that field only, so the suggestions contain what's typed.
-    if (text) params.set('q', `${typedField}:${text.includes(' ') ? `"${text}"` : text}`);
+    if (text) params.set('q', `${typedField}:${text}`);
     const { links } = await api.linkSuggestions(params);
     const values = new Map<string, string>();
     for (const link of links) {
