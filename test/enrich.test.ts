@@ -581,6 +581,12 @@ describe('enrichClick', () => {
             source: 's.example',
             page: '/pricing'
         });
+        expect(
+            enrichClick(
+                { ...base, referrer: 'https://www.s.example/promo' },
+                { ...opts, shortHost: 'www.s.example' }
+            ).source
+        ).toBe('Direct');
     });
 
     test('UTM from the click wins; other params become JSON', () => {
