@@ -26,7 +26,7 @@ const proc = Bun.spawn(
         'deploy',
         'src/index.ts',
         '--name',
-        'link-shortener-asn-headers',
+        'linklytica-asn-headers',
         '--compatibility-date',
         '2026-10-01',
         ...routes.flatMap(r => ['--route', r]),

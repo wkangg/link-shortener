@@ -1,5 +1,5 @@
 {
-    "name": "link-shortener-asn-headers",
+    "name": "linklytica-asn-headers",
     "private": true,
     "type": "module",
     "scripts": {

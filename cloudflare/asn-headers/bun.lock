@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "link-shortener-asn-headers",
+      "name": "linklytica-asn-headers",
       "devDependencies": {
         "wrangler": "^4.156.0",
       },
