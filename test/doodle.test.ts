@@ -78,7 +78,7 @@ function read(doodle: Doodle): string | undefined {
 /** Counts drawn letters: an l is one stroke, and only star marks use a thinner pen. */
 function countLetters(options: Partial<DoodleOptions>): number {
     const quiet = { underline: false, symbolAmount: 0, marks: ['star' as const] };
-    const { lines } = draw({ ...quiet, extraAmount: 100, ...options });
+    const { lines } = draw({ ...quiet, ...options });
     return lines.filter(({ width }) => width === DEFAULT_DOODLE.pen).length;
 }
 
@@ -124,8 +124,8 @@ describe('open QR code', () => {
 describe('handwritten QR code', () => {
     test.each<[string, Partial<DoodleOptions>]>([
         ['the defaults', {}],
-        ['no words or symbols', { text: '', extraAmount: 0, symbolAmount: 0, marks: [] }],
-        ['only symbols', { text: '', symbolAmount: 100, extraAmount: 0 }],
+        ['no words or symbols', { text: '', symbolAmount: 0, marks: [] }],
+        ['only symbols', { text: '', symbolAmount: 100 }],
         ['every mark', { marks: ['line', 'dot', 'dash', 'star', 'heart', 'plus', 'cross'] }],
         ['the thinnest pen, neatest letters', { pen: 0.35, reliability: 0 }],
         ['the thickest pen', { pen: 0.7, messiness: 100 }],
@@ -152,8 +152,16 @@ describe('handwritten QR code', () => {
 
     test('writes each word once', () => {
         expect(countLetters({ text: 'l' })).toBe(1);
-        expect(countLetters({ text: '', extraText: 'l' })).toBe(1);
-        expect(countLetters({ text: 'l', extraText: 'l l' })).toBe(3);
+        expect(countLetters({ text: 'l l l' })).toBe(3);
+    });
+
+    test('fills the gaps with typed symbols, as many as asked for', () => {
+        const [none = 0, some = 0, many = 0] = [0, 20, 100].map(symbolAmount =>
+            countLetters({ text: '', symbols: [], typedSymbols: 'l', symbolAmount })
+        );
+        expect(none).toBe(0);
+        expect(some).toBeGreaterThan(0);
+        expect(many).toBeGreaterThan(some);
     });
 
     test('says which words had no room', () => {
@@ -161,8 +169,6 @@ describe('handwritten QR code', () => {
         const { dropped } = draw({ text, version: 4 });
         expect(dropped.length).toBeGreaterThan(0);
         expect(text.endsWith(dropped.join(' '))).toBe(true);
-        expect(draw({ text: 'hi', extraText: text, version: 4 }).dropped).not.toEqual([]);
-        expect(draw({ text: 'hi', extraText: text, extraAmount: 0 }).dropped).toEqual([]);
     });
 
     test('knows which characters it can write', () => {

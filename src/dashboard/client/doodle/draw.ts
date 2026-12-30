@@ -32,7 +32,7 @@ export interface Doodle {
     squares: { x: number; y: number; size: number }[];
     /** Largest share of any block's error correction the drawing uses, 0 to 1. */
     used: number;
-    /** Words there was no room for. */
+    /** Words of `text` there was no room for. */
     dropped: string[];
     /** Lower is neater. */
     score: number;
@@ -49,6 +49,8 @@ const REACH = 1.6;
 /** Farther than this, a dark square gets its own mark instead of bending a letter. */
 const PULL = 0.6;
 const MASK_COUNT = 8;
+/** Heights in modules, large to small: big gaps get big drawings and the last ones just fit. */
+const SYMBOL_SIZES = [6.5, 5.5, 4.8, 4.2];
 
 /** Calls back for every module whose middle is within `reach` of a point. */
 function eachNear(
@@ -171,18 +173,17 @@ function claim(code: OpenCode, map: { module: number; distance: number }[]) {
     }
 }
 
-/** Finds the spot, among random ones, where a word or symbol agrees best with fixed squares. */
-function fitExtra(
+/** Finds the spot, among random ones, where a symbol agrees best with fixed squares. */
+function fitSymbol(
     code: OpenCode,
     page: Page,
     taken: Float32Array,
-    make: () => { strokes: Stroke[]; width: number; cap: number } | null,
+    make: () => { strokes: Stroke[]; width: number; cap: number },
     random: Random
 ): Candidate | null {
     let best: Candidate | null = null;
     for (let attempt = 0; attempt < 70; attempt++) {
         const glyph = make();
-        if (!glyph) return best;
         const scale = glyph.cap / CAP;
         const [w, h] = [glyph.width * scale, glyph.cap];
         if (w > page.size - 1) continue;
@@ -234,17 +235,25 @@ function fitExtra(
     return best;
 }
 
-function addExtras(
+/** Fills gaps with symbols: each once, at the largest size that fits, and then repeats. */
+function addSymbols(
     code: OpenCode,
     page: Page,
     ink: InkMap,
     options: DoodleOptions,
     random: Random
-): { strokes: Stroke[]; dropped: string[] } {
-    // Each is written once, so they're taken off as they're placed.
-    const words = wordsOf(options.extraText);
-    const typed = wordsOf(options.typedSymbols);
-    const symbolCount = options.symbols.length + typed.length;
+): Stroke[] {
+    const drawn = options.symbols.map(name => () => ({
+        strokes: symbolStrokes(name),
+        width: CAP
+    }));
+    const typed = wordsOf(options.typedSymbols).map(
+        text => (cap: number) => wordGlyph(text, letterGap(page.pen, cap / CAP))
+    );
+    const makers = [...drawn, ...typed]
+        .map(make => ({ make, order: random() }))
+        .toSorted((a, b) => a.order - b.order)
+        .map(({ make }) => make);
     const open = () => {
         let count = 0;
         ink.distance.forEach((distance, module) => {
@@ -252,82 +261,49 @@ function addExtras(
         });
         return count;
     };
-    const space = open();
-    // The two amounts share the space when together they ask for more than all of it.
-    const asked = Math.max(
-        100,
-        (words.length > 0 ? options.extraAmount : 0) + options.symbolAmount
-    );
-    const targets = {
-        word: words.length > 0 ? (space * options.extraAmount) / asked : 0,
-        symbol: symbolCount > 0 ? (space * options.symbolAmount) / asked : 0
-    };
-    const filled = { word: 0, symbol: 0 };
+    let room = (open() * options.symbolAmount) / 100;
     const strokes: Stroke[] = [];
 
-    const makeWord = (cap: number) => {
-        const word = words[0];
-        if (word === undefined) return null;
-        const size = cap * (0.9 + random() * 0.25);
-        return {
-            ...wordGlyph(
-                applyCase(word, options.letterCase, random),
-                letterGap(page.pen, size / CAP)
-            ),
-            cap: size
-        };
-    };
-    const makeSymbol = (cap: number) => {
-        const index = Math.floor(random() * symbolCount);
-        const name = options.symbols[index];
-        const size = cap * (0.85 + random() * 0.4);
-        if (name) return { strokes: symbolStrokes(name), width: CAP, cap: size };
-        const text = typed[index - options.symbols.length];
-        return text === undefined
-            ? null
-            : { ...wordGlyph(text, letterGap(page.pen, size / CAP)), cap: size };
+    /** Draws one where it fits best. Returns the room it took, 0 when it fits nowhere. */
+    const add = (make: (cap: number) => { strokes: Stroke[]; width: number }, size: number) => {
+        const found = fitSymbol(
+            code,
+            page,
+            ink.distance,
+            () => {
+                const cap = size * (0.85 + random() * 0.4);
+                return { ...make(cap), cap };
+            },
+            random
+        );
+        if (!found) return 0;
+        const before = open();
+        claim(code, found.map);
+        ink.addStrokes(found.strokes);
+        strokes.push(...found.strokes);
+        return before - open();
     };
 
-    // From large to small, so big gaps get big drawings and the last ones just fit.
-    for (const cap of [6.5, 5.5, 4.8, 4.2]) {
-        let misses = 0;
-        // Enough tries for most words to have a turn at each size, without a long list being slow.
-        while (misses < Math.min(12, 5 + words.length)) {
-            const left = {
-                word: 1 - filled.word / Math.max(1, targets.word),
-                symbol: 1 - filled.symbol / Math.max(1, targets.symbol)
-            };
-            const kind =
-                targets.symbol > 0 && (left.symbol > left.word || targets.word === 0)
-                    ? 'symbol'
-                    : 'word';
-            if (targets[kind] === 0 || left[kind] <= 0) break;
-            const found = fitExtra(
-                code,
-                page,
-                ink.distance,
-                () => (kind === 'word' ? makeWord(cap) : makeSymbol(cap)),
-                random
-            );
-            if (kind === 'word') {
-                // One that doesn't fit goes to the back of the line, to try again smaller.
-                const word = words.shift();
-                if (!found && word !== undefined) words.push(word);
-                if (words.length === 0) targets.word = 0;
-            }
-            if (!found) {
-                misses++;
-                continue;
-            }
-            const before = open();
-            claim(code, found.map);
-            ink.addStrokes(found.strokes);
-            strokes.push(...found.strokes);
-            filled[kind] += before - open();
+    let unused = makers;
+    for (const size of SYMBOL_SIZES) {
+        unused = unused.filter(make => {
+            const took = room > 0 ? add(make, size) : 0;
+            room -= took;
+            return took === 0;
+        });
+    }
+    for (const size of SYMBOL_SIZES) {
+        // Enough tries for most to have a turn at each size, without a long list being slow.
+        let tries = Math.min(12, 4 + makers.length);
+        for (let i = 0; tries > 0 && room > 0; i++) {
+            const make = makers[i % makers.length];
+            if (!make) return strokes;
+            const took = add(make, size);
+            room -= took;
+            if (took === 0) tries--;
         }
     }
-    // Words left out because the room set for them ran out were left out on purpose.
-    return { strokes, dropped: filled.word < targets.word ? words : [] };
+    return strokes;
 }
 
 /** Fixes every square still undecided, starting with those the ink cares about most. */
@@ -564,9 +540,9 @@ function drawDoodle(link: string, options: DoodleOptions, version: number, mask:
     const ink = new InkMap(size);
     ink.addStrokes(text.strokes);
     claim(code, distances(text.strokes, size));
-    const extras = addExtras(code, page, ink, options, random);
+    const symbols = addSymbols(code, page, ink, options, random);
     settle(code, ink, page.outside, random);
-    const letters = nudgeLetters(groupStrokes([...text.strokes, ...extras.strokes]), code, page);
+    const letters = nudgeLetters(groupStrokes([...text.strokes, ...symbols]), code, page);
     const { strokes: bent, strain } = bend(letters.flat(), code, page.outside);
 
     const final = new InkMap(size);
@@ -592,7 +568,7 @@ function drawDoodle(link: string, options: DoodleOptions, version: number, mask:
         ]),
         squares: squaresOf(code),
         used,
-        dropped: [...text.dropped, ...extras.dropped],
+        dropped: text.dropped,
         score: marks.length + smudged.size * 2 + strain * 0.5
     };
 }

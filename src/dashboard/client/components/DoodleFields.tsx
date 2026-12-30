@@ -8,7 +8,7 @@ interface DoodleFieldsProps {
     onReset: () => void;
 }
 
-type SliderKey = 'textSize' | 'extraAmount' | 'symbolAmount' | 'pen' | 'messiness' | 'reliability';
+type SliderKey = 'textSize' | 'symbolAmount' | 'pen' | 'messiness' | 'reliability';
 
 const VERSIONS = [4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20];
 
@@ -32,7 +32,6 @@ function Slider(props: {
     min?: number;
     max?: number;
     step?: number;
-    disabled?: boolean;
     onChange: (value: number) => void;
 }) {
     return (
@@ -43,7 +42,6 @@ function Slider(props: {
                 min={props.min ?? 0}
                 max={props.max ?? 100}
                 step={props.step ?? 5}
-                disabled={props.disabled}
                 value={props.value}
                 onChange={e => props.onChange(Number(e.target.value))}
             />
@@ -57,7 +55,7 @@ export function DoodleFields({ options, dropped, onChange, onReset }: DoodleFiel
         value: options[key],
         onChange: (value: number) => set({ [key]: value })
     });
-    const missing = undrawable(`${options.text}${options.extraText}${options.typedSymbols}`);
+    const missing = undrawable(`${options.text}${options.typedSymbols}`);
 
     return (
         <>
@@ -103,24 +101,7 @@ export function DoodleFields({ options, dropped, onChange, onReset }: DoodleFiel
                 />
                 <span>Underline</span>
             </label>
-            <label className="field">
-                <span>Words for the gaps</span>
-                <input
-                    type="text"
-                    maxLength={200}
-                    placeholder="wow look here"
-                    value={options.extraText}
-                    onChange={e => set({ extraText: e.target.value })}
-                />
-            </label>
-            <div className="field-row">
-                <Slider
-                    label="Room for gap words"
-                    disabled={!options.extraText.trim()}
-                    {...slider('extraAmount')}
-                />
-                <Slider label="Symbols" {...slider('symbolAmount')} />
-            </div>
+            <Slider label="Symbols" {...slider('symbolAmount')} />
             <div className="field">
                 <span id="doodle-symbols">Which symbols</span>
                 <ul className="chips" aria-labelledby="doodle-symbols">
@@ -143,11 +124,11 @@ export function DoodleFields({ options, dropped, onChange, onReset }: DoodleFiel
                 </ul>
             </div>
             <label className="field">
-                <span>Typed symbols</span>
+                <span>Your own symbols or words</span>
                 <input
                     type="text"
                     maxLength={100}
-                    placeholder="^^ :3 <3 xD"
+                    placeholder="^^ :3 <3 wow"
                     value={options.typedSymbols}
                     onChange={e => set({ typedSymbols: e.target.value })}
                 />

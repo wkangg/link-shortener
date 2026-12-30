@@ -8,8 +8,6 @@ export const DEFAULT_DOODLE: DoodleOptions = {
     textSize: 100,
     letterCase: 'typed',
     underline: true,
-    extraText: '',
-    extraAmount: 80,
     symbolAmount: 15,
     symbols: ['heart', 'star', 'smile', 'arrow', 'sparkle'],
     typedSymbols: '^^ :3',

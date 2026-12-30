@@ -20,13 +20,10 @@ export interface DoodleOptions {
     textSize: number;
     letterCase: LetterCase;
     underline: boolean;
-    /** Small words for the gaps, separated by spaces. Each is written once at most. */
-    extraText: string;
-    /** Percent of the space left by `text` that small words and symbols try to fill. */
-    extraAmount: number;
+    /** Percent of the space left by `text` that symbols try to fill. */
     symbolAmount: number;
     symbols: SymbolName[];
-    /** Symbols typed as text, such as ":3 <3", separated by spaces. */
+    /** Symbols or words typed as text, such as ":3 <3 wow", separated by spaces. */
     typedSymbols: string;
     /** What covers dark squares that no word or symbol reaches. */
     marks: Mark[];
