@@ -32,6 +32,7 @@ function Slider(props: {
     min?: number;
     max?: number;
     step?: number;
+    disabled?: boolean;
     onChange: (value: number) => void;
 }) {
     return (
@@ -42,6 +43,7 @@ function Slider(props: {
                 min={props.min ?? 0}
                 max={props.max ?? 100}
                 step={props.step ?? 5}
+                disabled={props.disabled}
                 value={props.value}
                 onChange={e => props.onChange(Number(e.target.value))}
             />
@@ -101,20 +103,24 @@ export function DoodleFields({ options, dropped, onChange, onReset }: DoodleFiel
                 />
                 <span>Underline</span>
             </label>
-            <div className="field-row">
-                <Slider label="Extra words" {...slider('extraAmount')} />
-                <Slider label="Symbols" {...slider('symbolAmount')} />
-            </div>
             <label className="field">
                 <span>Words for the gaps</span>
                 <input
                     type="text"
                     maxLength={200}
-                    placeholder="Repeats your words"
+                    placeholder="wow look here"
                     value={options.extraText}
                     onChange={e => set({ extraText: e.target.value })}
                 />
             </label>
+            <div className="field-row">
+                <Slider
+                    label="Room for gap words"
+                    disabled={!options.extraText.trim()}
+                    {...slider('extraAmount')}
+                />
+                <Slider label="Symbols" {...slider('symbolAmount')} />
+            </div>
             <div className="field">
                 <span id="doodle-symbols">Which symbols</span>
                 <ul className="chips" aria-labelledby="doodle-symbols">

@@ -20,7 +20,7 @@ export interface DoodleOptions {
     textSize: number;
     letterCase: LetterCase;
     underline: boolean;
-    /** Small words for the gaps, separated by spaces. Empty repeats `text`. */
+    /** Small words for the gaps, separated by spaces. Each is written once at most. */
     extraText: string;
     /** Percent of the space left by `text` that small words and symbols try to fill. */
     extraAmount: number;

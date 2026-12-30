@@ -75,6 +75,13 @@ function read(doodle: Doodle): string | undefined {
     return bitmap.decode();
 }
 
+/** Counts drawn letters: an l is one stroke, and only star marks use a thinner pen. */
+function countLetters(options: Partial<DoodleOptions>): number {
+    const quiet = { underline: false, symbolAmount: 0, marks: ['star' as const] };
+    const { lines } = draw({ ...quiet, extraAmount: 100, ...options });
+    return lines.filter(({ width }) => width === DEFAULT_DOODLE.pen).length;
+}
+
 describe('open QR code', () => {
     test.each<[number, Ecc]>([
         [2, 'L'],
@@ -143,11 +150,19 @@ describe('handwritten QR code', () => {
         expect(draw({ seed: 5 })).not.toEqual(draw({ seed: 6 }));
     });
 
+    test('writes each word once', () => {
+        expect(countLetters({ text: 'l' })).toBe(1);
+        expect(countLetters({ text: '', extraText: 'l' })).toBe(1);
+        expect(countLetters({ text: 'l', extraText: 'l l' })).toBe(3);
+    });
+
     test('says which words had no room', () => {
         const text = Array.from({ length: 60 }, (_, i) => `word${i}`).join(' ');
         const { dropped } = draw({ text, version: 4 });
         expect(dropped.length).toBeGreaterThan(0);
         expect(text.endsWith(dropped.join(' '))).toBe(true);
+        expect(draw({ text: 'hi', extraText: text, version: 4 }).dropped).not.toEqual([]);
+        expect(draw({ text: 'hi', extraText: text, extraAmount: 0 }).dropped).toEqual([]);
     });
 
     test('knows which characters it can write', () => {

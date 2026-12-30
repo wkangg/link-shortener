@@ -32,7 +32,7 @@ export interface Doodle {
     squares: { x: number; y: number; size: number }[];
     /** Largest share of any block's error correction the drawing uses, 0 to 1. */
     used: number;
-    /** Words of `text` there was no room for. */
+    /** Words there was no room for. */
     dropped: string[];
     /** Lower is neater. */
     score: number;
@@ -240,8 +240,9 @@ function addExtras(
     ink: InkMap,
     options: DoodleOptions,
     random: Random
-): Stroke[] {
-    const words = wordsOf(options.extraText.trim() ? options.extraText : options.text);
+): { strokes: Stroke[]; dropped: string[] } {
+    // Each is written once, so they're taken off as they're placed.
+    const words = wordsOf(options.extraText);
     const typed = wordsOf(options.typedSymbols);
     const symbolCount = options.symbols.length + typed.length;
     const open = () => {
@@ -253,17 +254,19 @@ function addExtras(
     };
     const space = open();
     // The two amounts share the space when together they ask for more than all of it.
-    const asked = Math.max(100, options.extraAmount + options.symbolAmount);
+    const asked = Math.max(
+        100,
+        (words.length > 0 ? options.extraAmount : 0) + options.symbolAmount
+    );
     const targets = {
         word: words.length > 0 ? (space * options.extraAmount) / asked : 0,
         symbol: symbolCount > 0 ? (space * options.symbolAmount) / asked : 0
     };
     const filled = { word: 0, symbol: 0 };
     const strokes: Stroke[] = [];
-    let next = Math.floor(random() * Math.max(1, words.length));
 
     const makeWord = (cap: number) => {
-        const word = words[next % words.length];
+        const word = words[0];
         if (word === undefined) return null;
         const size = cap * (0.9 + random() * 0.25);
         return {
@@ -288,7 +291,8 @@ function addExtras(
     // From large to small, so big gaps get big drawings and the last ones just fit.
     for (const cap of [6.5, 5.5, 4.8, 4.2]) {
         let misses = 0;
-        while (misses < 5) {
+        // Enough tries for most words to have a turn at each size, without a long list being slow.
+        while (misses < Math.min(12, 5 + words.length)) {
             const left = {
                 word: 1 - filled.word / Math.max(1, targets.word),
                 symbol: 1 - filled.symbol / Math.max(1, targets.symbol)
@@ -305,7 +309,12 @@ function addExtras(
                 () => (kind === 'word' ? makeWord(cap) : makeSymbol(cap)),
                 random
             );
-            if (kind === 'word') next++;
+            if (kind === 'word') {
+                // One that doesn't fit goes to the back of the line, to try again smaller.
+                const word = words.shift();
+                if (!found && word !== undefined) words.push(word);
+                if (words.length === 0) targets.word = 0;
+            }
             if (!found) {
                 misses++;
                 continue;
@@ -317,7 +326,8 @@ function addExtras(
             filled[kind] += before - open();
         }
     }
-    return strokes;
+    // Words left out because the room set for them ran out were left out on purpose.
+    return { strokes, dropped: filled.word < targets.word ? words : [] };
 }
 
 /** Fixes every square still undecided, starting with those the ink cares about most. */
@@ -556,7 +566,7 @@ function drawDoodle(link: string, options: DoodleOptions, version: number, mask:
     claim(code, distances(text.strokes, size));
     const extras = addExtras(code, page, ink, options, random);
     settle(code, ink, page.outside, random);
-    const letters = nudgeLetters(groupStrokes([...text.strokes, ...extras]), code, page);
+    const letters = nudgeLetters(groupStrokes([...text.strokes, ...extras.strokes]), code, page);
     const { strokes: bent, strain } = bend(letters.flat(), code, page.outside);
 
     const final = new InkMap(size);
@@ -582,7 +592,7 @@ function drawDoodle(link: string, options: DoodleOptions, version: number, mask:
         ]),
         squares: squaresOf(code),
         used,
-        dropped: text.dropped,
+        dropped: [...text.dropped, ...extras.dropped],
         score: marks.length + smudged.size * 2 + strain * 0.5
     };
 }
