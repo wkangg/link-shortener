@@ -461,6 +461,37 @@ describe('hostnames', () => {
             t.db.query("SELECT count(*) AS n FROM clicks WHERE hostname = 'host.example.net'").get()
         ).toEqual({ n: 41 });
     });
+
+    test('IPs whose lookups keep failing are tried less often, leaving room for others', async () => {
+        const broken = Array.from({ length: 32 }, (_, i) => `203.0.113.${i + 1}`);
+        let lookups: string[] = [];
+        const t = setup({
+            reverseDns: ip => {
+                lookups.push(ip);
+                return Promise.reject(new Error('timeout'));
+            }
+        });
+        t.reputation.stop();
+        const clock = spyOn(performance, 'now');
+        const visitAt = async (seconds: number) => {
+            clock.mockReturnValue(seconds * 1000);
+            lookups = [];
+            for (const ip of [...broken, HOME]) t.clicks.push(click(ip));
+            t.clicks.flush();
+            await settle();
+            return lookups;
+        };
+        try {
+            expect(await visitAt(0)).toEqual(broken);
+            // The first retry doesn't wait.
+            expect(await visitAt(1)).toEqual(broken);
+            // Now they wait while half the lookups are busy.
+            expect(await visitAt(2)).toEqual([...broken.slice(0, 16), HOME]);
+            expect(await visitAt(12)).toEqual(broken);
+        } finally {
+            clock.mockRestore();
+        }
+    });
 });
 
 describe('backfillDatacenterHostnames', () => {

@@ -132,6 +132,9 @@ const SIGNAL_COLUMNS = [
 export const EXPIRE_INTERVAL_MS = 60_000;
 /** Reverse DNS lookups in flight at once; clicks beyond it just get no hostname. */
 const MAX_LOOKUPS = 32;
+/** While lookups are busy, an IP waits this much longer for each failure after its first. */
+const RETRY_STEP_MS = 10_000;
+const MAX_RETRY_WAIT_MS = 60_000;
 const MAX_HOSTNAMES = 5000;
 /** A page may report events for this long after it was opened (a tab left open). */
 const EVENTS_WINDOW_MS = 24 * 3_600_000;
@@ -179,6 +182,9 @@ export class ClickBuffer implements ClickSink {
     #events: EventBatch[] = [];
     #hostnames: { id: number; ip: string; hostname: string; datacenter: 0 | 1 }[] = [];
     readonly #hostnameCache = new Map<string, string | null>();
+    /** IPs whose last lookup failed: how many in a row, and when a click may try again while
+     * lookups are busy. */
+    readonly #failedLookups = new Map<string, { failures: number; retryAt: number }>();
     /** The IPs being looked up, with the clicks waiting for each. */
     readonly #lookups = new Map<string, number[]>();
     #timer: ReturnType<typeof setInterval> | null = null;
@@ -511,6 +517,10 @@ export class ClickBuffer implements ClickSink {
             return;
         }
         if (this.#lookups.size >= MAX_LOOKUPS) return;
+        const failed = this.#failedLookups.get(ip);
+        // With slots to spare, waiting would only lose hostnames.
+        const busy = this.#lookups.size >= MAX_LOOKUPS / 2;
+        if (busy && failed && performance.now() < failed.retryAt) return;
         const ids = [id];
         this.#lookups.set(ip, ids);
         void reverseDns(ip)
@@ -518,10 +528,17 @@ export class ClickBuffer implements ClickSink {
                 hostname => {
                     if (this.#hostnameCache.size >= MAX_HOSTNAMES) this.#hostnameCache.clear();
                     this.#hostnameCache.set(ip, hostname);
+                    this.#failedLookups.delete(ip);
                     if (hostname) for (const id of ids) this.#queueHostname(id, ip, hostname);
                 },
-                // Not remembered: the IP's next click looks it up again.
-                () => {}
+                // Not cached, so a later click can try again. While lookups are busy, IPs that
+                // keep failing try less and less often, so broken DNS doesn't use them up.
+                () => {
+                    const failures = (failed?.failures ?? 0) + 1;
+                    const wait = Math.min((failures - 1) * RETRY_STEP_MS, MAX_RETRY_WAIT_MS);
+                    if (this.#failedLookups.size >= MAX_HOSTNAMES) this.#failedLookups.clear();
+                    this.#failedLookups.set(ip, { failures, retryAt: performance.now() + wait });
+                }
             )
             .finally(() => this.#lookups.delete(ip));
     }
