@@ -2077,18 +2077,34 @@ button.badge {
     font-size: 0.85rem;
 }
 
-.doodle-symbol {
-    padding: 0.35rem;
+.doodle-symbols {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(2.1rem, 1fr));
+    gap: 0.25rem;
+    max-height: 11rem;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
 }
 
-.doodle-symbol svg {
-    width: 1.35rem;
-    height: 1.35rem;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1;
-    stroke-linecap: round;
-    stroke-linejoin: round;
+.doodle-symbols button {
+    width: 100%;
+    padding: 0.2rem 0;
+    border: 1px solid transparent;
+    border-radius: 0.4rem;
+    background: none;
+    color: var(--text-secondary);
+    font:
+        1.25rem/1.4 'Noto Emoji Variable',
+        sans-serif;
+    cursor: pointer;
+}
+
+.doodle-symbols button[aria-pressed='true'] {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--text);
 }
 
 .qr-options {

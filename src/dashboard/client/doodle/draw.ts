@@ -1,31 +1,30 @@
-import { CAP, type Point, smooth, type Stroke, symbolStrokes, wordGlyph } from './glyphs.ts';
+import { DARK, getArt, LIGHT, type Stamp, stampOutlines } from './art.ts';
+import { CAP, charsOf, isEmoji } from './glyphs.ts';
 import {
     applyCase,
-    COMFORTABLE_CAP,
     type DoodleOptions,
-    fitCap,
-    letterGap,
-    type Mark,
     type Page,
-    pick,
-    place,
+    placeWord,
     type Random,
     randomFrom,
     spread,
     wordsOf,
-    writeText
+    writeText,
+    type Writing
 } from './layout.ts';
 import { MAX_DOODLE_VERSION, OpenCode, smallestVersion } from './matrix.ts';
-
-interface Line {
-    points: Stroke;
-    width: number;
-}
+import { fitStamps, placeStamps, steady, tinyStamp, tinyStamps } from './stamps.ts';
+import type { Point } from './trace.ts';
 
 export interface Doodle {
     size: number;
     version: number;
-    lines: Line[];
+    pen: number;
+    /** Middles of the pen strokes that make up the words. */
+    lines: Point[][];
+    stamps: Stamp[];
+    /** Middles of dark squares covered with a dot. */
+    dots: Point[];
     /** Where ink has to be rubbed out for a square to read as light. */
     gaps: Point[];
     /** Top left corners of the finder and alignment squares, with their sizes. */
@@ -34,23 +33,14 @@ export interface Doodle {
     used: number;
     /** Words of `text` there was no room for. */
     dropped: string[];
-    /** Lower is neater. */
-    score: number;
 }
-
-// How far a module's middle is from the nearest pen line, in modules: up to INKED it should
-// be dark, from CLEAR it should be light, and in between the line can bend either way.
-const INKED = 0.16;
-const CLEAR = 0.5;
-/** How close to the middle of a dark module a bent line should pass. */
-const INSIDE = 0.05;
 
 const REACH = 1.6;
 /** Farther than this, a dark square gets its own mark instead of bending a letter. */
-const PULL = 0.6;
+const PULL = 0.75;
 const MASK_COUNT = 8;
-/** Heights in modules, large to small: big gaps get big drawings and the last ones just fit. */
-const SYMBOL_SIZES = [6.5, 5.5, 4.8, 4.2];
+const DOT = 0.36;
+const GAP = 0.26;
 
 /** Calls back for every module whose middle is within `reach` of a point. */
 function eachNear(
@@ -71,7 +61,7 @@ function eachNear(
     }
 }
 
-/** Distance from each module's middle to the nearest pen point, Infinity past REACH. */
+/** Distance from each module's middle to the nearest stroke, Infinity past `reach`. */
 class InkMap {
     readonly distance: Float32Array;
     readonly nearest: Int32Array;
@@ -81,6 +71,12 @@ class InkMap {
         this.nearest = new Int32Array(size * size).fill(-1);
     }
 
+    static of(strokes: Point[][], size: number): InkMap {
+        const map = new InkMap(size);
+        for (const stroke of strokes) for (const [x, y] of stroke) map.add(x, y);
+        return map;
+    }
+
     add(x: number, y: number, id = -1) {
         eachNear(x, y, this.size, REACH, (module, distance) => {
             if (distance >= (this.distance[module] ?? 0)) return;
@@ -88,20 +84,16 @@ class InkMap {
             this.nearest[module] = id;
         });
     }
-
-    addStrokes(strokes: Stroke[]) {
-        for (const stroke of strokes) for (const [x, y] of stroke) this.add(x, y);
-    }
 }
 
-const boxOf = (stroke: Stroke) => {
+const boxOf = (stroke: Point[]) => {
     const [xs, ys] = [stroke.map(([x]) => x), stroke.map(([, y]) => y)];
     return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] as const;
 };
 
 /** Groups consecutive strokes whose boxes overlap: the parts of one letter. */
-function groupStrokes(strokes: Stroke[]): Stroke[][] {
-    const groups: Stroke[][] = [];
+function groupStrokes(strokes: Point[][]): Point[][][] {
+    const groups: Point[][][] = [];
     for (const stroke of strokes) {
         const group = groups.at(-1);
         const [left, top, right, bottom] = boxOf(stroke);
@@ -120,30 +112,8 @@ function groupStrokes(strokes: Stroke[]): Stroke[][] {
     return groups;
 }
 
-interface Candidate {
-    strokes: Stroke[];
-    map: { module: number; distance: number }[];
-    score: number;
-}
-
-function distances(
-    strokes: Stroke[],
-    size: number,
-    reach = REACH
-): { module: number; distance: number }[] {
-    const nearest = new Map<number, number>();
-    for (const stroke of strokes) {
-        for (const [x, y] of stroke) {
-            eachNear(x, y, size, reach, (module, distance) => {
-                if (distance < (nearest.get(module) ?? Infinity)) nearest.set(module, distance);
-            });
-        }
-    }
-    return [...nearest].map(([module, distance]) => ({ module, distance }));
-}
-
-/** Moves each letter or symbol a little, to where it needs the least bending. */
-function nudgeLetters(letters: Stroke[][], code: OpenCode, page: Page): Stroke[][] {
+/** Moves each letter a little, to where it needs the least bending. */
+function nudgeLetters(letters: Point[][][], code: OpenCode, page: Page): Point[][][] {
     return letters.map(letter => {
         let best = letter;
         let least = Infinity;
@@ -151,12 +121,15 @@ function nudgeLetters(letters: Stroke[][], code: OpenCode, page: Page): Stroke[]
             for (let dx = -0.45; dx < 0.5; dx += 0.15) {
                 const moved = letter.map(stroke => stroke.map(([x, y]): Point => [x + dx, y + dy]));
                 let cost = Math.hypot(dx, dy) * 0.12;
-                for (const { module, distance } of distances(moved, page.size, 0.9)) {
-                    if (page.blocked[module] && distance < 0.6) cost += 1;
-                    else if (code.value[module] === 0)
+                InkMap.of(moved, page.size).distance.forEach((distance, module) => {
+                    if (distance > 1) return;
+                    if (page.blocked[module] && distance < page.pen / 2 + 0.4) cost += 1;
+                    else if (code.value[module] === 0) {
                         cost += Math.max(0, page.outside - distance) ** 2;
-                    else cost += Math.min(PULL, Math.max(0, distance - INSIDE)) ** 2;
-                }
+                    } else {
+                        cost += Math.min(PULL, Math.max(0, distance - page.inside)) ** 2;
+                    }
+                });
                 if (cost < least) [best, least] = [moved, cost];
             }
         }
@@ -164,174 +137,8 @@ function nudgeLetters(letters: Stroke[][], code: OpenCode, page: Page): Stroke[]
     });
 }
 
-/** Uses up free bits so the squares under some ink are dark and those just beside it light. */
-function claim(code: OpenCode, map: { module: number; distance: number }[]) {
-    const byDistance = map.toSorted((a, b) => a.distance - b.distance);
-    for (const { module, distance } of byDistance) {
-        if (distance <= INKED) code.set(module, 1);
-        else if (distance >= CLEAR && distance <= 1.2) code.set(module, 0);
-    }
-}
-
-/** Finds the spot, among random ones, where a symbol agrees best with fixed squares. */
-function fitSymbol(
-    code: OpenCode,
-    page: Page,
-    taken: Float32Array,
-    make: () => { strokes: Stroke[]; width: number; cap: number },
-    random: Random
-): Candidate | null {
-    let best: Candidate | null = null;
-    for (let attempt = 0; attempt < 70; attempt++) {
-        const glyph = make();
-        const scale = glyph.cap / CAP;
-        const [w, h] = [glyph.width * scale, glyph.cap];
-        if (w > page.size - 1) continue;
-        const x = 0.3 + random() * (page.size - 0.6 - w);
-        const y = 0.3 + random() * (page.size - 0.6 - h);
-        // A cheap look at the middle before measuring all of it.
-        const middle = Math.floor(y + h / 2) * page.size + Math.floor(x + w / 2);
-        if (page.blocked[middle] || (taken[middle] ?? 0) < 1.2) continue;
-        const strokes = place(glyph.strokes, {
-            x,
-            y,
-            scale,
-            angle: spread(random) * 0.12,
-            width: glyph.width
-        });
-        if (
-            strokes.some(s =>
-                s.some(
-                    ([px, py]) =>
-                        px < 0.2 || py < 0.2 || px > page.size - 0.2 || py > page.size - 0.2
-                )
-            )
-        )
-            continue;
-        const map = distances(strokes, page.size);
-        if (
-            map.some(
-                ({ module, distance }) =>
-                    (distance < 0.75 && page.blocked[module]) ||
-                    (distance < 0.9 && (taken[module] ?? 0) < 0.9)
-            )
-        ) {
-            continue;
-        }
-        let score = Math.sqrt(map.length) * 0.4;
-        for (const { module, distance } of map) {
-            if (distance > 1.2 || page.blocked[module] || code.isFree(module)) continue;
-            const dark = code.value[module] === 1;
-            if (distance <= INKED) score += dark ? 1 : -1.5;
-            else if (distance < CLEAR) score += dark ? 0.4 : 0;
-            else if (distance >= CLEAR && dark) score -= 0.5;
-        }
-        // Snug against other ink beats floating in the middle of a gap.
-        score +=
-            map.filter(({ module, distance }) => distance > 1 && (taken[module] ?? 9) < 1.2)
-                .length * 0.06;
-        if (!best || score > best.score) best = { strokes, map, score };
-    }
-    return best;
-}
-
-/** Fills gaps with symbols: each once, at the largest size that fits, and then repeats. */
-function addSymbols(
-    code: OpenCode,
-    page: Page,
-    ink: InkMap,
-    options: DoodleOptions,
-    random: Random
-): Stroke[] {
-    const drawn = options.symbols.map(name => () => ({
-        strokes: symbolStrokes(name),
-        width: CAP
-    }));
-    const typed = wordsOf(options.typedSymbols).map(
-        text => (cap: number) => wordGlyph(text, letterGap(page.pen, cap / CAP))
-    );
-    const makers = [...drawn, ...typed]
-        .map(make => ({ make, order: random() }))
-        .toSorted((a, b) => a.order - b.order)
-        .map(({ make }) => make);
-    const open = () => {
-        let count = 0;
-        ink.distance.forEach((distance, module) => {
-            if (distance > 1.1 && !page.blocked[module]) count++;
-        });
-        return count;
-    };
-    let room = (open() * options.symbolAmount) / 100;
-    const strokes: Stroke[] = [];
-
-    /** Draws one where it fits best. Returns the room it took, 0 when it fits nowhere. */
-    const add = (make: (cap: number) => { strokes: Stroke[]; width: number }, size: number) => {
-        const found = fitSymbol(
-            code,
-            page,
-            ink.distance,
-            () => {
-                const cap = size * (0.85 + random() * 0.4);
-                return { ...make(cap), cap };
-            },
-            random
-        );
-        if (!found) return 0;
-        const before = open();
-        claim(code, found.map);
-        ink.addStrokes(found.strokes);
-        strokes.push(...found.strokes);
-        return before - open();
-    };
-
-    let unused = makers;
-    for (const size of SYMBOL_SIZES) {
-        unused = unused.filter(make => {
-            const took = room > 0 ? add(make, size) : 0;
-            room -= took;
-            return took === 0;
-        });
-    }
-    for (const size of SYMBOL_SIZES) {
-        // Enough tries for most to have a turn at each size, without a long list being slow.
-        let tries = Math.min(12, 4 + makers.length);
-        for (let i = 0; tries > 0 && room > 0; i++) {
-            const make = makers[i % makers.length];
-            if (!make) return strokes;
-            const took = add(make, size);
-            room -= took;
-            if (took === 0) tries--;
-        }
-    }
-    return strokes;
-}
-
-/** Fixes every square still undecided, starting with those the ink cares about most. */
-function settle(code: OpenCode, ink: InkMap, outside: number, random: Random) {
-    // Here, bending the line onto the middle of a module takes as much as bending it away.
-    const even = (INSIDE + outside) / 2;
-    const rest: { module: number; want: number; weight: number }[] = [];
-    ink.distance.forEach((distance, module) => {
-        if (!code.isFree(module)) return;
-        const near = distance < CLEAR;
-        rest.push({
-            module,
-            want: distance < even ? 1 : 0,
-            weight: near
-                ? Math.abs(distance - even) * 2
-                : (distance < 1.2 ? 0.6 : 0.3) + random() * 0.05
-        });
-    });
-    rest.sort((a, b) => b.weight - a.weight);
-    for (const { module, want } of rest) code.set(module, want);
-}
-
 /** Bends the strokes through dark squares and around light ones, keeping them smooth. */
-function bend(
-    strokes: Stroke[],
-    code: OpenCode,
-    outside: number
-): { strokes: Stroke[]; strain: number } {
+function bend(strokes: Point[][], code: OpenCode, page: Page): Point[][] {
     const { size } = code;
     const home = strokes.flat();
     const n = home.length;
@@ -341,28 +148,20 @@ function bend(
         move[i * 2] = (move[i * 2] ?? 0) + dx;
         move[i * 2 + 1] = (move[i * 2 + 1] ?? 0) + dy;
     };
-    const starts = new Set<number>();
-    const strokeAt = new Int32Array(n);
-    let index = 0;
-    strokes.forEach((stroke, s) => {
-        starts.add(index);
-        strokeAt.fill(s, index, index + stroke.length);
-        index += stroke.length;
-    });
+    const strokeAt = strokes.flatMap((stroke, s) => stroke.map(() => s));
 
     for (let round = 0; round < 45; round++) {
         // Neighbours share each push, which keeps a bend round instead of a spike.
         const next = new Float32Array(move);
         for (let i = 0; i < n; i++) {
-            const before = starts.has(i) ? i : i - 1;
-            const after = i + 1 < n && !starts.has(i + 1) ? i + 1 : i;
+            const before = strokeAt[i - 1] === strokeAt[i] ? i - 1 : i;
+            const after = strokeAt[i + 1] === strokeAt[i] ? i + 1 : i;
             for (const axis of [0, 1]) {
-                const mean =
-                    ((move[before * 2 + axis] ?? 0) +
-                        (move[i * 2 + axis] ?? 0) +
-                        (move[after * 2 + axis] ?? 0)) /
-                    3;
-                next[i * 2 + axis] = mean * 0.985;
+                const sum =
+                    (move[before * 2 + axis] ?? 0) +
+                    (move[i * 2 + axis] ?? 0) +
+                    (move[after * 2 + axis] ?? 0);
+                next[i * 2 + axis] = (sum / 3) * 0.985;
             }
         }
         move = next;
@@ -372,9 +171,9 @@ function bend(
         for (let module = 0; module < size * size; module++) {
             const distance = ink.distance[module] ?? Infinity;
             const i = ink.nearest[module] ?? -1;
-            if (i < 0 || code.value[module] !== 1 || code.types[module] === 2) continue;
-            if (distance <= INSIDE || distance > PULL) continue;
-            const pull = ((distance - INSIDE) / distance) * 0.8;
+            if (code.value[module] !== 1 || page.blocked[module]) continue;
+            if (i < 0 || distance <= page.inside || distance > PULL) continue;
+            const pull = ((distance - page.inside) / distance) * 0.8;
             const dx = ((module % size) + 0.5 - at(i, 0)) * pull;
             const dy = (Math.floor(module / size) + 0.5 - at(i, 1)) * pull;
             for (let k = -3; k <= 3; k++) {
@@ -385,101 +184,21 @@ function bend(
         }
         for (let i = 0; i < n; i++) {
             const [x, y] = [at(i, 0), at(i, 1)];
-            const [mx, my] = [Math.floor(x), Math.floor(y)];
-            if (mx < 0 || my < 0 || mx >= size || my >= size) continue;
-            if (code.value[my * size + mx] === 1) continue;
-            const [dx, dy] = [x - mx - 0.5, y - my - 0.5];
-            const distance = Math.max(0.01, Math.hypot(dx, dy));
-            if (distance >= outside) continue;
-            const push = ((outside - distance) / distance) * 0.7;
-            nudge(i, dx * push, dy * push);
+            eachNear(x, y, size, page.outside, (module, distance) => {
+                if (code.value[module] === 1) return;
+                const push = ((page.outside - distance) / Math.max(0.01, distance)) * 0.5;
+                const [mx, my] = [(module % size) + 0.5, Math.floor(module / size) + 0.5];
+                nudge(i, (x - mx) * push, (y - my) * push);
+            });
         }
     }
-
-    let strain = 0;
-    for (const amount of move) strain += amount ** 2;
-    index = 0;
-    const bent = strokes.map(stroke =>
+    let index = 0;
+    return strokes.map(stroke =>
         stroke.map((): Point => {
             const i = index++;
             return [at(i, 0), at(i, 1)];
         })
     );
-    return { strokes: bent, strain };
-}
-
-function markLines(module: number, mark: Mark, page: Page, random: Random): Line[] {
-    const cx = (module % page.size) + 0.5;
-    const cy = Math.floor(module / page.size) + 0.5;
-    const ray = (angle: number, from: number, to: number, width = page.pen): Line => ({
-        width,
-        points: [
-            [cx + Math.cos(angle) * from, cy + Math.sin(angle) * from],
-            [cx + Math.cos(angle) * to, cy + Math.sin(angle) * to]
-        ]
-    });
-    const tilt = random() * Math.PI;
-    switch (mark) {
-        case 'line':
-        case 'dash':
-            return [ray(tilt, -0.3, 0.3)];
-        case 'dot':
-            return [ray(tilt, -0.03, 0.03, page.pen * 1.5)];
-        case 'plus':
-        case 'cross': {
-            const turn = (mark === 'cross' ? Math.PI / 4 : 0) + spread(random) * 0.2;
-            return [0, 1].map(i => ray(turn + (i * Math.PI) / 2, -0.42, 0.42, page.pen * 0.75));
-        }
-        case 'star':
-            return [0, 1, 2].map(i => ray(tilt + (i * Math.PI) / 3, -0.42, 0.42, page.pen * 0.6));
-        case 'heart':
-            return symbolStrokes('heart').map(stroke => ({
-                width: page.pen * 0.75,
-                points: stroke.map(([x, y]): Point => [
-                    cx + (x - 4) * 0.085,
-                    cy + (y - 3.8) * 0.085
-                ])
-            }));
-    }
-}
-
-/** Covers dark squares that have no ink, joining neighbours into one line when allowed to. */
-function addMarks(bare: Set<number>, marks: readonly Mark[], page: Page, random: Random): Line[] {
-    const kinds: readonly Mark[] = marks.length > 0 ? marks : ['dot'];
-    const single = kinds.filter(mark => mark !== 'line');
-    const lines: Line[] = [];
-    const left = new Set(bare);
-    if (kinds.includes('line')) {
-        for (const start of bare) {
-            if (!left.has(start)) continue;
-            const chain = [start];
-            for (let from = start; chain.length < 5;) {
-                const [x, y] = [from % page.size, Math.floor(from / page.size)];
-                const near = [-1, 0, 1]
-                    .flatMap(dy => [-1, 0, 1].map(dx => [x + dx, y + dy] as const))
-                    .filter(
-                        ([nx, ny]) => nx >= 0 && nx < page.size && left.has(ny * page.size + nx)
-                    )
-                    .map(([nx, ny]) => ny * page.size + nx)
-                    .filter(module => !chain.includes(module));
-                const to = pick(near, random);
-                if (to === undefined) break;
-                chain.push(to);
-                from = to;
-            }
-            if (chain.length < 2) continue;
-            for (const module of chain) left.delete(module);
-            const points = chain.map((module): Point => [
-                (module % page.size) + 0.5,
-                Math.floor(module / page.size) + 0.5
-            ]);
-            lines.push({ width: page.pen, points: smooth(points, [], 0.25) });
-        }
-    }
-    for (const module of left) {
-        lines.push(...markLines(module, pick(single, random) ?? 'line', page, random));
-    }
-    return lines;
 }
 
 function squaresOf(code: OpenCode): Doodle['squares'] {
@@ -501,75 +220,217 @@ function squaresOf(code: OpenCode): Doodle['squares'] {
     return squares;
 }
 
-function pageFor(code: OpenCode, options: DoodleOptions): Page {
+/** Part of the code to keep the words in: how far from its left, right and top edges. */
+interface Area {
+    left: number;
+    right: number;
+    top: number;
+}
+
+// Words in one block leave the squares that can't be chosen at the sides, where symbols
+// cover them. The corner squares are 8 wide with their margins.
+const AREAS: Area[] = [
+    { left: 8, right: 8, top: 0 },
+    { left: 8, right: 0, top: 0 },
+    { left: 0, right: 0, top: 0 },
+    { left: 0, right: 0, top: 8 },
+    { left: 5, right: 5, top: 8 }
+];
+
+function pageFor(code: OpenCode, options: DoodleOptions, area?: Area): Page {
     const { pen, reliability } = options;
-    // Timing dots (3) run through the drawing; format and version bits (1) sit by the finders.
+    const { size } = code;
     return {
-        size: code.size,
+        size,
         pen,
-        outside: pen / 2 + 0.16 + reliability * 0.002,
-        blocked: code.types.map(type => Number(type !== 0 && type !== 3))
+        inside: Math.max(0.05, pen / 2 - 0.2),
+        outside: pen / 2 + 0.12 + reliability * 0.002,
+        // Timing dots (3) run through the drawing; format and version bits (1) sit by the
+        // corner squares.
+        blocked: code.types.map((type, module) => {
+            const [x, y] = [module % size, Math.floor(module / size)];
+            const outOfArea = area && (x < area.left || x >= size - area.right || y < area.top);
+            return Number((type !== 0 && type !== 3) || outOfArea);
+        })
     };
 }
 
-/** The version to draw at, or null when the link is too long for any. */
-function doodleVersion(link: string, options: DoodleOptions): number | null {
-    const smallest = smallestVersion(link, options.ecc);
-    if (smallest === null) return null;
-    if (options.version > 0) return Math.max(options.version, smallest);
-    const words = wordsOf(options.text);
-    // Two sizes up leaves about half the squares free to choose. Six is the largest with a
-    // single alignment square in the way.
-    for (let version = Math.max(6, smallest + 2); version < MAX_DOODLE_VERSION; version++) {
-        const page = pageFor(new OpenCode(link, version, options.ecc, 0), options);
-        const cap = fitCap(page, words, options.underline);
-        if (words.length === 0 || (cap !== null && cap >= COMFORTABLE_CAP)) return version;
-    }
-    return MAX_DOODLE_VERSION;
+interface Draft {
+    code: OpenCode;
+    page: Page;
+    text: Writing;
+    ink: InkMap;
+    random: Random;
+    /** Lower is neater. */
+    cost: number;
 }
 
-/** Draws one doodle. `mask` picks one of the 8 ways the same link can be encoded. */
-function drawDoodle(link: string, options: DoodleOptions, version: number, mask: number): Doodle {
-    const random = randomFrom(options.seed * 31 + mask);
+/** Writes the words, and spends free bits on the squares under and right beside them. */
+function draft(
+    link: string,
+    options: DoodleOptions,
+    version: number,
+    area: Area,
+    mask: number
+): Draft {
+    const random = randomFrom(options.seed * 31 + version);
     const code = new OpenCode(link, version, options.ecc, mask);
-    const page = pageFor(code, options);
-    const { size } = page;
-
     const words = wordsOf(options.text).map(word => applyCase(word, options.letterCase, random));
-    const text = writeText(page, words, options, random);
-    const ink = new InkMap(size);
-    ink.addStrokes(text.strokes);
-    claim(code, distances(text.strokes, size));
-    const symbols = addSymbols(code, page, ink, options, random);
-    settle(code, ink, page.outside, random);
-    const letters = nudgeLetters(groupStrokes([...text.strokes, ...symbols]), code, page);
-    const { strokes: bent, strain } = bend(letters.flat(), code, page.outside);
+    const text = writeText(pageFor(code, options, area), words, options, random);
+    text.stamps = text.stamps.map(stamp => steady(stamp, options.reliability, random));
+    const page = pageFor(code, options);
+    const { size } = code;
+    const ink = InkMap.of(text.strokes, size);
+    const edge = (page.inside + page.outside) / 2;
 
-    const final = new InkMap(size);
-    final.addStrokes(bent);
+    const wanted: { module: number; want: number; weight: number }[] = [];
+    ink.distance.forEach((distance, module) => {
+        if (distance > page.outside + 0.6) return;
+        const beside = distance - edge;
+        const weight = beside < 0 ? 0.7 - beside * 2 : 0.8 - Math.max(0, beside - 0.3) * 0.7;
+        wanted.push({ module, want: Number(beside < 0), weight });
+    });
+    for (const stamp of text.stamps) {
+        for (const { module, ink } of placeStamps([stamp], size, options.reliability)) {
+            wanted.push({ module, want: Number(ink > 0.5), weight: 0.3 + Math.abs(ink - 0.5) });
+        }
+    }
+    wanted.sort((a, b) => b.weight - a.weight);
+    let cost = text.dropped.length * 100 - Math.min(0.16, text.cap / size) * 500 + size;
+    for (const { module, want, weight } of wanted) {
+        if (!page.blocked[module] && !code.set(module, want)) cost += weight * (want ? 0.8 : 1);
+    }
+    return { code, page, text, ink, random, cost };
+}
+
+/** Writes typed words such as ":3" small, wherever they need the fewest squares changed. */
+function addSmallWords(from: Draft, words: string[], taken: Uint8Array): void {
+    const { page, random, code } = from;
+    const { size } = page;
+    for (const word of words) {
+        let best: { strokes: Point[][]; stamps: Stamp[]; ink: InkMap } | null = null;
+        let least = Infinity;
+        for (let attempt = 0; attempt < 60; attempt++) {
+            const at = {
+                x: random() * size,
+                y: 0.5 + random() * (size - 5),
+                scale: (3.6 + random()) / CAP,
+                angle: spread(random) * 0.12
+            };
+            const { strokes, stamps } = placeWord(word, page.pen, at);
+            const points = strokes.flat();
+            if (points.some(([x, y]) => x < 0.4 || y < 0.4 || x > size - 0.4 || y > size - 0.4)) {
+                continue;
+            }
+            const ink = InkMap.of(strokes, size);
+            let cost = 0;
+            ink.distance.forEach((distance, module) => {
+                if (distance > page.outside + 0.3) return;
+                if (taken[module] || page.blocked[module]) cost = Infinity;
+                if (code.isFree(module)) cost += 0.3;
+                else if ((code.value[module] === 1) !== distance < 0.45) cost++;
+            });
+            if (cost < least) [best, least] = [{ strokes, stamps, ink }, cost];
+        }
+        if (!best) continue;
+        best.ink.distance.forEach((distance, module) => {
+            if (distance > page.outside + 0.3) return;
+            code.set(module, Number(distance < 0.45));
+            taken[module] = 1;
+        });
+        from.text.strokes.push(...best.strokes);
+        from.text.stamps.push(...best.stamps);
+    }
+}
+
+function* finish(
+    from: Draft,
+    options: DoodleOptions,
+    version: number
+): Generator<undefined, Doodle> {
+    const { page, text, ink, random } = from;
+    const { size } = page;
+    const { types } = from.code;
+    const near = page.pen / 2 + 0.42;
+    // Squares that no symbol may use: corner squares, words, and in time other symbols.
+    const taken = Uint8Array.from(types, (type, module) =>
+        Number(type === 2 || type === 4 || (ink.distance[module] ?? 9) < near)
+    );
+    for (const { module } of placeStamps(text.stamps, size, options.reliability)) taken[module] = 1;
+    const open = taken.filter(value => value === 0).length;
+
+    const typed = wordsOf(options.typedSymbols);
+    const chars = [
+        ...options.symbols,
+        ...typed.flatMap(word => charsOf(word)).filter(char => isEmoji(char))
+    ];
+    const arts = [...new Set(chars)].flatMap(char => getArt(char) ?? []);
+    const amount = options.symbolAmount / 100;
+    if (amount > 0) {
+        const written = typed.filter(word => !charsOf(word).every(char => isEmoji(char)));
+        addSmallWords(from, written, taken);
+    }
+    const stamps = yield* fitStamps(from.code, arts, taken, {
+        area: open * amount,
+        reliability: options.reliability,
+        random
+    });
+    const { code } = stamps;
+
+    // Whatever is still undecided stays white, first where it shows most: near the words.
+    const rest = [...code.value.keys()].filter(module => code.isFree(module));
+    const away = (module: number) => ink.distance[module] ?? Infinity;
+    for (const module of rest.toSorted((a, b) => away(a) - away(b))) {
+        code.set(module, Number(away(module) < (page.inside + page.outside) / 2));
+    }
+    const filled = yield* stamps.fill();
+
+    const lines = bend(nudgeLetters(groupStrokes(text.strokes), code, page).flat(), code, page);
+    const drawn = [...text.stamps, ...filled];
+    const written = InkMap.of(lines, size);
+    const stamped = new Map<number, number>();
+    for (const { module, ink } of placeStamps(drawn, size, options.reliability)) {
+        stamped.set(module, Math.max(ink, stamped.get(module) ?? 0));
+    }
     const bare = new Set<number>();
     const smudged = new Set<number>();
     for (let module = 0; module < size * size; module++) {
-        const type = code.types[module];
-        if (type === 2 || type === 4) continue;
-        const distance = final.distance[module] ?? Infinity;
-        if (code.value[module] === 1 && distance > options.pen / 2 - 0.08) bare.add(module);
-        if (code.value[module] === 0 && distance < options.pen / 2 + 0.06) smudged.add(module);
+        if (types[module] === 2 || types[module] === 4) continue;
+        const distance = written.distance[module] ?? Infinity;
+        const ink = stamped.get(module) ?? 0;
+        if (code.value[module] === 1) {
+            if (distance > page.pen / 2 - 0.08 && ink <= DARK) bare.add(module);
+        } else if (distance < page.pen / 2 + 0.06 || ink >= LIGHT) smudged.add(module);
     }
-    const used = spendCorrection(code, bare, smudged, 0.4 * (1 - options.reliability / 100));
-    const marks = addMarks(bare, options.marks, page, random);
+    const used = spendCorrection(code, bare, smudged, 0.2 * (1 - options.reliability / 100));
+    const tiny = tinyStamps(arts, options.reliability);
+    const dots: Point[] = [];
+    for (const module of bare) {
+        const middle: Point = [(module % size) + 0.5, Math.floor(module / size) + 0.5];
+        // Beside other ink there's only room for a dot.
+        const crowded =
+            (written.distance[module] ?? 9) < page.pen / 2 + 0.42 || stamped.has(module);
+        const small =
+            options.leftovers === 'dots' || (options.leftovers === 'both' && random() < 0.5)
+                ? null
+                : tinyStamp(tiny, middle, random);
+        if (small && !crowded) drawn.push(small);
+        else dots.push(middle);
+    }
     return {
         size,
         version,
-        lines: [...bent.map(points => ({ points, width: options.pen })), ...marks],
+        pen: page.pen,
+        lines,
+        stamps: drawn,
+        dots,
         gaps: [...smudged].map((module): Point => [
             (module % size) + 0.5,
             Math.floor(module / size) + 0.5
         ]),
         squares: squaresOf(code),
         used,
-        dropped: text.dropped,
-        score: marks.length + smudged.size * 2 + strain * 0.5
+        dropped: text.dropped
     };
 }
 
@@ -608,18 +469,48 @@ function spendCorrection(
 }
 
 /**
- * Draws with every mask in turn, yielding the neatest so far. It's a generator so the page
- * can respond, or give up, between tries.
+ * Tries out sizes, places for the words and masks, then finishes the neatest. It's a
+ * generator so the page can respond, or give up, in between.
  */
-export function* doodles(link: string, options: DoodleOptions): Generator<Doodle> {
-    const version = doodleVersion(link, options);
-    if (version === null) throw new Error('This link is too long to handwrite');
-    let best: Doodle | null = null;
-    for (let mask = 0; mask < MASK_COUNT; mask++) {
-        const doodle = drawDoodle(link, options, version, mask);
-        if (!best || doodle.score < best.score) best = doodle;
-        yield best;
+export function* doodles(link: string, options: DoodleOptions): Generator<undefined, Doodle> {
+    const smallest = smallestVersion(link, options.ecc);
+    if (smallest === null) throw new Error('This link is too long to handwrite');
+    const last = Math.min(MAX_DOODLE_VERSION, Math.max(6, smallest + 3));
+    let versions = [Math.max(options.version, smallest)];
+    if (options.version === 0) {
+        // One size up at least, or there are no free squares to draw with.
+        const first = Math.min(MAX_DOODLE_VERSION, Math.max(3, smallest + 1));
+        versions = Array.from({ length: last - first + 1 }, (_, i) => first + i);
     }
+
+    let tried: { version: number; area: Area; mask: number; from: Draft }[] = [];
+    const attempt = (version: number, area: Area, mask: number) => {
+        tried.push({ version, area, mask, from: draft(link, options, version, area, mask) });
+    };
+    for (;;) {
+        for (const version of versions) {
+            for (const area of AREAS) {
+                attempt(version, area, options.seed % MASK_COUNT);
+                yield;
+            }
+        }
+        const largest = Math.max(...versions);
+        const fits = tried.some(({ from }) => from.text.dropped.length === 0);
+        if (fits || options.version > 0 || largest >= MAX_DOODLE_VERSION) break;
+        versions = [Math.min(MAX_DOODLE_VERSION, largest + 2)];
+    }
+    const neatest = () => tried.toSorted((a, b) => a.from.cost - b.from.cost);
+    for (const { version, area, mask } of neatest().slice(0, Math.max(...versions) > 8 ? 1 : 2)) {
+        for (let other = 0; other < MASK_COUNT; other++) {
+            if (other === mask) continue;
+            attempt(version, area, other);
+            yield;
+        }
+    }
+    const [best] = neatest();
+    tried = [];
+    if (!best) throw new Error('Could not draw this');
+    return yield* finish(best.from, options, best.version);
 }
 
 const round = (value: number) => String(Math.round(value * 100) / 100);
@@ -631,27 +522,30 @@ export function doodleSvg(
 ): string {
     const total = (doodle.size + look.border * 2) * 10;
     const px = (value: number) => round((value + look.border) * 10);
-    const rect = (x: number, y: number, side: number, fill: string) =>
-        `<rect x="${px(x)}" y="${px(y)}" width="${side * 10}" height="${side * 10}" fill="${fill}"/>`;
+    const rect = (x: number, y: number, side: number, corner: number, fill: string) =>
+        `<rect x="${px(x)}" y="${px(y)}" width="${side * 10}" height="${side * 10}" rx="${corner}" fill="${fill}"/>`;
+    const path = (outlines: Point[][], end = '') =>
+        outlines
+            .map(points => `M${points.map(([x, y]) => `${px(x)} ${px(y)}`).join('L')}${end}`)
+            .join('');
+    const circles = (middles: Point[], radius: number, fill: string) =>
+        middles.map(
+            ([x, y]) => `<circle cx="${px(x)}" cy="${px(y)}" r="${radius * 10}" fill="${fill}"/>`
+        );
     const parts = [
         `<rect width="${total}" height="${total}" fill="${look.background}"/>`,
         ...doodle.squares.flatMap(({ x, y, size }) => [
-            rect(x, y, size, look.color),
-            rect(x + 1, y + 1, size - 2, look.background),
-            rect(x + 2, y + 2, size - 4, look.color)
-        ])
+            rect(x, y, size, 7, look.color),
+            rect(x + 1, y + 1, size - 2, 5, look.background),
+            rect(x + 2, y + 2, size - 4, size > 5 ? 5 : 3, look.color)
+        ]),
+        ...doodle.stamps.map(
+            stamp =>
+                `<path d="${path(stampOutlines(stamp), 'Z')}" fill="${look.color}" fill-rule="evenodd"/>`
+        ),
+        `<path d="${path(doodle.lines)}" fill="none" stroke="${look.color}" stroke-width="${round(doodle.pen * 10)}" stroke-linecap="round" stroke-linejoin="round"/>`,
+        ...circles(doodle.gaps, GAP, look.background),
+        ...circles(doodle.dots, DOT, look.color)
     ];
-    const byWidth = Map.groupBy(doodle.lines, line => line.width);
-    for (const [width, lines] of byWidth) {
-        const path = lines
-            .map(({ points }) => `M${points.map(([x, y]) => `${px(x)} ${px(y)}`).join('L')}`)
-            .join('');
-        parts.push(
-            `<path d="${path}" fill="none" stroke="${look.color}" stroke-width="${round(width * 10)}" stroke-linecap="round" stroke-linejoin="round"/>`
-        );
-    }
-    for (const [x, y] of doodle.gaps) {
-        parts.push(`<circle cx="${px(x)}" cy="${px(y)}" r="2.8" fill="${look.background}"/>`);
-    }
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${total} ${total}">${parts.join('')}</svg>`;
 }

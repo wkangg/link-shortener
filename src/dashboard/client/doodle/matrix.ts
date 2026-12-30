@@ -153,6 +153,18 @@ export class OpenCode {
         }
     }
 
+    /** A copy to try something on. */
+    clone(): OpenCode {
+        const copy = Object.create(OpenCode.prototype) as {
+            -readonly [K in keyof OpenCode]: OpenCode[K];
+        };
+        Object.assign(copy, this, {
+            value: new Uint8Array(this.value),
+            blocks: this.blocks.map(block => ({ ...block, rows: new Uint32Array(block.rows) }))
+        });
+        return copy as OpenCode;
+    }
+
     isFree(module: number): boolean {
         const row = this.rowOf[module] ?? -1;
         const block = this.blockOf(module);

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { renderSVG } from 'uqr';
 
 import { type Doodle, doodles, doodleSvg } from '../doodle/draw.ts';
+import { loadEmoji } from '../doodle/emoji.ts';
 import type { DoodleOptions } from '../doodle/layout.ts';
 import type { Ecc } from '../doodle/matrix.ts';
 import { DEFAULT_DOODLE, savedDoodle, saveDoodle } from '../doodle/saved.ts';
@@ -64,23 +65,28 @@ function useDoodle(link: string, options: DoodleOptions, enabled: boolean) {
     useEffect(() => {
         if (!enabled) return;
         const steps = doodles(link, options);
-        let doodle: Doodle | null = null;
         const step = () => {
             try {
                 const next = steps.next();
-                if (next.done) {
-                    setDrawn({ doodle, error: null, options });
-                    return;
-                }
-                doodle = next.value;
-                timer = setTimeout(step, 0);
+                if (next.done) setDrawn({ doodle: next.value, error: null, options });
+                else timer = setTimeout(step, 0);
             } catch (error) {
                 const message = error instanceof Error ? error.message : 'Could not draw this';
                 setDrawn({ doodle: null, error: message, options });
             }
         };
-        let timer = setTimeout(step, REDRAW_DELAY_MS);
-        return () => clearTimeout(timer);
+        let stopped = false;
+        let timer = setTimeout(() => {
+            void loadEmoji([options.text, options.typedSymbols, ...options.symbols].join(' ')).then(
+                () => {
+                    if (!stopped) step();
+                }
+            );
+        }, REDRAW_DELAY_MS);
+        return () => {
+            stopped = true;
+            clearTimeout(timer);
+        };
     }, [link, options, enabled]);
     return { drawn, pending: enabled && drawn?.options !== options };
 }

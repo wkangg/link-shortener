@@ -28,6 +28,7 @@
         "@fontsource-variable/bricolage-grotesque": "^5.3.2",
         "@fontsource-variable/geist": "^5.3.1",
         "@fontsource-variable/geist-mono": "^5.3.1",
+        "@fontsource-variable/noto-emoji": "^6.0.0",
         "bowser": "^2.15.1",
         "country-flag-emoji-polyfill": "^0.1.10",
         "isbot": "^5.2.6",

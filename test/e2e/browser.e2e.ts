@@ -189,8 +189,9 @@ describe('dashboard', () => {
             const dialog = page.getByRole('dialog');
             const target = await dialog.getByText('Opens').locator('code').textContent();
             await dialog.getByLabel('Style').selectOption('handwritten');
-            await dialog.getByLabel('Your words').fill('try me 漢');
-            await dialog.getByText('Can’t handwrite 漢').waitFor();
+            await dialog.getByLabel('Your words').fill('try 🍕 漢');
+            // Exact, so the pizza isn't among what it can't write.
+            await dialog.getByText('Can’t draw 漢, so it’s left out.', { exact: true }).waitFor();
             const save = dialog.getByRole('button', { name: 'Download PNG' });
             const downloading = page.waitForEvent('download');
             // Waits for the drawing: the button is off until it matches the words.
@@ -198,6 +199,8 @@ describe('dashboard', () => {
             const file = await downloading;
             const bytes = await Bun.file(await file.path()).bytes();
             const png = `data:image/png;base64,${bytes.toBase64()}`;
+            // Still not listed after the drawing, when the font has had its say.
+            await dialog.getByText('Can’t draw 漢, so it’s left out.', { exact: true }).waitFor();
             const { side, pixels } = await page.evaluate(async src => {
                 const img = new Image();
                 img.src = src;
@@ -214,7 +217,7 @@ describe('dashboard', () => {
             await page.reload();
             await page.getByRole('button', { name: 'QR', exact: true }).click();
             await dialog.getByLabel('Style').selectOption('handwritten');
-            expect(await dialog.getByLabel('Your words').inputValue()).toBe('try me 漢');
+            expect(await dialog.getByLabel('Your words').inputValue()).toBe('try 🍕 漢');
         }));
 
     test('searches click history and removes the filter', () =>

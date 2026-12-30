@@ -1,5 +1,6 @@
-import { CAP, SYMBOL_NAMES, symbolStrokes, undrawable } from '../doodle/glyphs.ts';
-import { type DoodleOptions, type LetterCase, MARKS } from '../doodle/layout.ts';
+import { SYMBOLS } from '../doodle/art.ts';
+import { undrawable } from '../doodle/glyphs.ts';
+import type { DoodleOptions, Leftovers, LetterCase } from '../doodle/layout.ts';
 
 interface DoodleFieldsProps {
     options: DoodleOptions;
@@ -14,17 +15,6 @@ const VERSIONS = [4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20];
 
 const toggled = <T,>(items: T[], item: T) =>
     items.includes(item) ? items.filter(other => other !== item) : [...items, item];
-
-const symbolPaths = new Map(
-    SYMBOL_NAMES.map(name => [
-        name,
-        symbolStrokes(name)
-            .map(
-                stroke => `M${stroke.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L')}`
-            )
-            .join('')
-    ])
-);
 
 function Slider(props: {
     label: string;
@@ -70,7 +60,7 @@ export function DoodleFields({ options, dropped, onChange, onReset }: DoodleFiel
             </label>
             {missing.length > 0 && (
                 <p className="warn doodle-note">
-                    Can’t handwrite {missing.join(' ')}, so it’s left out.
+                    Can’t draw {missing.join(' ')}, so it’s left out.
                 </p>
             )}
             {dropped.length > 0 && (
@@ -101,57 +91,64 @@ export function DoodleFields({ options, dropped, onChange, onReset }: DoodleFiel
                 />
                 <span>Underline</span>
             </label>
-            <Slider label="Symbols" {...slider('symbolAmount')} />
             <div className="field">
-                <span id="doodle-symbols">Which symbols</span>
-                <ul className="chips" aria-labelledby="doodle-symbols">
-                    {SYMBOL_NAMES.map(name => (
-                        <li key={name}>
+                <span id="doodle-symbols">Emoji to use</span>
+                <ul className="doodle-symbols" aria-labelledby="doodle-symbols">
+                    {SYMBOLS.map(char => (
+                        <li key={char}>
                             <button
                                 type="button"
-                                className="chip doodle-symbol"
-                                aria-label={name}
-                                title={name}
-                                aria-pressed={options.symbols.includes(name)}
-                                onClick={() => set({ symbols: toggled(options.symbols, name) })}
+                                aria-pressed={options.symbols.includes(char)}
+                                onClick={() => set({ symbols: toggled(options.symbols, char) })}
                             >
-                                <svg viewBox={`-1 -1 ${CAP + 2} ${CAP + 2}`} aria-hidden="true">
-                                    <path d={symbolPaths.get(name)} />
-                                </svg>
+                                {char}
                             </button>
                         </li>
                     ))}
                 </ul>
+                <div className="button-row">
+                    <button
+                        type="button"
+                        className="button small"
+                        onClick={() => set({ symbols: [...SYMBOLS] })}
+                    >
+                        All
+                    </button>
+                    <button
+                        type="button"
+                        className="button small"
+                        onClick={() => set({ symbols: [] })}
+                    >
+                        None
+                    </button>
+                </div>
             </div>
             <label className="field">
-                <span>Your own symbols or words</span>
+                <span>Your own emoji or small words</span>
                 <input
                     type="text"
                     maxLength={100}
-                    placeholder="^^ :3 <3 wow"
+                    placeholder="🦆 🧋 :3 wow"
                     value={options.typedSymbols}
                     onChange={e => set({ typedSymbols: e.target.value })}
                 />
             </label>
-            <div className="field">
-                <span id="doodle-marks">Leftover squares become</span>
-                <ul className="chips" aria-labelledby="doodle-marks">
-                    {MARKS.map(mark => (
-                        <li key={mark}>
-                            <button
-                                type="button"
-                                className="chip"
-                                aria-pressed={options.marks.includes(mark)}
-                                onClick={() => set({ marks: toggled(options.marks, mark) })}
-                            >
-                                {mark}
-                            </button>
-                        </li>
-                    ))}
-                </ul>
+            <div className="field-row">
+                <Slider label="Amount of emoji" {...slider('symbolAmount')} />
+                <label className="field">
+                    <span>Leftover squares</span>
+                    <select
+                        value={options.leftovers}
+                        onChange={e => set({ leftovers: e.target.value as Leftovers })}
+                    >
+                        <option value="dots">Dots</option>
+                        <option value="symbols">Tiny emoji</option>
+                        <option value="both">Both</option>
+                    </select>
+                </label>
             </div>
             <div className="field-row">
-                <Slider label="Pen width" min={0.35} max={0.7} step={0.05} {...slider('pen')} />
+                <Slider label="Pen width" min={0.5} max={1} step={0.05} {...slider('pen')} />
                 <Slider label="Messiness" {...slider('messiness')} />
             </div>
             <div className="field-row">

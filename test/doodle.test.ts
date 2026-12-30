@@ -3,18 +3,39 @@ import { describe, expect, test } from 'bun:test';
 import jsQR from 'jsqr';
 import { encode } from 'uqr';
 
+import {
+    artOf,
+    inkAt,
+    keepArt,
+    stampOutlines,
+    SYMBOLS
+} from '../src/dashboard/client/doodle/art.ts';
 import { type Doodle, doodles, doodleSvg } from '../src/dashboard/client/doodle/draw.ts';
 import { undrawable } from '../src/dashboard/client/doodle/glyphs.ts';
 import type { DoodleOptions } from '../src/dashboard/client/doodle/layout.ts';
 import { type Ecc, OpenCode } from '../src/dashboard/client/doodle/matrix.ts';
 import { DEFAULT_DOODLE } from '../src/dashboard/client/doodle/saved.ts';
+import { isInside, outlines, type Point } from '../src/dashboard/client/doodle/trace.ts';
 
 const LINK = 'https://example.com/hello?qr';
 
+const ring = (radius: number, corners = 40) =>
+    Array.from({ length: corners }, (_, i): Point => {
+        const angle = (i * 2 * Math.PI) / corners;
+        return [radius * Math.sin(angle), -radius * Math.cos(angle)];
+    });
+// The font needs a browser, so these stand in for its emoji: disks, rings and polygons.
+SYMBOLS.forEach((char, i) => {
+    const outer = ring(10, [40, 3, 4, 6][i % 4]);
+    keepArt(char, artOf(char, i % 3 === 0 ? [outer, ring(6)] : [outer]));
+});
+
 function draw(options: Partial<DoodleOptions> = {}, link = LINK): Doodle {
-    const doodle = [...doodles(link, { ...DEFAULT_DOODLE, ...options })].at(-1);
-    if (!doodle) throw new Error('Nothing drawn');
-    return doodle;
+    const steps = doodles(link, { ...DEFAULT_DOODLE, ...options });
+    for (;;) {
+        const step = steps.next();
+        if (step.done) return step.value;
+    }
 }
 
 const BORDER = 4;
@@ -50,6 +71,21 @@ class Bitmap {
         }
     }
 
+    /** Fills outlines even-odd, so one inside another is a hole. */
+    fillInside(shapes: Point[][]) {
+        const { side, scale, pixels } = this;
+        const [xs, ys] = [shapes.flat().map(([x]) => x), shapes.flat().map(([, y]) => y)];
+        const first = (values: number[]) => Math.floor((Math.min(...values) + BORDER) * scale);
+        const last = (values: number[]) => (Math.max(...values) + BORDER) * scale;
+        for (let py = first(ys); py <= last(ys); py++) {
+            for (let px = first(xs); px <= last(xs); px++) {
+                const at: Point = [(px + 0.5) / scale - BORDER, (py + 0.5) / scale - BORDER];
+                if (shapes.filter(shape => isInside(at, shape)).length % 2 === 0) continue;
+                pixels.fill(0, (py * side + px) * 4, (py * side + px) * 4 + 3);
+            }
+        }
+    }
+
     decode(): string | undefined {
         return jsQR(this.pixels, this.side, this.side)?.data;
     }
@@ -63,23 +99,23 @@ function read(doodle: Doodle): string | undefined {
         bitmap.fill(x + middle, y + middle, middle - 1, { dark: false });
         bitmap.fill(x + middle, y + middle, middle - 2);
     }
-    for (const { points, width } of doodle.lines) {
+    for (const stamp of doodle.stamps) bitmap.fillInside(stampOutlines(stamp));
+    for (const points of doodle.lines) {
         points.forEach(([x, y], i) => {
             const [nx, ny] = points[i + 1] ?? [x, y];
             for (let t = 0; t < 1; t += 0.2) {
-                bitmap.fill(x + (nx - x) * t, y + (ny - y) * t, width / 2, { round: true });
+                bitmap.fill(x + (nx - x) * t, y + (ny - y) * t, doodle.pen / 2, { round: true });
             }
         });
     }
-    for (const [x, y] of doodle.gaps) bitmap.fill(x, y, 0.28, { dark: false, round: true });
+    for (const [x, y] of doodle.gaps) bitmap.fill(x, y, 0.26, { dark: false, round: true });
+    for (const [x, y] of doodle.dots) bitmap.fill(x, y, 0.36, { round: true });
     return bitmap.decode();
 }
 
-/** Counts drawn letters: an l is one stroke, and only star marks use a thinner pen. */
+/** Counts drawn letters, given that an l is one stroke. */
 function countLetters(options: Partial<DoodleOptions>): number {
-    const quiet = { underline: false, symbolAmount: 0, marks: ['star' as const] };
-    const { lines } = draw({ ...quiet, ...options });
-    return lines.filter(({ width }) => width === DEFAULT_DOODLE.pen).length;
+    return draw({ symbolAmount: 0, ...options }).lines.length;
 }
 
 describe('open QR code', () => {
@@ -124,11 +160,13 @@ describe('open QR code', () => {
 describe('handwritten QR code', () => {
     test.each<[string, Partial<DoodleOptions>]>([
         ['the defaults', {}],
-        ['no words or symbols', { text: '', symbolAmount: 0, marks: [] }],
+        ['no words or symbols', { text: '', symbols: [] }],
         ['only symbols', { text: '', symbolAmount: 100 }],
-        ['every mark', { marks: ['line', 'dot', 'dash', 'star', 'heart', 'plus', 'cross'] }],
-        ['the thinnest pen, neatest letters', { pen: 0.35, reliability: 0 }],
-        ['the thickest pen', { pen: 0.7, messiness: 100 }],
+        ['as many symbols as fit', { symbolAmount: 100, leftovers: 'symbols' }],
+        ['a single symbol', { symbols: ['🔥'] }],
+        ['tiny symbols and dots only', { symbolAmount: 0, leftovers: 'both' }],
+        ['the thinnest pen, neatest letters', { pen: 0.5, reliability: 0 }],
+        ['the thickest pen', { pen: 1, messiness: 100, underline: true }],
         ['high error correction', { ecc: 'H' }],
         ['small mixed-case text', { textSize: 40, letterCase: 'mixed', version: 9 }],
         ['one very long word', { text: 'supercalifragilisticexpialidocious' }]
@@ -145,6 +183,35 @@ describe('handwritten QR code', () => {
         expect(() => draw({}, `https://example.com/${'x'.repeat(2000)}`)).toThrow('too long');
     });
 
+    test('uses only the chosen symbols, typed ones included', () => {
+        keepArt('🦆', artOf('🦆', [ring(5)]));
+        const { stamps } = draw({
+            symbols: ['⭐', '🍕'],
+            typedSymbols: '🦆',
+            symbolAmount: 80
+        });
+        expect(new Set(stamps.map(({ art }) => art.char))).toEqual(new Set(['⭐', '🍕', '🦆']));
+        expect(draw({ leftovers: 'dots', symbolAmount: 0 }).stamps).toEqual([]);
+    });
+
+    test('puts emoji among the words, each once', () => {
+        const words = { text: 'pizza 🍕🔥 hi', symbols: [], leftovers: 'dots' as const };
+        const doodle = draw(words);
+        expect(doodle.stamps.map(({ art }) => art.char)).toEqual(['🍕', '🔥']);
+        expect(read(doodle)).toBe(LINK);
+    });
+
+    test('keeps emoji off the quiet zone', () => {
+        for (const seed of [1, 2, 3]) {
+            const { stamps, size } = draw({ text: '🍕 🔥 ⭐ 🐱 🍎', messiness: 0, seed });
+            const points = stamps.flatMap(stamp =>
+                stampOutlines(stamp).flatMap(outline => outline.flat())
+            );
+            expect(Math.min(...points)).toBeGreaterThan(-0.5);
+            expect(Math.max(...points)).toBeLessThan(size + 0.5);
+        }
+    });
+
     test('draws the same thing for the same seed', () => {
         expect(draw({ seed: 5 })).toEqual(draw({ seed: 5 }));
         expect(draw({ seed: 5 })).not.toEqual(draw({ seed: 6 }));
@@ -155,13 +222,18 @@ describe('handwritten QR code', () => {
         expect(countLetters({ text: 'l l l' })).toBe(3);
     });
 
-    test('fills the gaps with typed symbols, as many as asked for', () => {
-        const [none = 0, some = 0, many = 0] = [0, 20, 100].map(symbolAmount =>
-            countLetters({ text: '', symbols: [], typedSymbols: 'l', symbolAmount })
+    test('draws more large symbols when asked for more', () => {
+        const large = [0, 20, 100].map(
+            symbolAmount => draw({ symbolAmount }).stamps.filter(({ size }) => size > 1.5).length
         );
-        expect(none).toBe(0);
-        expect(some).toBeGreaterThan(0);
-        expect(many).toBeGreaterThan(some);
+        expect(large[0]).toBe(0);
+        expect(large[1]).toBeGreaterThan(0);
+        expect(large[2]).toBeGreaterThan(large[1] ?? 0);
+    });
+
+    test('writes typed words small, once each', () => {
+        const words = { text: '', symbols: [], typedSymbols: 'l l', symbolAmount: 50 };
+        expect(countLetters(words)).toBe(2);
     });
 
     test('says which words had no room', () => {
@@ -173,7 +245,16 @@ describe('handwritten QR code', () => {
 
     test('knows which characters it can write', () => {
         expect(undrawable('Héllo, Señor Über! 100% ^^ :3')).toEqual([]);
-        expect(undrawable('hi 漢 👋🏽 漢')).toEqual(['漢', '👋🏽']);
+        expect(undrawable('hi 漢 漢')).toEqual(['漢']);
+    });
+
+    test('knows which emoji the font has, once it has looked', () => {
+        expect(undrawable('👋🏽')).toEqual([]);
+        keepArt('👋', null);
+        expect(undrawable('👋🏽 ❤️')).toEqual(['👋🏽']);
+        // Skin tones look the same in one color.
+        keepArt('👋', artOf('👋', [ring(5)]));
+        expect(undrawable('👋🏽')).toEqual([]);
     });
 
     test('puts the colors in the SVG', () => {
@@ -181,5 +262,40 @@ describe('handwritten QR code', () => {
         expect(svg).toContain('stroke="#112233"');
         expect(svg).toContain('fill="#ffeedd"');
         expect(svg).not.toContain('NaN');
+    });
+});
+
+const paint = (isInk: (x: number, y: number) => boolean) => ({
+    width: 60,
+    height: 60,
+    ink: Uint8Array.from({ length: 3600 }, (_, i) => (isInk(i % 60, Math.floor(i / 60)) ? 255 : 0))
+});
+const fromMiddle = (x: number, y: number) => Math.hypot(x - 29.5, y - 29.5);
+
+describe('emoji outlines', () => {
+    test('follow both edges of a ring', () => {
+        const found = outlines(paint((x, y) => Math.abs(fromMiddle(x, y) - 15) < 5));
+        const radii = found.map(points => points.map(([x, y]) => Math.hypot(x - 30, y - 30)));
+        expect(found).toHaveLength(2);
+        for (const [i, radius] of [20, 10].entries()) {
+            for (const r of radii[i] ?? []) expect(Math.abs(r - radius)).toBeLessThan(1);
+        }
+    });
+
+    test('close where ink runs off the picture, and are none on a blank one', () => {
+        expect(outlines(paint((x, y) => x < 10 && y < 10))).toHaveLength(1);
+        expect(outlines(paint(() => false))).toEqual([]);
+        expect(artOf('x', [])).toBeNull();
+    });
+
+    test('are white in their holes at full size, and filled when solid', () => {
+        const art = artOf('🔘', [ring(10), ring(5)]);
+        if (!art) throw new Error('No art');
+        const stamp = { art, x: 5.5, y: 5.5, size: 10, turn: 0 };
+        const ink = (solid: boolean, x: number) => inkAt({ ...stamp, solid }, x, 5, 60);
+        expect(ink(false, 5)).toEqual({ ink: 0, touches: true });
+        expect(ink(false, 1).ink).toBeCloseTo(1);
+        expect(ink(true, 5).ink).toBeCloseTo(1);
+        expect(ink(true, 12)).toEqual({ ink: 0, touches: false });
     });
 });
