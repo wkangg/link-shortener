@@ -1,12 +1,12 @@
 <div align="center">
 
-# Link Shortener
+# Linklytica
 
 **A fast, self-hosted link shortener with built-in analytics.**
 
 One Bun process, one SQLite file. Short links run on a dedicated worker and never set cookies.
 
-[![CI](https://github.com/wkangg/link-shortener/actions/workflows/ci.yml/badge.svg)](https://github.com/wkangg/link-shortener/actions/workflows/ci.yml)
+[![CI](https://github.com/wkangg/linklytica/actions/workflows/ci.yml/badge.svg)](https://github.com/wkangg/linklytica/actions/workflows/ci.yml)
 [![Bun](https://img.shields.io/badge/runtime-Bun-f9f1e1?logo=bun&logoColor=black)](https://bun.com)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![SQLite](https://img.shields.io/badge/database-SQLite-003b57?logo=sqlite&logoColor=white)](https://sqlite.org)
@@ -21,8 +21,8 @@ One Bun process, one SQLite file. Short links run on a dedicated worker and neve
 Requires [Bun](https://bun.com) 1.5.0 or later.
 
 ```sh
-git clone https://github.com/wkangg/link-shortener.git
-cd link-shortener
+git clone https://github.com/wkangg/linklytica.git
+cd linklytica
 bun install
 bun run dev
 ```

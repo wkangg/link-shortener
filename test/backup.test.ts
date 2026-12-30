@@ -16,7 +16,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-const tmp = mkdtempSync(path.join(tmpdir(), 'shortener-backup-'));
+const tmp = mkdtempSync(path.join(tmpdir(), 'linklytica-backup-'));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
 const SCRIPT = path.join(import.meta.dir, '..', 'scripts', 'backup.ts');

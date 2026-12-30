@@ -74,7 +74,7 @@ for (const query of ['', '?utm_source=x']) {
 
 // Fixed concurrency measures throughput. With --rate, time requests from when they
 // were due, so a server stall doesn't pause the workload and hide its own latency.
-const dir = mkdtempSync(path.join(tmpdir(), 'shortener-bench-'));
+const dir = mkdtempSync(path.join(tmpdir(), 'linklytica-bench-'));
 const ready = Promise.withResolvers<number>();
 let saved = 0;
 const server = Bun.spawn(

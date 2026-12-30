@@ -16,7 +16,7 @@ import {
 import { migrate } from '../src/db/migrate.ts';
 import { createLinkLookup } from '../src/redirect/lookup.ts';
 
-const tmp = mkdtempSync(path.join(tmpdir(), 'shortener-db-'));
+const tmp = mkdtempSync(path.join(tmpdir(), 'linklytica-db-'));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
 function plans(db: Database, prepare: () => unknown): string {

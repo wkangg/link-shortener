@@ -171,7 +171,7 @@ const row = (...cells: string[]) =>
 
 const commit = git('merge-base', 'HEAD', args.base).toString().trim();
 const dirty = git('status', '--porcelain', '--', 'src').length > 0;
-const dir = mkdtempSync(path.join(tmpdir(), 'shortener-bench-queries-'));
+const dir = mkdtempSync(path.join(tmpdir(), 'linklytica-bench-queries-'));
 const modules = path.join(dir, 'node_modules');
 // Ctrl-C ends the current round, so the temp folder is still deleted.
 const stop = new AbortController();
