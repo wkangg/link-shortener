@@ -1,10 +1,5 @@
-// Database query benchmark: this working tree against origin/master.
-//   1. extracts src/ from the commit where this branch left origin/master into a temp folder
-//   2. fills a database with that code's migrations (fixed seed and clock), copies it,
-//      and applies this tree's own migrations to the copy
-//   3. runs both versions' real query code in turns, and compares each pair of runs
-// Everything lives in a temp folder that is deleted afterwards. No configuration is
-// read, so DB_PATH is never opened, and no network is used.
+// Everything lives in a temp folder that is deleted afterwards. No configuration is read, so
+// DB_PATH is never opened, and no network is used.
 // Usage: bun run bench:queries [--base origin/master] [--clicks 300000] [--rounds 30]
 import type { Database } from 'bun:sqlite';
 import { existsSync, mkdtempSync, rmSync, symlinkSync, unlinkSync } from 'node:fs';
@@ -29,9 +24,7 @@ if (!(Number.isInteger(clicks) && clicks >= 1000 && Number.isInteger(rounds) && 
     throw new Error('--clicks must be a whole number from 1000, and --rounds from 20');
 }
 
-/** A sample repeats a fast query until it takes about this long. */
 const SAMPLE_MS = 5;
-/** Smaller median changes are reported but not called faster or slower. */
 const THRESHOLD = 0.1;
 /** Rounds that disagree by more than this factor could hide a real change. */
 const NOISY = 1.6;
@@ -56,12 +49,8 @@ function git(...command: string[]): Buffer {
     return stdout;
 }
 
-// ---- the two versions ----
-
-/**
- * Applies a version's migrations to its file and leaves it compact and closed. Timing on
- * the connection that filled a database made that side up to twice as slow as a fresh one.
- */
+// Timing on the connection that filled a database made that side up to twice as slow as a
+// fresh one.
 async function prepare(root: string, file: string, use?: (db: Database) => void) {
     const { openDatabase } = (await import(
         pathToFileURL(path.join(root, 'src/db/client.ts')).href
@@ -79,7 +68,6 @@ async function prepare(root: string, file: string, use?: (db: Database) => void)
 /** Connections to close before the temp folder is deleted. */
 const open: Database[] = [];
 
-/** One version's code, from its own source folder, on its own database file. */
 async function openSide(root: string, file: string) {
     const load = (file: string): Promise<unknown> =>
         import(pathToFileURL(path.join(root, 'src', file)).href);
@@ -152,12 +140,9 @@ async function openSide(root: string, file: string) {
         // Each tick is past the last one's pacing, so it also reads every Discord batch.
         'webhooks: due + pending events': await webhooks(2001)
     };
-    // Checking the webhooks wrote to the database.
     db.run('PRAGMA wal_checkpoint(TRUNCATE)');
     return cases;
 }
-
-// ---- measuring ----
 
 async function time(run: () => unknown, times: number): Promise<number> {
     const start = Bun.nanoseconds();
@@ -225,7 +210,6 @@ try {
             same: true
         };
     });
-    // Warm up: compile the code, fill the caches, and size each sample.
     for (const c of cases) {
         c.same = Bun.deepEquals(await c.a(), await c.b());
         for (let i = 0; i < 5; i++) {

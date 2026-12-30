@@ -5,12 +5,10 @@ import { isPrivateIp } from '../shared/ip.ts';
 import type { ReverseDns } from './clicks.ts';
 import { parseAddress } from './vpn.ts';
 
-/** A valid IP address outside the loopback, private, link-local and CGNAT ranges. */
 export function isPublicIp(ip: string): boolean {
     return isIP(ip) !== 0 && !isPrivateIp(ip);
 }
 
-/** The name an IP's hostname is looked up under, e.g. 4.3.2.1.in-addr.arpa for 1.2.3.4. */
 export function ptrName(ip: string): string | null {
     const address = parseAddress(ip);
     if (address === null) return null;
@@ -22,10 +20,7 @@ export function ptrName(ip: string): string | null {
     return `${bytes.join('.')}.in-addr.arpa`;
 }
 
-/**
- * PTR lookups with a short timeout, one try. Private addresses are skipped. Null when the IP
- * has no hostname; rejects when the lookup failed, so a later click can try again.
- */
+/** Null when the IP has no hostname. Rejects when the lookup failed, so a later click can retry. */
 export function createReverseDns(): ReverseDns {
     const resolver = new Resolver({ timeout: 2000, tries: 1 });
     return async ip => {

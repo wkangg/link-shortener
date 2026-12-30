@@ -12,10 +12,8 @@ history.scrollRestoration = 'manual';
 
 /** Where scroll positions outlive a reload: per tab, like the history they belong to. */
 const SCROLL_STORE = 'scroll-positions';
-/** How many entries' positions are saved, most recently left first. */
 const SCROLL_SAVED = 200;
 
-/** How far each history entry was scrolled when it was left, by the key in its state. */
 const scrollOf = new Map<number, number>(readScrollPositions());
 
 function readScrollPositions(): [number, number][] {
@@ -29,7 +27,6 @@ function readScrollPositions(): [number, number][] {
 // Started from the clock so entries from before a reload, which keep their keys, don't clash.
 let nextKey = Date.now();
 
-/** The current history entry's key, giving it one if it has none (the first page loaded). */
 function entryKey(): number {
     const key: unknown = (history.state as { key?: unknown } | null)?.key;
     if (typeof key === 'number') return key;
@@ -70,19 +67,16 @@ addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') saveScroll();
 });
 
-/** Stops scrolling toward a position being restored, if that's still going. */
 let stopRestoring = () => {};
 /** The position being restored, until it's reached, the user scrolls, or a navigation. */
 let restoringTo: number | undefined;
 
-/** Stops restoring and forgets the target: the page is now wherever it's scrolled to. */
 function settleScroll() {
     stopRestoring();
     restoringTo = undefined;
     removeEventListener('scroll', onScrollAfterInput);
 }
 
-/** Where the page was when the user's input stopped a restore. */
 let inputAt = 0;
 
 /**
@@ -96,7 +90,6 @@ function onScrollAfterInput() {
 /** Where the scroll was when the old page's snapshot was taken, during a transition. */
 let snapshotAt: number | undefined;
 
-/** Keeps the old page where it was on screen, however far the scroll has moved since. */
 function placeOldPage() {
     if (snapshotAt === undefined) return;
     document.documentElement.style.setProperty('--page-shift', `${scrollY - snapshotAt}px`);
@@ -226,7 +219,6 @@ let navigations = 0;
  * clicking the tabs in quick succession would lose the clicks landing in between.
  */
 let settingUp = false;
-/** Where a click landed while a transition was being set up, to replay once it's running. */
 let missedClick: { x: number; y: number } | undefined;
 
 document.addEventListener(
@@ -280,7 +272,6 @@ export function isCurrentLocation(path: string, entry: number): boolean {
     return location.pathname === path && (history.state as { key?: number } | null)?.key === entry;
 }
 
-/** Opens `to`, starting at the top; `replace` swaps the current entry and keeps the scroll. */
 export function navigate(to: string, replace = false) {
     if (replace) {
         history.replaceState({ key: currentKey }, '', to);
@@ -293,13 +284,11 @@ export function navigate(to: string, replace = false) {
     notify(0);
 }
 
-/** Current path + query, re-rendering on navigation. */
 export function useLocation(): { path: string; search: URLSearchParams; entry: number } {
     const { path, search, entry } = useSyncExternalStore(subscribe, snapshot);
     return { path, search: new URLSearchParams(search), entry };
 }
 
-/** onClick for <a href> that navigates client-side (keeps cmd/ctrl-click working). */
 export function linkClick(event: MouseEvent<HTMLAnchorElement>) {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
         return;

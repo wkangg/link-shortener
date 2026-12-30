@@ -7,7 +7,6 @@ interface RedirectServerOptions extends RedirectHandlerOptions {
     backpressure?: () => Promise<void> | undefined;
 }
 
-/** The short-link listener. A bare fetch handler: no router, no middleware. */
 export function startRedirectServer(opts: RedirectServerOptions) {
     const handler = createRedirectHandler(opts);
 

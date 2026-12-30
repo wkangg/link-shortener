@@ -28,7 +28,6 @@ describe('LinkRepo', () => {
         const other = repo.create({ url: 'https://b.com', slug: 'other' });
         expect(() => repo.update(other.id, { slug: 'GITHUB' })).toThrow(SlugTakenError);
         expect(repo.getBySlug('GITHUB')?.id).toBe(link.id);
-        // Re-casing a link's own slug is fine.
         expect(repo.update(link.id, { slug: 'github' })?.slug).toBe('github');
     });
 
@@ -68,7 +67,6 @@ describe('LinkRepo', () => {
         expect(repo.list({ q: '-has:image' }).links.map(l => l.id)).toEqual([link.id]);
         expect(repo.list({ kind: 'pixel' }).links.map(l => l.id)).toEqual([site.id]);
         expect(repo.list({ kind: 'link' }).links.map(l => l.id)).toEqual([link.id]);
-        // The Pixels page's id: and label: are slug: and title:.
         for (const q of ['id:blog', 'slug:blog', 'label:=blog', 'title:=Blog']) {
             expect(repo.list({ q }).links.map(l => l.id)).toEqual([site.id]);
         }

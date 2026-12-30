@@ -7,7 +7,6 @@ interface DashboardServerOptions extends ApiDeps {
     dev: boolean;
 }
 
-/** The dashboard listener: React SPA + JSON API + health check. */
 export function startDashboardServer(opts: DashboardServerOptions) {
     return Bun.serve({
         port: opts.port,
@@ -24,7 +23,6 @@ export function startDashboardServer(opts: DashboardServerOptions) {
 
             ...apiRoutes(opts),
 
-            // Everything else is the SPA (client-side routing).
             '/*': app
         },
         error(error) {

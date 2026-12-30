@@ -3,17 +3,13 @@ import type { TimeseriesResponse } from '../../shared/types.ts';
 /** A time span (unix seconds), first to last. */
 export type Span = [min: number, max: number];
 
-/** What the chart shows at one moment: its lines and the view around them. */
 export interface ChartFrame {
     /** Bucket starts (unix seconds), then clicks and unique visitors per bucket. */
     data: [xs: number[], clicks: number[], visitors: number[]];
-    /** The visible time span. */
     x: Span;
-    /** The top of the y axis. */
     top: number;
 }
 
-/** A chart frame plus which bucket size its lines are in, so the next data can ease from it. */
 export interface ChartSnapshot extends ChartFrame {
     interval: TimeseriesResponse['interval'];
 }
@@ -23,10 +19,8 @@ const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 /** The y axis's top for lines peaking at `max`: some headroom, and never so low it's all 0s. */
 export const yTop = (max: number) => Math.max(4, max * 1.1);
 
-/** Bucket sizes in seconds. */
 const BUCKET = { hour: 3600, day: 86_400 } as const;
 
-/** The line's value at `x`: exact on a point, read between its neighbours, or null outside it. */
 function valueAt(xs: number[], ys: number[], x: number): number | null {
     const i = xs.findIndex(v => v >= x);
     const x1 = xs[i];
@@ -39,7 +33,6 @@ function valueAt(xs: number[], ys: number[], x: number): number | null {
     return mix(y0, y1, (x - x0) / (x1 - x0));
 }
 
-/** The span `data` covers, from its first bucket to its last. */
 function fullSpan(data: TimeseriesResponse): Span {
     return [(data.points[0]?.t ?? 0) / 1000, (data.points.at(-1)?.t ?? 0) / 1000];
 }
@@ -62,12 +55,9 @@ export function clampZoom(zoom: Span | null, data: TimeseriesResponse): Span | n
 }
 
 /**
- * The zoom to keep when `before` is replaced by `data` for the same date range (a refresh
- * or a filter change). A zoom that reached the newest bucket follows the newest bucket,
- * keeping its width, so new buckets slide into view. Otherwise it stays put while `data`
- * still covers it (see `clampZoom`), and resets to the whole range when it doesn't. It
- * also resets if the bucket size changed (a zoom into hours holds at most one day point).
- * Today the bucket size only changes with the date range, which resets the zoom first.
+ * A zoom that reached the newest bucket follows it, keeping its width, so new buckets slide into
+ * view. Otherwise it stays put, fitted to `data` by `clampZoom`. It resets when the bucket size
+ * changed (a zoom into hours holds at most one day point).
  */
 export function carryZoom(
     zoom: Span | null,
@@ -85,7 +75,6 @@ export function carryZoom(
     return clampZoom([min, max], data);
 }
 
-/** The highest value of `lines` in `view`: their points in it, and where they cross its edges. */
 function peakIn(xs: number[], lines: number[][], [min, max]: Span): number {
     let peak = 0;
     for (const ys of lines) {
@@ -98,19 +87,9 @@ function peakIn(xs: number[], lines: number[][], [min, max]: Span): number {
 }
 
 /**
- * Frames from what was on screen (`before`) to `data`, for progress `k` from 0 to 1.
- *
- * The view pans and zooms from the old time span and y axis to the new ones, like a
- * camera, while the old line morphs into the new one. Where one line has a point the
- * other doesn't, the other is read between its neighbouring points; points leaving the
- * range stay put as they move out of view, and points coming in appear at their values.
- * Between hours and days, the old line is first rescaled to the new bucket size (a day's
- * clicks / 24 per hour), with its y axis, so it starts exactly where it was drawn. With
- * nothing before, the lines rise from 0 in the final view.
- *
- * The final view is `zoom` when given (from `clampZoom` or `carryZoom`), with the y axis
- * fitted to the lines in it, or else the whole range. Zooming in or out on the same data
- * is a transition like any other, in which only the view moves.
+ * Frames from `before` to `data` for progress `k` from 0 to 1. Points leaving the range stay put
+ * as they move out of view. Between hours and days, the old line and its y axis are first
+ * rescaled to the new bucket size, so it starts exactly where it was drawn.
  */
 export function chartTransition(
     before: ChartSnapshot | null,

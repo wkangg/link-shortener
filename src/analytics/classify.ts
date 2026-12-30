@@ -1,18 +1,6 @@
-// Splits suspicious traffic into two groups the dashboard can toggle separately:
-//
-//   VPN / relay  a person whose traffic leaves through a VPN, Tor or a relay.
-//                Shown by default.
-//   scraper      a script or headless browser that doesn't declare itself as a
-//                bot (declared crawlers are `is_bot`). Hidden by default.
-//
-// A hosting/datacenter IP on its own says neither: VPN exits and scraping
-// boxes live on the same networks. What tells them apart is mostly behaviour.
-// A person's browser runs the device-signals page, sends Accept-Language and
-// has a local clock. A script usually skips the page, sends bare headers, and
-// runs on a server clock set to UTC.
-//
-// Every verdict is recomputed from stored facts, so it can be redone whenever
-// a fact arrives late (hostname, ISP, browser signals) or a list changes.
+// A hosting IP alone says neither VPN nor scraper: both live on the same networks, so behaviour
+// decides. Every verdict is recomputed from stored facts, since a fact can arrive late (hostname,
+// ISP, browser signals) and the lists change.
 import type { Database } from 'bun:sqlite';
 
 import type { ClickRow } from './enrich.ts';
@@ -21,7 +9,6 @@ import { LIST_LABELS } from './vpn.ts';
 /** Signals must arrive within this long of the click; unused tokens are cleared after it. */
 export const SIGNALS_WINDOW_MS = 10 * 60_000;
 
-/** What classification looks at, per click. 0/1 columns as stored. */
 export interface ClickFacts {
     ts: number;
     ip: string | null;
@@ -37,18 +24,14 @@ export interface ClickFacts {
     hostname: string | null;
     isp: string | null;
     is_datacenter: number;
-    /** The label stored on the click, if any. */
     vpn?: string | null;
 }
 
 interface Verdict {
-    /** The VPN or relay, e.g. "Tor" or "VPN host: M247". */
     vpn: string | null;
-    /** Why the click looks automated. */
     scraper: string | null;
 }
 
-/** Looks an IP up in the VPN / relay lists (see analytics/vpn.ts). */
 type VpnLookup = (ip: string) => string | null;
 
 // Hosting companies that mostly rent servers to VPN services. Matched against
@@ -106,7 +89,6 @@ export function classify(facts: ClickFacts, lookup: VpnLookup, now: number): Ver
     // through one, so a list label once given is kept.
     const stored = facts.vpn && LIST_LABELS.has(facts.vpn) ? facts.vpn : null;
     const listed = (facts.ip ? lookup(facts.ip) : null) ?? stored;
-    // Declared bots are their own category.
     if (facts.is_bot === 1) return { vpn: listed, scraper: null };
 
     const host = vpnHost(facts);
@@ -126,7 +108,6 @@ export function classify(facts: ClickFacts, lookup: VpnLookup, now: number): Ver
 
     if (listed) return { vpn: listed, scraper };
     if (scraper || !hosting) return { vpn: null, scraper };
-    // A hosting IP that doesn't look automated.
     if (host) return { vpn: `VPN host: ${host}`, scraper: null };
     if (jsRan && !SERVER_HOSTS.some(re => re.test(hostText(facts))))
         return { vpn: 'Browser on a hosting IP', scraper: null };
@@ -168,7 +149,6 @@ interface ClickClassifierOptions {
     now?: () => number;
 }
 
-/** Recomputes and stores `vpn` / `scraper` for clicks. */
 export class ClickClassifier {
     readonly #db: Database;
     readonly #lookup: VpnLookup;
@@ -190,7 +170,6 @@ export class ClickClassifier {
         this.#update = db.query('UPDATE clicks SET vpn = ?, scraper = ? WHERE id = ?');
     }
 
-    /** Classify a batch before insertion so ordinary clicks need no second read or update. */
     forInsert() {
         const lookup = cachedLookup(this.#lookup);
         const now = this.#now();
@@ -215,28 +194,22 @@ export class ClickClassifier {
             );
     }
 
-    /** Classifies these clicks. Returns how many changed. */
     ids(ids: readonly number[]): number {
         if (ids.length === 0) return 0;
         return this.#apply(this.#byIds.all(JSON.stringify(ids)));
     }
 
-    /** Classifies every click from this IP. */
     ip(ip: string): number {
         return this.#apply(this.#byIp.all(ip));
     }
 
-    /** Classifies every click, a batch per transaction. */
     all(): number {
         let changed = 0;
         for (const batch of this.#batches()) changed += batch;
         return changed;
     }
 
-    /**
-     * Like `all`, but yields between batches so dashboard requests and click
-     * writes can run during reclassification.
-     */
+    /** Yields between batches so dashboard requests and click writes can run. */
     async allInTurns(): Promise<number> {
         let changed = 0;
         for (const batch of this.#batches()) {
@@ -248,7 +221,6 @@ export class ClickClassifier {
         return changed;
     }
 
-    /** Classifies the next batch on each step; yields how many changed. */
     *#batches(): Generator<number> {
         let last = 0;
         for (;;) {

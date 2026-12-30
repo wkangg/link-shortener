@@ -16,7 +16,6 @@ function mappedV4(ip: string): string | null {
     return `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
 }
 
-/** True for loopback, private, link-local and CGNAT addresses (IPv4, IPv6 or IPv4-mapped). */
 export function isPrivateIp(ip: string): boolean {
     const v4 = mappedV4(ip) ?? ip;
     return PRIVATE_V4_RE.test(v4) || PRIVATE_V6_RE.test(v4);

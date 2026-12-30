@@ -13,7 +13,6 @@ export type StatsMethod =
 export type StatsInit = { file: string; abuseMinScore: number };
 export type StatsRequest =
     { method: StatsMethod; args: unknown[] } | { method: 'linkPage'; args: [ListOptions, string] };
-/** A query's answer, or `stopped` once the connection is closed. */
 export type StatsReply =
     | 'stopped'
     | { ok: true; value: unknown }

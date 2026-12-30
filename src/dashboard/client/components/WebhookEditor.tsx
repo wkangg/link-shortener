@@ -10,7 +10,6 @@ import { LinkPicker, type PickedLink } from './LinkPicker.tsx';
 import { clickSyntax, SearchBox, type SearchSyntax } from './SearchBox.tsx';
 import { useCopy } from './Toast.tsx';
 
-/** The click search, with value suggestions from the last 30 days of clicks. */
 function filterSyntax(): SearchSyntax {
     const to = Date.now();
     const params = new URLSearchParams({ from: String(to - 30 * 86_400_000), to: String(to) });
@@ -33,7 +32,6 @@ export function commaList(text: string): string[] {
 interface WebhookEditorProps {
     /** null to add a new endpoint. */
     endpoint: WebhookEndpoint | null;
-    /** A new endpoint starts out for just this link. */
     forLink?: PickedLink;
     onClose: () => void;
     onSaved: () => void;
@@ -63,7 +61,6 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [saving, setSaving] = useState(false);
     const [secret, setSecret] = useState<string | null>(null);
-    // Closes the animated way after a save, like Cancel.
     const dialog = useRef<DialogHandle>(null);
 
     // The dialog can be taller than the screen, with the field far above the save button.
@@ -347,7 +344,6 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
     );
 }
 
-/** Shows a signing secret once, with a copy button. */
 export function SecretDialog({ secret, onClose }: { secret: string; onClose: () => void }) {
     const copy = useCopy();
     return (

@@ -11,8 +11,4 @@ export function isSameSite(req: Request): boolean {
     return req.headers.get('sec-fetch-site') === 'same-site';
 }
 
-/**
- * Defines `report(url, body)` (report.client.ts) for the scripts that run in visitors'
- * browsers; they define `S`, isSameSite's answer.
- */
 export const REPORT_JS = `var report;${clientScript('report.client.ts')}`;

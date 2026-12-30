@@ -1,4 +1,3 @@
-// Fills a database with sample links and ~6 weeks of realistic clicks.
 // Usage: bun run seed [--clicks 5000]   (uses DB_PATH and SHORT_ORIGIN from the environment)
 import { ClickClassifier } from '../src/analytics/classify.ts';
 import { ClickBuffer } from '../src/analytics/clicks.ts';
@@ -107,13 +106,11 @@ function pick<T extends readonly unknown[]>(items: readonly T[]): T {
 }
 
 const links = LINKS.map(l => repo.getBySlug(l.slug) ?? repo.create(l));
-// Zipf-ish popularity: the first link gets the most clicks.
 const popular = links.map((link, i) => [link, 1 / (i + 1)] as const);
 const buffer = new ClickBuffer(db, {
     shortHost: new URL(config.shortOrigin).hostname,
     salt: 'seed'
 });
-// 400 people, each with one device and one home city; popular ones click more.
 const people = Array.from({ length: 400 }, (_, i) => ({
     ip: `10.0.${Math.floor(i / 250)}.${i % 250}`,
     ua: pick(UAS)[0],
@@ -135,7 +132,6 @@ function flush() {
 for (let n = 0; n < total; n++) {
     if (n > 0 && n % FLUSH_EVERY === 0) flush();
     const [link] = pick(popular);
-    // Skew towards recent days, with a daily rhythm.
     const age = Math.random() ** 1.6 * SPAN;
     const ts = now - age;
     const person = people[Math.floor(Math.random() ** 2 * people.length)] ?? people[0];
@@ -172,8 +168,6 @@ for (let n = 0; n < total; n++) {
 
 flush();
 
-// Mark a slice of visitors as datacenter traffic (with a plausible hosting
-// hostname) so the "Include datacenter IPs" toggle has something to hide.
 const DC_HOSTS = [
     'compute.amazonaws.com',
     'googleusercontent.com',
@@ -189,9 +183,6 @@ db.transaction(() => {
     });
 })();
 
-// Some of the datacenter visitors are people on a VPN (a VPN provider's network, or
-// a real browser with a local clock), and some visitors are scripts that send no
-// Accept-Language header. The classifier sorts them out from those facts.
 const markVpnHost = db.query("UPDATE clicks SET isp = 'M247 Europe SRL' WHERE ip = ?");
 const markBrowser = db.query(
     "UPDATE clicks SET js = 1, timezone = 'Europe/Berlin', screen = '1920x1080@1' WHERE ip = ?"

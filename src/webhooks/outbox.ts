@@ -57,7 +57,6 @@ export class WebhookOutbox {
     #active = false;
     /** JSON array of the enabled endpoints whose filter leaves out bots. */
     #noBots = '[]';
-    /** The enabled endpoints that send each site event, by its name. */
     #forEvent = new Map<string, { id: number; noBots: boolean }[]>();
     /** Events each `endpoint:site` still has room for, counted once per flush. */
     readonly #room = new Map<string, number>();
@@ -106,7 +105,6 @@ export class WebhookOutbox {
         this.refresh();
     }
 
-    /** At least one endpoint is enabled. When false, enqueue does nothing. */
     get active(): boolean {
         return this.#active;
     }
@@ -140,7 +138,6 @@ export class WebhookOutbox {
         }
     }
 
-    /** Queues a site event that was just stored, for the endpoints that chose its name. */
     enqueueEvent(
         event: { id: number; name: string; trusted: boolean },
         view: { id: number; link_id: number; is_bot: 0 | 1; waiting: 0 | 1 },

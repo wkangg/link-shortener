@@ -60,7 +60,6 @@ export interface ListOptions {
     tag?: string;
     sort?: 'created' | 'clicks';
     archived?: boolean;
-    /** Only short links, or only sites; both when absent. */
     kind?: LinkKind;
     limit?: number;
     offset?: number;
@@ -79,7 +78,6 @@ const PIXEL_NO_URL = 'A pixel has a label, not an address';
 const LINK_URL = 'A short link needs a destination';
 const LINK_NO_IMAGE = 'Only a pixel has an email image';
 
-/** Anything holding cached slugs (the redirect cache). */
 interface SlugInvalidator {
     invalidate(slug: string): void;
 }
@@ -233,7 +231,6 @@ export class LinkRepo {
         return { links, total, orderToken: fingerprint.toString() };
     }
 
-    /** Tags and how many links have each, most used first: of one kind, and archived or not, when given. */
     allTags(opts: Pick<ListOptions, 'kind' | 'archived'> = {}): { tag: string; count: number }[] {
         const archived = opts.archived === undefined ? null : Number(opts.archived);
         return this.#db
@@ -344,7 +341,6 @@ export class LinkRepo {
         return this.get(id);
     }
 
-    /** Deletes the link and all of its clicks. */
     delete(id: number): boolean {
         // A missing link can return without waiting for another writer.
         if (!this.#db.query('SELECT 1 FROM links WHERE id = ?').get(id)) return false;
@@ -410,7 +406,6 @@ export class LinkRepo {
         return out;
     }
 
-    /** The webhooks that send something for each link: for every link, chosen for it, or by tag. */
     #webhooksFor(ids: number[]): Map<number, LinkWebhookRef[]> {
         const out = new Map<number, LinkWebhookRef[]>();
         if (ids.length === 0) return out;
@@ -482,21 +477,12 @@ const LINK_WEBHOOKS = `SELECT 1 FROM webhook_endpoints e WHERE ${SENDS_FOR_LINK}
 
 const LIKE = String.raw`LIKE ? ESCAPE '\'`;
 
-/** Link columns a field searches; `title` may be NULL. */
 const LINK_COLUMNS: Record<string, string> = {
     slug: 'l.slug',
     destination: 'l.url',
     title: "COALESCE(l.title, '')"
 };
 
-/**
- * The links search: words match the slug, destination or title;
- * `slug:` (or `id:`), `destination:` (or `url:`), `title:` (or `label:`) and `tag:` match one of them
- * (`:=` for the whole value); `has:webhook`, `has:tag`, `has:tracking`, `has:image` and
- * `webhook:<name>` filter. Terms are AND-ed, except the same field twice
- * (`tag:a tag:b`) is either; a leading `-` negates one; "quoted phrases" stay
- * together; `||`, `&&` and brackets combine them as in the click search.
- */
 function compileLinkSearch(q: string): { where: string[]; params: (string | number)[] } {
     const tree = parseSearch(q, LINK_SEARCH_DIALECT);
     if (!tree) return { where: [], params: [] };
@@ -515,7 +501,6 @@ function linkTermCondition(term: Term): Condition {
             else if (/^tags?$/i.test(value)) {
                 sql = 'EXISTS (SELECT 1 FROM link_tags t WHERE t.link_id = l.id)';
             } else if (value.toLowerCase() === 'tracking') sql = 'l.track_device = 1';
-            // A pixel whose email image records opens.
             else if (value.toLowerCase() === 'image') sql = 'l.email_image = 1';
             else {
                 throw new BadQueryError(

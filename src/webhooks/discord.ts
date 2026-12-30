@@ -7,7 +7,6 @@ import type { ActivityEvent, LinkClickedEvent, SiteEventEvent } from './payload.
 
 /** Embeds per message (Discord's maximum). */
 const MAX_EMBEDS = 10;
-/** Messages to one Discord endpoint are at least this far apart. */
 export const DISCORD_INTERVAL_MS = 2000;
 
 // Discord's field limits.
@@ -63,7 +62,6 @@ function joined(parts: (string | null | undefined)[], separator = ' · '): strin
     return kept.length > 0 ? kept.join(separator) : null;
 }
 
-/** Collects an embed's fields, leaving out empty ones. */
 function fieldList() {
     const fields: NonNullable<DiscordEmbed['fields']> = [];
     const field = (name: string, value: string | null, inline = true) => {
@@ -72,7 +70,6 @@ function fieldList() {
     return { fields, field };
 }
 
-/** One embed for one click. */
 export function clickEmbed(event: LinkClickedEvent, dashOrigin: string): DiscordEmbed {
     const { link, click } = event.data;
     const { fields, field } = fieldList();
@@ -139,7 +136,6 @@ function codeOf(ip: string): string {
     return `\`${ip.replaceAll('`', '')}\``;
 }
 
-/** One embed for one site event: "Completed checkout · $49.98 · Shop · Toronto, CA · from Instagram". */
 function siteEventEmbed(event: SiteEventEvent, dashOrigin: string): DiscordEmbed {
     const { link, event: e, click } = event.data;
     const { fields, field } = fieldList();
@@ -181,7 +177,6 @@ function labelOf(link: LinkClickedEvent['data']['link']): string {
     return link.title ?? `pixel ${link.slug}`;
 }
 
-/** The embed text Discord counts toward MESSAGE_MAX. */
 function textLength(embeds: DiscordEmbed[]): number {
     let n = 0;
     for (const e of embeds) {
@@ -226,10 +221,8 @@ function isPurchase(e: ActivityEvent): boolean {
 }
 
 /**
- * One message for a batch of clicks and site events, oldest first. Past 10, the newest 9
- * get embeds and the rest are counted in a summary embed. Fewer get embeds when
- * that much text would go over Discord's limit for a message. Purchases go last,
- * so a burst of other activity doesn't push them into the summary.
+ * `batch` is oldest first. Past 10 events, or past Discord's text limit, the oldest are counted in
+ * a summary embed. Purchases go last, so a burst of other activity doesn't push them into it.
  */
 export function activityMessage(batch: ActivityEvent[], dashOrigin: string): DiscordMessage {
     const events = batch.toSorted((a, b) => Number(isPurchase(a)) - Number(isPurchase(b)));

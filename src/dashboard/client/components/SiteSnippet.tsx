@@ -9,12 +9,10 @@ import { useCopy, useToast } from './Toast.tsx';
 interface SiteSnippetProps {
     site: Link;
     shortOrigin: string;
-    /** After the email image is turned on or off, with the saved pixel. */
     onChanged: (site: Link) => void;
     onClose: () => void;
 }
 
-/** How to add a site's tracking to its pages, and to emails, in a dialog. */
 export function SiteSnippet({ site, shortOrigin, onChanged, onClose }: SiteSnippetProps) {
     const copy = useCopy();
     const toast = useToast();

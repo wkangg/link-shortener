@@ -39,7 +39,6 @@ function result(event: WebhookEventRow): string {
     return parts.join(' · ') || '—';
 }
 
-/** The latest events for one endpoint, with retry for finished ones. */
 export function WebhookLog({
     endpoint,
     onClose

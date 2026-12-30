@@ -5,7 +5,6 @@ import { isPrivateIp } from '../shared/ip.ts';
 /** Whether to let the request in. `peerIp` is the address of the connection itself (not a forwarded header). */
 export type Authenticate = (req: Request, peerIp?: string) => Promise<boolean>;
 
-/** Headers that proxies and tunnels add to a request they pass on. */
 const FORWARDED_HEADERS = ['forwarded', 'x-forwarded-for', 'x-real-ip', 'cf-connecting-ip'];
 
 interface AccessConfig {
@@ -14,15 +13,10 @@ interface AccessConfig {
 }
 
 /**
- * Verifies the JWT that Cloudflare Access attaches to every request it lets
- * through. Keys are fetched from the team's JWKS endpoint and cached by `jose`.
- *
- * With no Access config (local development) only loopback and private-network
- * peers are allowed, so a deploy that forgot to set up Access isn't open to the
- * internet. Requests carrying one of FORWARDED_HEADERS are refused too, since
- * cloudflared, ngrok or a reverse proxy connect from this machine or the local
- * network while the visitor behind them could be anyone. A forwarder that adds no
- * such header still looks local, so this mode must not be exposed through one.
+ * With no Access config only loopback and private-network peers are allowed, so a deploy that
+ * forgot Access isn't open to the internet. FORWARDED_HEADERS are refused too: a tunnel or proxy
+ * connects locally for visitors who could be anyone. One that adds no such header still looks
+ * local, so this mode must not be exposed through it.
  */
 export function createAuthenticator(
     config: AccessConfig | null,

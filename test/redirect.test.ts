@@ -73,7 +73,6 @@ function setup(links: Record<string, CachedLink>, now = 1_000_000) {
 const batch = (events: unknown[]) =>
     JSON.stringify({ v: 'view-1', s: 'sess-1', d: 1234.4, e: events });
 
-// Run the scripts served by the redirect handler on one page, without a network.
 function trackedPage(
     early: unknown[],
     options: {
@@ -669,7 +668,6 @@ describe('device tracking', () => {
         expect(token).toMatch(/^[\w-]{36}$/);
         const html = await res.text();
         expect(html).toContain(JSON.stringify(token));
-        // The destination can't break out of the script or the attribute.
         expect(html).not.toContain('</script><b>');
         expect(html).toContain(
             '<noscript><meta http-equiv="refresh" content="0;url=https://example.com/a?x=&lt;/script&gt;&lt;b&gt;&quot;"></noscript>'
@@ -938,7 +936,6 @@ describe('site tracking', () => {
         }
     );
 
-    /** Runs the served script on a loading page; `probing` once it has added the ad bait. */
     async function loadingPage() {
         const js = await setup({ site1: SITE }).get(script()).text();
         const listeners = new Map<string, () => void>();
@@ -1080,7 +1077,6 @@ describe('site tracking', () => {
         expect(gifRes.headers.get('content-type')).toBe('image/gif');
         expect(recorded[1]).toMatchObject({ linkId: 11, page: '/a' });
 
-        // Same rules as the path form.
         expect(get('/_/t.js').status).toBe(404);
         expect(get('/_/t.js?id=abc').status).toBe(404);
         expect(get('/_/p.gif?id=nope').status).toBe(404);
@@ -1094,7 +1090,6 @@ describe('site tracking', () => {
         expect(res.status).toBe(200);
         expect(res.headers.get('content-type')).toBe('image/gif');
         expect(recorded).toHaveLength(0);
-        // The script tag still works.
         expect(get(script()).status).toBe(200);
         expect(recorded).toHaveLength(1);
     });

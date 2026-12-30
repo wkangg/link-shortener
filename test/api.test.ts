@@ -62,13 +62,11 @@ describe('root link', () => {
         const again = await send('POST', '/api/links', { url: 'https://example.net/', slug: '/' });
         expect(again.status).toBe(409);
 
-        // Random slugs still work when the slug is left out or empty.
         const unnamed = await createLink();
         expect(unnamed.slug).toMatch(/^[\w-]{6}$/);
         const random = await send('POST', '/api/links', { url: 'https://example.net/', slug: '' });
         expect(((await random.json()) as Link).slug).toMatch(/^[\w-]{6}$/);
 
-        // Moving the root link to a normal slug frees `/`.
         const moved = await send('PATCH', `/api/links/${link.id}`, { slug: 'home' });
         expect(moved.status).toBe(200);
         expect(await t.status('/api/links/by-slug?kind=link&slug=')).toBe(404);
@@ -180,7 +178,6 @@ describe('links API + redirects + analytics, end to end', () => {
         const list = await t.get<LinkListResponse>('/api/links?sort=clicks');
         expect(list.links[0]).toMatchObject({ slug: 'e2e', clicks: 2 });
 
-        // Editing takes effect on the very next redirect (cache invalidated).
         const edited = await send('PATCH', `/api/links/${link.id}`, {
             url: 'https://example.org/'
         });
@@ -417,11 +414,9 @@ describe('detailed device tracking', () => {
             rtt: 100,
             historyLength: 1,
             automation: ['no window.chrome'],
-            // Contradict the Mac Safari user agent.
             navPlatform: 'Win32',
             partial: true,
             vendor: 'Google Inc.',
-            // Five minutes fast.
             clock: Date.now() + 5 * 60_000
         };
         const post = (body: unknown) =>

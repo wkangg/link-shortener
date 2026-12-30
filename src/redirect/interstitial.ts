@@ -1,12 +1,5 @@
-// The page served instead of a 30x on links with device tracking on. It reads
-// what only the browser knows and posts it to SIGNALS_PATH with the click's token.
-// By default (track_mode 'speed') it starts the navigation to the destination first
-// and probes while that loads, so tracking costs the visitor almost no time. In
-// 'complete' mode it probes and reports first, then forwards. With JS off
-// refresh immediately. Keep the delayed fallback for a script that stalls.
-//
-// The same script runs on tracked sites' own pages (trackerJs), with no destination:
-// it probes once the page has painted and reports, and the visitor stays put.
+// With JS off, a meta refresh forwards the visitor immediately; a delayed one covers a script
+// that stalls.
 
 import './interstitial.client.ts' with { type: 'text' };
 import { clientScript } from './client.macro.ts' with { type: 'macro' };
@@ -46,10 +39,9 @@ function jsString(value: string): string {
 }
 
 /**
- * `complete`: finish probing and report before forwarding (the link's track_mode).
- * `blank`: show nothing (no text, no title), so it looks like the browser is still
- * loading; the color scheme follows the visitor's, so dark mode doesn't flash white.
- * `signalsPath`: SIGNALS_PATH, after the path of SHORT_ORIGIN if it has one.
+ * `blank` shows nothing, so it looks like the browser is still loading; the color scheme follows
+ * the visitor's, so dark mode doesn't flash white. `signalsPath` includes the path of
+ * SHORT_ORIGIN, if it has one.
  */
 export function interstitialHtml(
     destination: string,
@@ -82,14 +74,9 @@ ${visible}
 }
 
 /**
- * The script a tracked site's page loads (redirect/handler.ts records the view as it's
- * served). It reports the device signals for `token` to `signalsUrl`, on the short
- * domain; `sameSite` is whether that's the page's own site (report.ts). Its variables stay
- * inside one function, so the page's own globals are safe.
- * The probes hold the main thread for a moment, so they start only once the page has
- * loaded and the browser is idle (at most 2 s later), out of the way of the site's own
- * loading and hydration. A visitor who leaves (or hides the page) before then still
- * reports, with nothing but the token, so the view counts as having run JavaScript.
+ * The probes hold the main thread for a moment, so they start once the page has loaded and the
+ * browser is idle (at most 2 s later). A visitor who leaves or hides the page before then
+ * sends a partial report with no probe results, so the view counts as having run JavaScript.
  */
 export function trackerJs(token: string, signalsUrl: string, sameSite: boolean): string {
     return `(function(){var D=null,T=${jsString(token)},P=${jsString(signalsUrl)},S=${sameSite},C=0,begun=false;${REPORT_JS}function early(){if(begun)return;begun=true;report(P,JSON.stringify({t:T,partial:true}))}addEventListener('pagehide',early);document.addEventListener('freeze',early);document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden')early()});function start(){if(begun)return;begun=true;${SCRIPT}}function r(){if(document.readyState!=='complete')return addEventListener('load',r,{once:true});if(window.requestIdleCallback)requestIdleCallback(start,{timeout:2000});else setTimeout(start,1)}r()})();`;

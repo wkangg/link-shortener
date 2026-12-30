@@ -44,7 +44,6 @@ function saveSize(size: number): void {
     }
 }
 
-/** One of the dashboard's include toggles, mirrored here so it's reachable without scrolling up. */
 export interface Toggle {
     label: string;
     on: boolean;
@@ -54,25 +53,19 @@ export interface Toggle {
 type HistoryColumn = 'link' | 'page' | null;
 
 interface ClickHistoryProps {
-    /** Stats query params (range, link, filters, bots). */
     params: URLSearchParams;
     refreshKey: string;
     /** useApi `keep` name while the filters are at their defaults. */
     keep?: string;
-    /** Link in the overview, Page for a pixel, neither for a short link. */
     column: HistoryColumn;
     toggles: Toggle[];
-    /** The search box text, and the search applied to the whole page. */
     text: string;
     onText: (text: string) => void;
     search: string;
-    /** Apply a search now. */
     onSearch: (search: string) => void;
-    /** Add a term (e.g. `ip:=1.2.3.4`) to the search, or take it off if it's already there. */
     onAddTerm: (term: string, reverse: boolean) => void;
 }
 
-/** City and region, e.g. "Toronto, Ontario". */
 function place(c: ClickHistoryRow): string {
     return [c.city, c.region].filter(Boolean).join(', ');
 }
@@ -86,7 +79,6 @@ function technology(c: ClickHistoryRow): (string | null)[] {
     return [c.browser, os, c.deviceModel ?? c.device];
 }
 
-/** Memory, CPU cores, touch and refresh rate, as reported by the browser; the rest is under Details. */
 function specs(c: ClickHistoryRow): (string | null)[] {
     return [
         c.memory === null ? null : `${c.memory} GB RAM`,
@@ -111,25 +103,21 @@ function Dotted({ items }: { items: (string | null | undefined)[] }) {
         ));
 }
 
-/** Approximate coordinates of the IP, e.g. "43.65, -79.38". */
 function coordinates(c: ClickHistoryRow): string {
     if (c.latitude === null || c.longitude === null) return '';
     return `${c.latitude.toFixed(2)}, ${c.longitude.toFixed(2)}`;
 }
 
-/** An IP-info page (ISP, organisation, ASN) for an address, opened in a new tab. */
 function ipLookupUrl(ip: string): string {
     return `https://ipinfo.io/${encodeURIComponent(ip)}`;
 }
 
-/** AbuseIPDB's report page for an address. */
 function abuseReportUrl(ip: string): string {
     return `https://www.abuseipdb.com/check/${encodeURIComponent(ip)}`;
 }
 
 /** IPv6 addresses may wrap after a colon; IPv4 has no break points and stays on one line. */
 function breakableIp(ip: string) {
-    // Each group plus its colon, keyed by where it ends in the address.
     const groups = ip.match(/[^:]*:?/g)?.filter(Boolean) ?? [ip];
     let end = 0;
     return groups.map(group => {
@@ -169,7 +157,6 @@ const SEARCH_HELP: [string, string, runnable?: false][] = [
     ['-(is:mobile is:private)', 'excludes a whole group']
 ];
 
-/** Short badge text for a VPN verdict: the service when it's a named one. */
 function vpnBadge(vpn: string): string {
     if (vpn === 'Tor') return 'tor';
     if (vpn === 'iCloud Private Relay') return 'private relay';
@@ -184,7 +171,6 @@ interface IpCellProps {
     onAddTerm: (term: string, reverse: boolean) => void;
 }
 
-/** An IP address: a filter button, an external ISP lookup, and a datacenter badge. */
 function IpCell({ ip, c, onAddTerm }: IpCellProps) {
     const { isDatacenter, vpn, scraper, abuseScore, isp, asOrg } = c;
     const { abuseMinScore } = useConfig();
@@ -467,9 +453,7 @@ export function ClickHistory({
 }: ClickHistoryProps) {
     const [showHelp, setShowHelp] = useState(false);
 
-    // Re-render each minute so "3 minutes ago" doesn't go stale.
     const [now, setNow] = useState(Date.now);
-    // Clicks whose details row is expanded.
     const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
     const toggle = useCallback(
         (id: number) =>
@@ -519,13 +503,10 @@ export function ClickHistory({
         keep && requested === 0 ? `${keep}|${size}` : undefined
     );
     const clicks = data?.clicks ?? NO_CLICKS;
-    // A long table takes the browser a while to build and lay out, which would freeze the
-    // bars, counts and chart easing to the same filter change. So while those move, only the
-    // first rows show; the rest follow once they settle (keyed rows carry over, so only
-    // the tail is added then). A background refresh shows everything at once: cutting the
-    // table short would blank the rows someone is reading and drop their focus. It counts
-    // as a refresh only if the view is the same: a filter change can abort a refresh still
-    // loading, and its rows would otherwise skip the short phase.
+    // Building a long table would freeze the bars, counts and chart easing to the same change, so
+    // only the first rows show until they settle. A background refresh shows everything at once:
+    // cutting the table short would blank rows being read and drop their focus. It counts as one
+    // only for the same view, since a filter change can abort a refresh still loading.
     const animating = useAnimating();
     const viewKey = `${base}|${size}|${requested}`;
     // Rows kept from an earlier visit (useApi `keep`) are refreshed like a background
@@ -569,7 +550,6 @@ export function ClickHistory({
         stale: loading
     };
     const changeSize = (next: number) => {
-        // Stay on the page that contains the first row currently shown.
         setPaging({ base, page: Math.floor((page * size) / next) });
         setSize(next);
         saveSize(next);

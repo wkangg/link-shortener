@@ -123,7 +123,6 @@ export function LinkEditor({
                       }
             );
             onSaved(saved);
-            // Animates out like Cancel; its onClose then unmounts it.
             dialog.current?.close();
         } catch (error) {
             // Only on failure: after a save the editor animates out, and flipping the

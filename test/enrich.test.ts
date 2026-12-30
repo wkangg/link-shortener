@@ -79,7 +79,6 @@ describe('extra click fields', () => {
                 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36'
             ).model
         ).toBe('Pixel 8');
-        // Instagram's and Facebook's in-app browsers.
         expect(
             parseUserAgent(
                 'Mozilla/5.0 (Linux; Android 14; SM-S918B Build/UP1A.231005.007; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0 Mobile Safari/537.36'
@@ -286,7 +285,6 @@ describe('extra click fields', () => {
             outer_size: '1440x900',
             blocked_storage: JSON.stringify(['localStorage'])
         });
-        // Whether the report was cut short; anything but a boolean is dropped.
         expect(parseSignals(JSON.stringify({ partial: true }))).toMatchObject({ partial: 1 });
         expect(parseSignals(JSON.stringify({ partial: false }))).toMatchObject({ partial: 0 });
         expect(parseSignals(JSON.stringify({ partial: 'yes' }))).toMatchObject({ partial: null });
@@ -438,11 +436,9 @@ describe('fingerprint and datacenter', () => {
         const row = enrichClick(base, opts);
         expect(row.fingerprint).toBeString();
         expect(row.is_datacenter).toBe(0);
-        // Same device, different click time and IP: same fingerprint.
         expect(enrichClick({ ...base, ts: base.ts + 9999, ip: '9.9.9.9' }, opts).fingerprint).toBe(
             row.fingerprint
         );
-        // Different browser: different fingerprint.
         expect(enrichClick({ ...base, ua: IPHONE }, opts).fingerprint).not.toBe(row.fingerprint);
     });
 

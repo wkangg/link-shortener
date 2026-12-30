@@ -199,7 +199,6 @@ describe('payload', () => {
     });
 });
 
-/** The OS version for a click with this OS, UA version and reported platform. */
 const v = (os: string | null, osVersion: string | null, platform: string | null) =>
     osVersionOf({ os, os_version: osVersion, platform });
 
@@ -210,7 +209,6 @@ describe('OS version', () => {
         expect(v('macOS', null, 'macOS 15.1.0')).toBe('15.1.0');
         expect(v('iOS', '18.6', null)).toBe('18.6');
         expect(v('Windows', null, null)).toBeNull();
-        // A platform for some other OS is ignored.
         expect(v('Linux', null, 'Windows 11')).toBeNull();
     });
 });
@@ -242,9 +240,7 @@ interface EndpointFields {
     tags?: string[];
     includeIp?: boolean;
     enabled?: boolean;
-    /** Send clicks; defaults to true. */
     clicks?: boolean;
-    /** Names of the site events to send. */
     siteEvents?: string[];
     /** Defaults to DEFAULT_WEBHOOK_FILTER; null sends every click. */
     filter?: string | null;
@@ -265,7 +261,6 @@ interface EventRow {
 
 type Reply = number | Error | Response | (() => Promise<Response>);
 
-/** A database with links, the outbox and a deliverer on a fake clock and a fake fetch. */
 function pipeline(
     opts: {
         allowPrivate?: boolean;
@@ -354,7 +349,6 @@ function pipeline(
                 [number]
             >('SELECT enabled, disabled_reason, failing_since FROM webhook_endpoints WHERE id = ?')
             .get(id);
-    /** Records clicks and flushes them, as the redirect server would. */
     const click = (...clicks: RawClick[]) => {
         for (const c of clicks) buffer.push(c);
         buffer.flush();
@@ -449,7 +443,6 @@ describe('outbox', () => {
         expect(linksFor(aOrPromo)).toEqual([a.id, b.id]);
         expect(linksFor(none)).toEqual([]);
 
-        // Deleting a link drops it from the endpoints it was chosen for.
         p.links.delete(a.id);
         expect(p.db.query('SELECT COUNT(*) AS n FROM webhook_endpoint_links').get()).toEqual({
             n: 0
@@ -530,7 +523,6 @@ describe('delivery', () => {
         const [queued] = p.events();
         if (!queued) throw new Error('nothing queued');
         p.clock.now = queued.due_at;
-        // Every write to the outbox fails, as it would on a full disk.
         p.db.run(
             "CREATE TRIGGER full BEFORE UPDATE ON webhook_events BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END"
         );
@@ -546,11 +538,9 @@ describe('delivery', () => {
         expect(p.events()[0]).toMatchObject({ status: 'pending', attempts: 0 });
         expect(p.requests).toHaveLength(1);
 
-        // It waits before trying again, rather than resending the event every tick.
         await p.deliverer.tick();
         expect(p.requests).toHaveLength(1);
 
-        // Once writes work again, the event goes out.
         p.db.run('DROP TRIGGER full');
         p.clock.now += PAUSE_AFTER_ERROR_MS;
         await p.deliverer.tick();
@@ -793,7 +783,6 @@ describe('delivery', () => {
         expect(p.events()[0]).toMatchObject({ status: 'delivered', attempts: 3 });
         expect(p.endpoint(endpoint)?.failing_since).toBeNull();
 
-        // A second click that never gets through.
         p.click(raw(link.id));
         for (let i = 0; i <= RETRY_DELAYS_MS.length; i++) {
             p.replies.push(503);
@@ -828,7 +817,6 @@ describe('delivery', () => {
             disabled_reason: 'Failing for 3 days'
         });
         expect(p.events().some(e => e.status === 'pending')).toBe(false);
-        // Clicks after that queue nothing.
         p.click(raw(link.id));
         expect(p.events()).toHaveLength(2);
     });
@@ -842,7 +830,6 @@ describe('delivery', () => {
         p.clock.now = Date.now() + 1;
         const since = p.clock.now - AUTO_DISABLE_AFTER_MS;
         p.db.query('UPDATE webhook_endpoints SET failing_since = ?').run(since);
-        // On its last try.
         p.db.query('UPDATE webhook_events SET attempts = ?').run(RETRY_DELAYS_MS.length);
         await repo.update(endpoint, { url: repo.get(endpoint)?.url });
         expect(p.endpoint(endpoint)?.failing_since).toBe(since);
@@ -889,7 +876,7 @@ describe('delivery', () => {
                 .query('UPDATE webhook_endpoints SET failing_since = ? WHERE id = ?')
                 .run(p.clock.now - AUTO_DISABLE_AFTER_MS, endpoint);
             p.deliverer.maintain();
-            p.deliverer.maintain(); // Nothing dropped this time.
+            p.deliverer.maintain();
             expect(p.endpoint(endpoint)?.enabled).toBe(1);
             p.replies.push(500);
             await p.deliverer.tick();
@@ -1059,7 +1046,6 @@ describe('delivery', () => {
         await p.deliverer.tick();
         expect(p.requests).toHaveLength(0);
 
-        // The report says webdriver, so it's a scraper after all.
         p.db.query("UPDATE clicks SET js = 1, scraper = 'Automated browser (webdriver)'").run();
         p.clock.now += REPORT_RECHECK_MS;
         await p.deliverer.tick();
@@ -1071,7 +1057,6 @@ describe('delivery', () => {
         const tracked = p.links.create({ url: 'https://example.com', trackDevice: true });
         const plain = p.links.create({ url: 'https://example.org' });
         p.addEndpoint();
-        // More than a batch of clicks waiting on device reports, then one ready to send.
         for (let i = 0; i < STANDARD_BATCH + 5; i++) {
             p.buffer.push(raw(tracked.id, { token: `tok-wait-${i}` }));
         }
@@ -1094,7 +1079,6 @@ describe('delivery', () => {
             due_at: p.clock.now + REPORT_RECHECK_MS
         });
 
-        // The report comes back from a real browser, which clears the label.
         p.db.query('UPDATE clicks SET js = 1, scraper = NULL').run();
         p.clock.now += REPORT_RECHECK_MS;
         await p.deliverer.tick();
@@ -1117,7 +1101,6 @@ describe('delivery', () => {
             due_at: p.clock.now + LOOKUP_RECHECK_MS
         });
 
-        // The lookup lands: a hosting IP.
         pending.clear();
         p.db.query('UPDATE clicks SET is_datacenter = 1, abuse_score = 0').run();
         p.clock.now += LOOKUP_RECHECK_MS;
@@ -1206,7 +1189,6 @@ describe('delivery', () => {
         const first = deliverer.tick();
         await Bun.sleep(0);
         expect(release).toHaveLength(2);
-        // A tick while full starts nothing.
         await deliverer.tick();
         expect(release).toHaveLength(2);
         answer = true;
@@ -1254,7 +1236,7 @@ describe('delivery', () => {
             now: () => Date.now() + 1,
             fetch: url => {
                 hosts.push(new URL(url).host);
-                return new Promise(() => {}); // never answers
+                return new Promise(() => {});
             }
         });
         void deliverer.tick();
@@ -1282,7 +1264,6 @@ describe('delivery', () => {
 
 const DISCORD_URL = 'https://discord.com/api/webhooks/123456789/abc-DEF_ghi';
 
-/** The Discord embed's "Recorded by" value for a click with this `via` on this kind of link. */
 function recordedBy(via: PixelVia | null, kind: LinkKind): string | undefined {
     const event = sampleEvent({ via });
     event.data.link = { ...event.data.link, kind };
@@ -1328,14 +1309,12 @@ function sampleEvent(overrides: Partial<LinkClickedEvent['data']['click']> = {})
     };
 }
 
-/** A click with a 2048-character destination, its IP and a long user agent. */
 function bigEvent(): LinkClickedEvent {
     const e = sampleEvent({ ip: '203.0.113.5', userAgent: `Mozilla/5.0 ${'x'.repeat(500)}` });
     e.data.link.url = `https://example.com/${'a'.repeat(2028)}`;
     return e;
 }
 
-/** The text Discord counts toward its limit for a message. */
 const textOf = (message: DiscordMessage) =>
     message.embeds
         .flatMap(e => [
@@ -1455,7 +1434,6 @@ describe('discord formatting', () => {
             title: '+4 more clicks',
             description: 's.example/gh: 4'
         });
-        // The newest nine are shown.
         expect(many.embeds.slice(1).map(e => e.url)).toEqual(
             Array.from({ length: 9 }, (_, i) => `${DASH}/links/gh#${i + 4}`)
         );
@@ -1480,7 +1458,6 @@ describe('discord formatting', () => {
         expect(message.embeds[0]?.description).toBe(
             [String.raw`pixel news\_1: 2`, 'pixel blog: 1'].join('\n')
         );
-        // A shown view names the pixel by its label, escaped once.
         expect(message.embeds[1]?.title).toBe(String.raw`View of A\_b`);
     });
 
@@ -1488,7 +1465,6 @@ describe('discord formatting', () => {
         const message = activityMessage(Array.from({ length: 10 }, bigEvent), DASH);
         expect(textOf(message).length).toBeLessThanOrEqual(6000);
 
-        // Every click is either shown or counted in the summary.
         const [summary, ...clicks] = message.embeds;
         const more = Number(/^\+(\d+) more/.exec(summary?.title ?? '')?.[1]);
         expect(more).toBeGreaterThan(0);
@@ -1516,7 +1492,6 @@ describe('discord formatting', () => {
     });
 
     test('a long summary gives way when it and one click are over the limit', () => {
-        // 150 different links fill the summary; the newest clicks are as long as they get.
         const events = Array.from({ length: 160 }, (_, i) => {
             const e = bigEvent();
             e.data.link.shortUrl = `${SHORT}/${String(i).padStart(3, '0')}${'s'.repeat(40)}`;
@@ -1885,7 +1860,6 @@ describe('discord delivery', () => {
     });
 });
 
-/** A pipeline with a tracked site, page views to report events on, and time to send them. */
 function sitePipeline(opts: Parameters<typeof pipeline>[0] = {}) {
     const p = pipeline(opts);
     const site = p.links.create({ kind: 'pixel', title: 'Shop', slug: 'shop', tags: ['store'] });
@@ -1902,7 +1876,6 @@ function sitePipeline(opts: Parameters<typeof pipeline>[0] = {}) {
         props: null,
         ...extra
     });
-    /** Reports events on a view: as its page, or with `trusted` as the site's server. */
     const report = (view: string, events: SiteEvent[], trusted = false) => {
         p.buffer.pushEvents({
             view,
@@ -2006,7 +1979,6 @@ describe('site event webhooks', () => {
         p.report('v1', [p.event('signed_up')]);
         expect(p.events().map(e => e.endpoint_id)).toEqual([byTag, quebec]);
 
-        // Nothing goes out before late verdicts are in.
         p.clock.now = Date.now() + SETTLE_DELAY_MS / 2;
         await p.deliverer.tick();
         expect(p.requests).toHaveLength(0);
@@ -2059,7 +2031,6 @@ describe('site event webhooks', () => {
         p.report('v3', [p.event('spam')]);
         expect(p.events()).toHaveLength(MAX_NEW_PER_SITE + 2);
 
-        // Another site still gets through.
         const other = p.links.create({ kind: 'pixel', title: 'Blog', slug: 'blog' });
         p.click(raw(other.id, { view: 'other' }));
         p.report('other', [p.event('spam')]);
@@ -2119,7 +2090,6 @@ describe('site event webhooks', () => {
         expect(p.requests).toHaveLength(1);
         const embeds = embedsOf(p.requests[0]?.body);
         expect(embeds).toHaveLength(10);
-        // Discord hides all but the first embed with the same URL.
         expect(new Set(embeds.map(e => e.url)).size).toBe(10);
         expect(embeds[0]).toMatchObject({
             title: '+22 more events',

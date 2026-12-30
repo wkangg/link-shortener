@@ -36,17 +36,13 @@ export interface Config {
     isProd: boolean;
     shortPort: number;
     dashPort: number;
-    /** Public origin of the short-link domain, no trailing slash (e.g. https://s.example). */
     shortOrigin: string;
-    /** Public origin of the dashboard, no trailing slash (e.g. https://dash.example). */
     dashOrigin: string;
     dbPath: string;
     cfAccess: { teamDomain: string; aud: string } | null;
-    /** Secret mixed into the visitor hash. Random per process when unset. */
+    /** Random per process when unset. */
     visitorSalt: string;
-    /** AbuseIPDB reputation lookups; null when no API key is set. */
     abuseIpdb: { apiKey: string; dailyLimit: number } | null;
-    /** Clicks from IPs with an abuse confidence score at or above this are hidden by default. */
     abuseMinScore: number;
     /** What tracked sites' servers send with purchases; null refuses them. */
     eventsKey: string | null;

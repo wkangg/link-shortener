@@ -38,7 +38,6 @@ export class ApiRequestError extends Error {
     }
 }
 
-/** What to show for something caught. */
 export const errorMessage = (error: unknown) =>
     error instanceof Error ? error.message : String(error);
 
@@ -77,10 +76,8 @@ async function request<T>(
 const getJson = <T>(path: string, signal?: AbortSignal) =>
     request<T>('GET', path, undefined, signal);
 
-/** Requests for a refresh's panels still waiting for the server. */
 let statsPending = 0;
 
-/** Whether a stats request is still on its way, so Analytics doesn't pile a refresh on it. */
 export const statsLoading = () => statsPending > 0;
 
 function getStats<T>(path: string, signal?: AbortSignal): Promise<T> {
@@ -93,7 +90,6 @@ function getStats<T>(path: string, signal?: AbortSignal): Promise<T> {
 export const api = {
     behavior: (params: URLSearchParams, signal?: AbortSignal) =>
         getStats<BehaviorResponse>(`/api/stats/behavior?${params}`, signal),
-    /** `params` with a `step` for each event, in order. */
     funnel: (params: URLSearchParams, signal?: AbortSignal) =>
         getStats<FunnelResponse>(`/api/stats/funnel?${params}`, signal),
     config: () => getJson<ConfigResponse>('/api/config'),
@@ -104,7 +100,6 @@ export const api = {
         getJson<LinkListResponse>(`/api/links?${params}`, signal),
     linkBySlug: (kind: LinkKind, slug: string, signal?: AbortSignal) =>
         getJson<Link>(`/api/links/by-slug?${new URLSearchParams({ kind, slug })}`, signal),
-    /** Tags of one kind of link: archived ones, the others, or both when left out. */
     tags: (kind: LinkKind, archived?: boolean) => {
         const params = new URLSearchParams({ kind });
         if (archived !== undefined) params.set('archived', archived ? '1' : '0');

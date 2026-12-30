@@ -56,7 +56,6 @@ async function statusOf(method: string, path: string, body?: unknown): Promise<n
     return res.status;
 }
 
-/** A crawler's click on /crawled; how many webhook events there are then. */
 async function crawl(): Promise<number | undefined> {
     await t.click('/crawled', { 'user-agent': 'Googlebot/2.1' });
     t.app.clicks.flush();
@@ -155,7 +154,6 @@ describe('webhook endpoints API', () => {
         expect(bad.body.issues?.[0]?.path).toBe('filter');
         expect(bad.body.error).toContain('Unknown search field');
 
-        // The live search skips a field with no value yet; a saved one would send everything.
         const unfinished = await send<ApiError>('POST', '/api/webhooks', {
             url: 'https://hooks.example/in',
             filter: 'region:'
@@ -163,7 +161,6 @@ describe('webhook endpoints API', () => {
         expect(unfinished.status).toBe(400);
         expect(unfinished.body.issues?.[0]?.path).toBe('filter');
 
-        // An open quote would drop the term, or swallow the rest of the filter.
         for (const filter of ['region:"', '-is:bot region:"new york', 'region:=', '-region:=']) {
             const open = await send<ApiError>('POST', '/api/webhooks', {
                 url: 'https://hooks.example/in',
@@ -173,7 +170,6 @@ describe('webhook endpoints API', () => {
             expect(open.body.issues?.[0]?.path).toBe('filter');
         }
 
-        // An empty value is a value.
         const blank = await create({ url: 'https://hooks.example/in', filter: 'region:=""' });
         expect(blank.body.filter).toBe('region:=""');
 
@@ -255,7 +251,6 @@ describe('webhook endpoints API', () => {
             `/api/webhooks/${id}/links/${a.body.id}`
         );
         expect(removed.body.links.map(l => l.slug)).toEqual(['wb']);
-        // Removing the last link leaves it for no links, not every link.
         const empty = await send<WebhookEndpoint>(
             'DELETE',
             `/api/webhooks/${id}/links/${b.body.id}`
@@ -312,12 +307,10 @@ describe('webhook endpoints API', () => {
             { id: direct.body.id, name: 'hooks.example', enabled: true, allLinks: false },
             zapier
         ]);
-        // Chosen directly and by tag: listed once.
         expect(of(b.body.id)).toEqual([
             { id: tagged.body.id, name: 'Launch', enabled: false, allLinks: false },
             zapier
         ]);
-        // Webhooks for every link show under every link.
         expect(of(c.body.id)).toEqual([zapier]);
 
         for (const link of [a, b, c]) await send('DELETE', `/api/links/${link.body.id}`);
@@ -363,13 +356,11 @@ describe('webhook endpoints API', () => {
         expect(await slugs('has:')).toEqual(['sa', 'sb', 'sc']);
         expect(await slugs('has:tracking webhook:')).toEqual(['sa']);
         expect(await slugs('-has:tracking has:webhook')).toEqual(['sb']);
-        // A webhook for every link gives every link a webhook.
         const every = await create({ url: 'https://zap.example/every', description: 'Zapier' });
         expect(await slugs('has:webhook')).toEqual(['sa', 'sb', 'sc']);
         expect(await slugs('-has:webhook')).toEqual([]);
         expect(await slugs('webhook:zap')).toEqual(['sa', 'sb', 'sc']);
         await send('DELETE', `/api/webhooks/${every.body.id}`);
-        // One property at a time; := for the whole value.
         expect(await slugs('slug:s')).toEqual(['sa', 'sb', 'sc']);
         expect(await slugs('slug:=SB')).toEqual(['sb']);
         expect(await slugs('destination:c.example')).toEqual(['sc']);
@@ -385,15 +376,11 @@ describe('webhook endpoints API', () => {
         expect(await slugs('tag:=laun')).toEqual([]);
         expect(await slugs('has:tag')).toEqual(['sb']);
         expect(await slugs('-has:tag')).toEqual(['sa', 'sc']);
-        // A field match isn't a match on the other properties.
         expect(await slugs('title:example')).toEqual([]);
-        // Plain words still match slug, destination and title.
         expect(await slugs('b.example')).toEqual(['sb']);
         expect(await slugs('https://c.example')).toEqual(['sc']);
-        // || and brackets combine terms.
         expect(await slugs('slug:=sa || slug:=sc')).toEqual(['sa', 'sc']);
         expect(await slugs('(has:tag || has:tracking) && -slug:=sa')).toEqual(['sb']);
-        // The same field twice is either; url: is destination:.
         expect(await slugs('slug:=sa slug:=sc')).toEqual(['sa', 'sc']);
         expect(await slugs('url:a.example destination:c.example')).toEqual(['sa', 'sc']);
         expect(await slugs('slug:=sa slug:=sc has:tracking')).toEqual(['sa']);
@@ -572,7 +559,6 @@ describe('choosing what to send', () => {
     });
 });
 
-/** The WebhookUrlError message a promise rejects with, or null if it resolves. */
 const refusal = (pending: Promise<unknown>) =>
     pending.then(
         () => null,

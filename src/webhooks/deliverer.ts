@@ -1,5 +1,3 @@
-// Sends the outbox. Events become due, are built from the stored click at send
-// time, and are retried with backoff until they are delivered or give up.
 import type { Database } from 'bun:sqlite';
 
 import { compileSearch, type Condition } from '../analytics/search.ts';
@@ -30,7 +28,6 @@ export const RETRY_DELAYS_MS = [60_000, 300_000, 1_800_000, 7_200_000, 21_600_00
  * out of retries. One failed try proves little when nothing was sent since an old outage.
  */
 export const AUTO_DISABLE_AFTER_MS = 3 * 86_400_000;
-/** Delivered, skipped and failed events are kept this long for the delivery log. */
 export const KEEP_FINISHED_MS = 7 * 86_400_000;
 /** Pending events beyond this are dropped, oldest first, so a dead endpoint can't fill the disk. */
 const MAX_PENDING = 100_000;
@@ -40,11 +37,9 @@ const MAINTENANCE_INTERVAL_MS = 60_000;
 // After a database error, delivery waits this long: an event that was sent but not
 // recorded would otherwise go out again on every tick.
 export const PAUSE_AFTER_ERROR_MS = 60_000;
-/** Events a standard endpoint's worker sends before giving its slot to the next endpoint. */
 export const STANDARD_BATCH = 20;
 /** Events a standard endpoint's worker looks at per turn, sent or not. */
 const MAX_SEEN = 200;
-/** Due events read per Discord message; past 10 they are summarized. */
 const DISCORD_BATCH = 200;
 const MAX_ERROR = 300;
 
@@ -52,10 +47,8 @@ export type WebhookFetch = (url: string, init: RequestInit) => Promise<Response>
 
 interface DelivererOptions {
     shortOrigin: string;
-    /** Discord embeds link to the link's dashboard page. */
     dashOrigin: string;
     abuseMinScore: number;
-    /** Allow URLs on private networks (development). */
     allowPrivate: boolean;
     fetch?: WebhookFetch;
     resolve?: ResolveHost;
@@ -64,15 +57,12 @@ interface DelivererOptions {
     /** Standard endpoints sent to at once, one request each (Discord endpoints get one each). */
     concurrency?: number;
     timeoutMs?: number;
-    /** Pending events kept at most (default MAX_PENDING). */
     maxPending?: number;
-    /** Called after an endpoint is turned off automatically. */
     onDisable?: () => void;
     /** Whether the IP's reputation lookup is still to come; such clicks wait for it. */
     lookupPending?: (ip: string) => boolean;
 }
 
-/** A due event and the endpoint it goes to. */
 interface DueRow {
     id: number;
     type: string;
@@ -106,7 +96,6 @@ interface CompiledFilter {
     invalid: boolean;
 }
 
-/** What one attempt came to. */
 type Outcome =
     | { kind: 'delivered'; status: number }
     | { kind: 'skipped'; reason: string }
@@ -130,13 +119,10 @@ export class WebhookDeliverer {
         Pick<DelivererOptions, 'resolve' | 'onDisable'>;
     readonly #readClick: ClickReader;
     readonly #lookupPending: (ip: string) => boolean;
-    /** Standard endpoints with an event being sent, by endpoint id. */
     readonly #inFlight = new Map<number, Promise<void>>();
-    /** Discord endpoints with a message being sent, by endpoint id. */
     readonly #discordBusy = new Map<number, Promise<void>>();
     /** Earliest time for each Discord destination, keyed by endpoint ID and webhook credentials. */
     readonly #discordNext = new Map<string, number>();
-    /** Compiled endpoint filters, by query. */
     readonly #filters = new Map<string, CompiledFilter>();
     #timer: ReturnType<typeof setInterval> | null = null;
     #stopping = false;
@@ -192,10 +178,6 @@ export class WebhookDeliverer {
         }
     }
 
-    /**
-     * A delivery round failed (e.g. the database can't be written); a tick a minute
-     * on tries again.
-     */
     #failed(error: unknown): void {
         this.#pausedUntil = this.#opts.now() + PAUSE_AFTER_ERROR_MS;
         console.error('[webhooks] delivery failed, retrying in a minute', error);
@@ -241,7 +223,6 @@ export class WebhookDeliverer {
         }
     }
 
-    /** Enabled endpoints of this kind with events due, the longest-waiting first. */
     #dueEndpoints(kind: WebhookKind, now: number): DueEndpoint[] {
         // Seek each enabled endpoint's due range in the pending index.
         return this.#db
@@ -255,7 +236,6 @@ export class WebhookDeliverer {
             .all(now, kind);
     }
 
-    /** One batch per Discord endpoint that has due events, isn't busy and isn't paced. */
     #startDiscord(now: number): Promise<void>[] {
         for (const [key, dueAt] of this.#discordNext) {
             if (dueAt <= now) this.#discordNext.delete(key);
@@ -284,7 +264,6 @@ export class WebhookDeliverer {
         );
     }
 
-    /** Prunes old finished events and caps the pending ones. */
     maintain(now = this.#opts.now()): void {
         this.#lastMaintenance = now;
         this.#db
@@ -339,9 +318,8 @@ export class WebhookDeliverer {
     }
 
     /**
-     * Sends a Discord endpoint's due events as one message: test events on their
-     * own, clicks and site events batched (summarized past 10). Paced by DISCORD_INTERVAL_MS and
-     * Discord's rate-limit headers; a 429 waits without counting as an attempt.
+     * Paced by DISCORD_INTERVAL_MS and Discord's rate-limit headers; a 429 waits without counting as
+     * an attempt.
      */
     async #discordBatch(endpointId: number, url: string): Promise<void> {
         // DNS can outlast an endpoint edit. Read pending events and subscriptions after it
@@ -422,7 +400,6 @@ export class WebhookDeliverer {
         return endpoint !== null && key(endpoint.url) === key(row.url);
     }
 
-    /** The event to send, why not to send it, or when it will be ready. */
     #build(row: DueRow, now: number): WebhookEvent | { reason: string } | { dueAt: number } {
         if (row.type === 'webhook.test') return testEvent(now, row.clicks === 1);
         if (row.click_id === null) return { reason: 'No click' };
@@ -460,7 +437,6 @@ export class WebhookDeliverer {
             // A filter added after the click was queued still waits for late verdicts.
             const settled = row.created_at + SETTLE_DELAY_MS;
             if (settled > now) return { dueAt: settled };
-            // Wait for the verdicts the filter reads, then check it.
             if (filter.lookup) {
                 const lookupAt = lookupVerdictAt(click, this.#lookupPending, now);
                 if (lookupAt !== null) return { dueAt: lookupAt };
@@ -484,7 +460,6 @@ export class WebhookDeliverer {
         return siteEvent ? siteEventEvent(siteEvent, view, opts) : linkClickedEvent(view, opts);
     }
 
-    /** Whether the endpoint is (still) for site events with this name. */
     #wantsEvent(row: DueRow, name: string): boolean {
         return (
             this.#db
@@ -496,7 +471,6 @@ export class WebhookDeliverer {
         );
     }
 
-    /** An endpoint's filter, compiled once per query. */
     #filter(query: string): CompiledFilter {
         let filter = this.#filters.get(query);
         if (!filter) {
@@ -524,7 +498,6 @@ export class WebhookDeliverer {
         return filter;
     }
 
-    /** Whether the click matches a compiled filter. */
     #matches(clickId: number, condition: Condition | null): boolean {
         if (condition === null) return true;
         return (
@@ -681,7 +654,6 @@ export class WebhookDeliverer {
     }
 }
 
-/** Marks an endpoint's pending events skipped (it was turned off or deleted). */
 export function skipPending(db: Database, endpointId: number, reason: string, now: number): void {
     db.query(
         `UPDATE webhook_events SET status = 'skipped', last_error = ?, finished_at = ?

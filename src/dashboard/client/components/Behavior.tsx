@@ -6,7 +6,6 @@ import { formatCount, formatSeconds, hostOf, plural } from '../format.ts';
 import { Campaigns } from './Campaigns.tsx';
 import { exactTerm } from './SearchBox.tsx';
 
-/** What the page's search does with a term, and whether it's already in it. */
 interface TermSearch {
     toggle: (term: string, reverse: boolean) => void;
     has: (term: string) => boolean;
@@ -19,7 +18,6 @@ interface Row {
     /** Bar length, 0-1. */
     share: number;
     value: string;
-    /** The search term a click toggles; the row isn't a button without one. */
     term?: string;
 }
 
@@ -153,7 +151,6 @@ function Checkout({ funnel }: { funnel: CheckoutFunnel }) {
     );
 }
 
-/** What visitors did on a site: the checkout funnel, time on pages and events. */
 export function BehaviorPanels({ data, search }: { data: BehaviorResponse; search: TermSearch }) {
     const slowest = Math.max(1, ...data.pages.map(p => p.avgEngagedMs));
     return (

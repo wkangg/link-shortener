@@ -76,7 +76,6 @@ afterAll(async () => {
     await t.close();
 });
 
-/** Runs a test in its own browser page. Fails on uncaught page errors too. */
 async function withPage(
     name: string,
     run: (page: Page) => Promise<void>,
@@ -107,7 +106,6 @@ async function withPage(
         console.error(
             `Page: ${page.url()}\nScreenshot and trace (those that could be saved): ${file}.{png,zip}`
         );
-        // Often the cause of the failure above.
         if (errors.length > 0) console.error(`Uncaught page errors:\n${errors.join('\n')}`);
         throw error;
     } finally {
@@ -128,7 +126,6 @@ interface Report {
     page: string | null;
 }
 
-/** What `sql` finds for the link, once the browser's reports have arrived and `done` accepts it. */
 async function reported<Row>(link: Link, sql: string, done: (rows: Row[]) => boolean) {
     const deadline = Date.now() + 10_000;
     for (;;) {
@@ -141,7 +138,6 @@ async function reported<Row>(link: Link, sql: string, done: (rows: Row[]) => boo
     }
 }
 
-/** The link's only click, once the browser's report for it has arrived. */
 async function reportFor(link: Link): Promise<Report> {
     const [report] = await reported<Report>(
         link,
@@ -508,7 +504,6 @@ describe('dashboard keyboard focus', () => {
                 await page.mouse.up();
                 expect(await title.inputValue()).toBe('Unsaved');
 
-                // A click that starts outside still closes it.
                 await page.mouse.click(5, 5);
                 await dialog.waitFor({ state: 'detached' });
             },
@@ -630,7 +625,6 @@ describe('dashboard keyboard focus', () => {
                 await page.waitForFunction(`document.querySelectorAll('.link-row').length === 2`);
                 await removeFirst(1);
                 expect(await focused(page)).toContain('/gone-b details');
-                // None left: the page's heading.
                 await removeFirst(0);
                 expect(await focused(page)).toBe('Links');
             },

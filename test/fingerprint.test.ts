@@ -34,7 +34,6 @@ describe('computeFingerprint', () => {
         const legacy = Bun.hash([CHROME_WIN, 'en-US', 'UTC', '', '', '', '', ''].join('')).toString(
             36
         );
-        // The order the parts are given in doesn't matter.
         const headersOnly = { timezone: 'UTC', language: 'en-US', ua: CHROME_WIN };
         expect(computeFingerprint(headersOnly)).toBe(legacy);
         const fonts = computeFingerprint({ ...headersOnly, fonts: '0110' });

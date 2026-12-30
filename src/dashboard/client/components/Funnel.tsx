@@ -8,17 +8,13 @@ import { useApi } from '../useApi.ts';
 
 const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumSignificantDigits: 3 });
 
-/** "12.5%"; a dash when there was nobody to convert. */
 const share = (count: number, of: number) => (of === 0 ? '–' : percent.format(count / of));
 
 interface FunnelTableProps {
     /** Undefined when it couldn't be loaded: the steps can still be changed. */
     data: FunnelResponse | undefined;
-    /** Event names to choose from. */
     names: string[];
-    /** The steps picked, which `data` may still be loading for. */
     steps: string[];
-    /** The numbers are for earlier filters or steps. */
     stale?: boolean;
     onChange: (steps: string[]) => void;
 }
@@ -148,14 +144,12 @@ export function FunnelTable({
 }
 
 interface FunnelProps {
-    /** Stats query params without the steps. */
     params: URLSearchParams;
     refreshKey: string;
     /** useApi `keep` name while the filters are at their defaults. */
     keep?: string;
 }
 
-/** How many sessions did a sequence of events the user picks, and where the rest stopped. */
 export function Funnel({ params, refreshKey, keep }: FunnelProps) {
     const [steps, setSteps] = useState<string[]>([]);
     const query = new URLSearchParams(params);

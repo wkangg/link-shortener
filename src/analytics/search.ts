@@ -1,23 +1,7 @@
 /**
- * Click search: a small query language over every stored click property.
- *
- *   firefox                  any text field contains "firefox"
- *   "san francisco"          quoted phrase
- *   isp:comcast ip:203.0.    a field contains the value
- *   ip:=203.0.113.5          a field is exactly the value (case-insensitive)
- *   ram:>=8 battery:<20      numeric comparisons (=, >, >=, <, <=)
- *   is:bot is:datacenter     flags (also is:vpn, is:scraper, is:abusive, is:qr, is:pixel, ...)
- *   has:gpu                  the field is set
- *   query.ref:=twitter       a query parameter (`?ref=twitter`)
- *   -os:windows -is:bot      a leading `-` negates any term
- *   os:ios os:android        the same field twice: either (see `implicitRun`)
- *   os:ios || isp:rogers     either side matches
- *   os:ios && os:android     both, even on the same field
- *   (a || b) c, -(a b)       brackets group
- *
- * Other terms are AND-ed, and AND binds tighter than `||`. Mentioning `is:bot`,
- * `is:datacenter`, `is:scraper`, `is:vpn` or `is:abusive` (negated or not) takes over
- * from the default that hides or shows them.
+ * docs/analytics.md explains the syntax. AND binds tighter than `||`. Mentioning `is:bot`,
+ * `is:datacenter`, `is:scraper`, `is:vpn` or `is:abusive`, even negated, takes over from the
+ * default that hides or shows them.
  */
 
 import { SEARCH_FLAGS } from '../shared/search.ts';
@@ -30,10 +14,8 @@ export interface Condition {
     params: Param[];
 }
 
-/** Defaults a search can take over (see `whereClause`). */
 type SearchOverride = 'bots' | 'dc' | 'abusive' | 'scrapers' | 'vpn';
 
-/** The `is:` flag that takes over each default. */
 const FLAG_OVERRIDES: Partial<Record<string, SearchOverride>> = {
     bot: 'bots',
     dc: 'dc',
@@ -49,7 +31,6 @@ interface CompiledSearch {
     excludes: SearchOverride[];
 }
 
-/** Text fields: `name:value` matches when any of the columns contains the value. */
 const TEXT_FIELDS: Record<string, readonly string[]> = {
     ip: ['c.ip'],
     isp: ['c.isp'],
@@ -102,7 +83,6 @@ function lookup<T>(table: Record<string, T>, key: string): T | undefined {
     return Object.hasOwn(table, key) ? table[key] : undefined;
 }
 
-/** Other names for click search fields and flags. */
 const ALIASES: Record<string, string> = {
     hostname: 'host',
     ref: 'referrer',
@@ -127,7 +107,6 @@ function resolveAlias(name: string): string {
     return lookup(ALIASES, name) ?? name;
 }
 
-/** A field name: a plain one, or `query.<key>` for one query parameter. */
 const FIELD = String.raw`(?:query|param)\.[\w.~-]+|[a-z_]+`;
 const UNFINISHED_RE = new RegExp(String.raw`^(?:${FIELD}):=?$`, 'i');
 const MAX_PARAM_KEY = 64;
@@ -151,7 +130,6 @@ export interface Term {
     quoted?: true;
 }
 
-/** `-(` opens a negated group. */
 interface Operator {
     op: '(' | '-(' | ')' | '||' | '&&';
 }
@@ -258,9 +236,7 @@ function joined(kind: 'and' | 'or', nodes: SearchNode[]): SearchNode | null {
     return nodes.length > 1 ? { kind, nodes } : (nodes[0] ?? null);
 }
 
-/** How a search's fields read: what `parseSearch` needs to group terms like the compiler. */
 export interface SearchDialect {
-    /** Other names for fields, mapped to their usual name. */
     aliases?: Record<string, string>;
     /** Numeric fields (by usual name), where `<` and `>` start a comparison. */
     ranges?: ReadonlySet<string>;
@@ -272,9 +248,8 @@ export interface SearchDialect {
 }
 
 /**
- * What a term is OR-ed with when only spaces separate them: terms on the same known
- * field (`country:=CA country:=US`), aliases included. Null for terms that are always
- * AND-ed: free text, negations (`-os:a -os:b` excludes both), ranges on numeric fields
+ * What a term is OR-ed with when only spaces separate them, or null when it's always AND-ed:
+ * free text, negations (`-os:a -os:b` excludes both), ranges on numeric fields
  * (`ram:>=4 ram:<16`), and `is:`/`has:`, whose flags are independent.
  */
 function implicitKey(term: Term, { aliases = {}, ranges, fields }: SearchDialect): string | null {
@@ -288,13 +263,11 @@ function implicitKey(term: Term, { aliases = {}, ranges, fields }: SearchDialect
     return name;
 }
 
-/** A space-separated item, with its `implicitKey` (null for a bracketed group). */
 interface RunItem {
     node: SearchNode;
     key: string | null;
 }
 
-/** Space-separated items: those with the same key OR-ed, then everything AND-ed. */
 function implicitRun(items: RunItem[]): SearchNode | null {
     const groups: SearchNode[][] = [];
     const byKey = new Map<string, SearchNode[]>();
@@ -370,14 +343,12 @@ export function parseSearch(q: string, dialect: SearchDialect = {}): SearchNode 
     return tree;
 }
 
-/** A value as typed: quoted (quotes and backslashes escaped) when a bare value couldn't hold it. */
 export function quoteValue(value: string): string {
     return value === '' || /[\s"()|&]/.test(value)
         ? `"${value.replaceAll(/["\\]/g, String.raw`\$&`)}"`
         : value;
 }
 
-/** A term as it would be typed. */
 function termText({ field, value }: Term): string {
     const eq = value.startsWith('=') ? '=' : '';
     const text = `${field ? `${field}:` : ''}${eq}${quoteValue(value.slice(eq.length))}`;
@@ -388,10 +359,6 @@ function termText({ field, value }: Term): string {
     return same && term.field === null && !isUnfinished(term) ? text : `"${text}"`;
 }
 
-/**
- * How a parsed search reads, with AND, OR and NOT spelled out and every group
- * bracketed: `country:=CA country:=US is:qr` is `(country:=CA OR country:=US) AND is:qr`.
- */
 export function describeSearch(node: SearchNode, nested = false): string {
     if (node.kind === 'term')
         return node.term.negate ? `NOT ${termText(node.term)}` : termText(node.term);
@@ -402,7 +369,6 @@ export function describeSearch(node: SearchNode, nested = false): string {
     return nested ? `(${text})` : text;
 }
 
-/** How the click search's fields read. */
 export const CLICK_DIALECT: SearchDialect = {
     aliases: ALIASES,
     ranges: new Set(Object.keys(NUMBER_FIELDS))
@@ -413,7 +379,6 @@ function not(c: Condition): Condition {
     return { sql: `NOT COALESCE(${c.sql}, 0)`, params: c.params };
 }
 
-/** One SQL condition for a parsed search, compiling each term with `compileTerm`. */
 export function compileTree(node: SearchNode, compileTerm: (term: Term) => Condition): Condition {
     if (node.kind === 'term') {
         const c = compileTerm(node.term);
@@ -431,7 +396,6 @@ function looksLikeText(field: string, value: string): boolean {
     return value.startsWith('//') || (/^[\da-f]{1,4}$/i.test(field) && /^[\da-f:.]*$/i.test(value));
 }
 
-/** `%value%` for LIKE … ESCAPE '\', with the value's own wildcards made literal. */
 export function likePattern(value: string): string {
     return `%${value.replaceAll(/[\\%_]/g, ch => `\\${ch}`)}%`;
 }
@@ -444,7 +408,6 @@ function containsAny(columns: readonly string[], value: string): Condition {
     };
 }
 
-/** `=value`: the column is exactly the value, ignoring case. */
 function equalsAny(columns: readonly string[], value: string): Condition {
     return {
         sql: `(${columns.map(c => `${c} = ? COLLATE NOCASE`).join(' OR ')})`,
@@ -509,7 +472,6 @@ function flagCondition(
     }
 }
 
-/** `query.<key>:value`: a value of the click's `?key=` contains the value, or is it with `=`. */
 function paramCondition(key: string, value: string): Condition {
     if (key.length > MAX_PARAM_KEY) throw new BadQueryError('Query parameter name is too long');
     const path = `$."${key}"`;
@@ -545,7 +507,6 @@ function termCondition(
     overrides: Set<SearchOverride>
 ): Condition {
     if (term.field === null) {
-        // Every text column, plus the link's slug.
         const text = containsAny(ALL_TEXT, term.value);
         return {
             sql: `(${text.sql} OR ${SLUG_LIKE})`,
@@ -593,7 +554,6 @@ function isUnfinished(term: Term): boolean {
     return term.field === null && !term.quoted && UNFINISHED_RE.test(term.value);
 }
 
-/** Compiles a search into one SQL condition over `clicks c`. */
 export function compileSearch(q: string, abuseMinScore: number): CompiledSearch {
     const overrides = new Set<SearchOverride>();
     const tree = parseSearch(q, CLICK_DIALECT);
@@ -604,9 +564,8 @@ export function compileSearch(q: string, abuseMinScore: number): CompiledSearch 
 }
 
 /**
- * A webhook filter as saved. Throws a
- * BadQueryError for one the search can't run, or with a field still waiting for its
- * value (`region:`), which the live search skips but a saved filter would send everything for.
+ * Throws a BadQueryError for a field still waiting for its value (`region:`), which the live
+ * search skips but a saved filter would send everything for.
  */
 export function savedFilter(q: string): string {
     for (const m of q.matchAll(TOKEN_RE)) {
@@ -660,7 +619,6 @@ function rulesOut(node: SearchNode, flag: SearchOverride, negated = false): bool
         : node.nodes.some(n => rulesOut(n, flag, negated));
 }
 
-/** Fields whose suggestions come from a different column than the first one they search. */
 const SUGGEST_COLUMNS: Record<string, string> = {
     link: 'l.slug',
     referrer: 'c.referrer_host'

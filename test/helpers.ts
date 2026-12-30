@@ -66,12 +66,10 @@ export function testApp(
             headers: { 'accept-language': 'en-US', ...headers }
         });
 
-    /** Status code of a dashboard request. */
     const status = async (path: string, init?: RequestInit) => {
         const res = await api(path, init);
         return res.status;
     };
-    /** Parsed JSON body of a dashboard GET. */
     const get = async <T>(path: string): Promise<T> => {
         const res = await api(path);
         return (await res.json()) as T;
@@ -92,7 +90,6 @@ export function testApp(
     };
 }
 
-/** A click as the redirect server records it, with defaults for everything not given. */
 export function rawClick(fields: Partial<RawClick>): RawClick {
     return {
         linkId: 1,
@@ -122,7 +119,6 @@ export function rawClick(fields: Partial<RawClick>): RawClick {
     };
 }
 
-/** Adds link 1, for clicks to belong to. */
 export function addLink(db: Database): void {
     db.run(
         "INSERT INTO links (id, slug, url, created_at, updated_at) VALUES (1, 'a', 'https://a.com', 0, 0)"

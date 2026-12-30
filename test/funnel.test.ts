@@ -35,7 +35,6 @@ function view(
 
 const report = (steps: string[], overrides: Partial<StatsQuery> = {}) =>
     stats.funnel({ link: 1, from: 0, to: 100, tz: 0, ...overrides }, steps);
-/** Sessions that reached each step. */
 const counts = (steps: string[], overrides?: Partial<StatsQuery>) =>
     report(steps, overrides).steps.map(s => s.sessions);
 
@@ -119,7 +118,6 @@ describe('funnel', () => {
         ]);
         expect(counts(['view', 'cart'])).toEqual([2, 1]);
         expect(counts(['cart', 'view'])).toEqual([2, 1]);
-        // One event can't be two steps.
         expect(counts(['view', 'view'])).toEqual([2, 0]);
     });
 
@@ -131,7 +129,6 @@ describe('funnel', () => {
         // Two pixels on one origin share the visitor's session id.
         view('shared', [['view', 1]]);
         view('shared', [['cart', 2]], { link: 2 });
-        // Never reported a session.
         view(null, [['view', 1]]);
         view(null, [['cart', 2]]);
         expect(report(['view', 'cart'])).toMatchObject({
@@ -197,7 +194,6 @@ const render = (data: FunnelResponse, steps = data.steps.map(s => s.name)) =>
     renderToStaticMarkup(
         createElement(FunnelTable, { data, names: data.names, steps, onChange: () => {} })
     );
-/** The text of each step's cells after its picker. */
 const cells = (html: string) =>
     [...html.matchAll(/<\/button><\/div><\/th>(.*?)<\/tr>/g)].map(row =>
         [...(row[1] ?? '').matchAll(/<td>(.*?)<\/td>/g)].map(cell =>

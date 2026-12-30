@@ -15,9 +15,7 @@ import { exactTerm, hasTerm, toggleTerm } from './SearchBox.tsx';
 import { type Tab, TopList } from './TopList.tsx';
 
 const DAY = 86_400_000;
-/** The search applies this long after typing stops. */
 const SEARCH_DELAY_MS = 300;
-/** Open dashboards reload their numbers this often. */
 const REFRESH_MS = 30_000;
 
 const PRESETS = [
@@ -71,7 +69,6 @@ const PANELS: { title: string; tabs: Tab[]; drill?: boolean; linksOnly?: boolean
     { title: 'QR codes vs links', tabs: [{ dim: 'qr', label: 'Opened via' }] }
 ];
 
-/** The search term that narrows to a panel row, e.g. `country:=CA` or `-has:utm_source`. */
 function searchTerm(dim: string, row: TopRow): string {
     if (dim === 'qr') return row.value === 'QR' ? 'is:qr' : '-is:qr';
     // The label is the slug, with the root link as "/".
@@ -86,11 +83,9 @@ function searchTerm(dim: string, row: TopRow): string {
 
 interface AnalyticsProps {
     linkId?: number;
-    /** For a pixel: adds the pages panel, and shows what recorded its views in place of QR codes. */
     pages?: boolean;
 }
 
-/** A site's pages, shown first. */
 const PAGES_PANEL: (typeof PANELS)[number] = {
     title: 'Pages',
     tabs: [{ dim: 'page', label: 'Pages' }]
@@ -111,7 +106,6 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
     const [vpn, setVpn] = useState(true);
     const [abusive, setAbusive] = useState(false);
     const { reputation } = useConfig();
-    // What's in the search box, and the search applied to the page.
     const [text, setText] = useState('');
     const [search, setSearch] = useState('');
     useEffect(() => {
@@ -125,7 +119,6 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
     const addTerm = (term: string, reverse: boolean) =>
         applySearch(toggleTerm(text, term, reverse));
     const rangeSelect = useRef<HTMLSelectElement>(null);
-    // Bumped every 30 s so open dashboards stay current.
     const [now, setNow] = useState(() => Date.now());
 
     useEffect(() => {
@@ -190,7 +183,6 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
     );
 
     const selectRow = (dim: string, row: TopRow, reverse: boolean) => {
-        // Clicking the row again takes its filter back off.
         addTerm(searchTerm(dim, row), reverse);
     };
     const isRowActive = (dim: string, row: TopRow) => hasTerm(text, searchTerm(dim, row));
@@ -373,7 +365,6 @@ interface TotalProps {
     /** Show a dash rather than a 0 that would look like real data. */
     failed: boolean;
     format?: (value: number) => string;
-    /** A rise is shown as bad news. */
     lowerIsBetter?: boolean;
 }
 
@@ -386,11 +377,9 @@ function Total({
     format = formatCount,
     lowerIsBetter = false
 }: TotalProps) {
-    // Counts up from 0 while the first load is in flight.
     const shown = useCountUp(value ?? 0);
     const loaded = value !== undefined && previous !== undefined;
     const pct = loaded ? percentChange(exact ?? value, previous) : null;
-    // Counts to the new change alongside the total, colored by the sign it shows.
     const shownPct = useCountUp(pct ?? 0);
     const isNew = loaded && previous === 0 && value > 0;
     const delta = isNew

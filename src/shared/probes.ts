@@ -3,7 +3,6 @@
 // entry, in this order, so entries are only ever appended: reordering changes
 // every fingerprint and misreads stored clicks.
 
-/** Media types checked with canPlayType / MediaSource, with a readable name. */
 export const CODECS: readonly (readonly [mime: string, label: string])[] = [
     ['video/mp4; codecs="avc1.42E01E"', 'H.264'],
     ['video/mp4; codecs="hev1.1.6.L93.B0"', 'HEVC'],
@@ -27,7 +26,6 @@ export const CODECS: readonly (readonly [mime: string, label: string])[] = [
     ['audio/aac', 'AAC']
 ];
 
-/** Fonts detected by measuring text: a mix of Windows, macOS, Linux and popular installs. */
 export const FONTS: readonly string[] = [
     'Arial Black',
     'Calibri',
@@ -93,13 +91,11 @@ export function codecNames(digits: string | null): string[] | null {
     return CODECS.filter((_, i) => Number(digits[i] ?? 0) > 0).map(([, label]) => label);
 }
 
-/** Fonts the browser reported as installed. */
 export function fontNames(bits: string | null): string[] | null {
     if (bits === null) return null;
     return FONTS.filter((_, i) => bits[i] === '1');
 }
 
-/** Readable browser settings; settings that are off and unremarkable are left out. */
 export function settingNames(bits: string | null): string[] | null {
     if (bits === null) return null;
     const out: string[] = [];

@@ -1,4 +1,3 @@
-// One disposable database, no application config, network, backups or base checkout.
 import type { Database, Statement } from 'bun:sqlite';
 import { rmSync, statfsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -18,13 +17,11 @@ const { values } = parseArgs({
         clicks: { type: 'string', default: '100000' },
         rounds: { type: 'string', default: '5' },
         plans: { type: 'boolean' },
-        // Passed by supervise() to its child process.
         database: { type: 'string' }
     }
 });
 const clicks = Number(values.clicks);
 const rounds = Number(values.rounds);
-/** Checked after each phase; a normal run stays far below it. */
 const MAX_RSS = 2 ** 30;
 const mib = (bytes: number) => (bytes / 2 ** 20).toFixed(1);
 if (!Number.isInteger(clicks) || clicks < 1000 || clicks > 3_000_000)
@@ -205,7 +202,6 @@ async function redirects(db: Database) {
 }
 
 async function run(file: string) {
-    // Refuses a file that already exists.
     writeFileSync(file, '', { flag: 'wx' });
     console.log(
         `Bun ${Bun.version} ${process.platform}/${process.arch}, building ${clicks} clicks`

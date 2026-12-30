@@ -1,4 +1,3 @@
-// A funnel of events chosen in the dashboard: how many sessions did them in that order.
 import type { Database } from 'bun:sqlite';
 
 import type { FunnelResponse } from '../shared/types.ts';

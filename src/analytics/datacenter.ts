@@ -1,47 +1,37 @@
 import type { Database } from 'bun:sqlite';
 
-// Flags clicks whose IP reverse-resolves to a known hosting/datacenter provider.
-// Traffic from these ranges is overwhelmingly bots, scrapers and link scanners
-// wearing a browser-like user agent, so the dashboard hides it by default, the
-// same way it hides declared crawlers.
-//
-// This is a hostname heuristic, not an ASN database: it only fires on clear,
-// well-known provider domains, so it errs toward leaving real visitors visible.
-// Reverse DNS is best-effort (see analytics/hostname.ts), so an unresolved IP is
-// simply never flagged.
+// A hostname heuristic, not an ASN database: it only lists clear, well-known providers, so it
+// errs toward leaving real visitors visible.
 
-// Matched against the end of the reverse-DNS hostname (case-insensitive), so a
-// suffix covers its subdomains too. These are the rDNS suffixes of the large cloud
-// and hosting providers.
 const DATACENTER_SUFFIXES = [
-    'amazonaws.com', // AWS EC2
-    'googleusercontent.com', // Google Cloud
+    'amazonaws.com',
+    'googleusercontent.com',
     '1e100.net', // Google
     'cloudapp.net', // Azure
     'cloudapp.azure.com',
     'azurewebsites.net',
     'digitalocean.com',
-    'linodeusercontent.com', // Linode / Akamai
+    'linodeusercontent.com',
     'linode.com',
     'vultr.com',
     'vultrusercontent.com',
     'choopa.net', // Vultr / Constant
     'constant.com',
-    'ovh.net', // OVH
+    'ovh.net',
     'ovh.ca',
     'ovh.us',
     'ovhcloud.com',
-    'hetzner.com', // Hetzner
+    'hetzner.com',
     'your-server.de',
     'scaleway.com', // Scaleway / Online
     'online.net',
-    'contabo.net', // Contabo
+    'contabo.net',
     'contabo.host',
     'contaboserver.net',
-    'leaseweb.com', // Leaseweb
+    'leaseweb.com',
     'leaseweb.net',
     'hostwinds.com',
-    'oraclecloud.com', // Oracle Cloud
+    'oraclecloud.com',
     'oracle.com',
     'softlayer.com', // IBM Cloud
     'ibm.com',
@@ -53,7 +43,7 @@ const DATACENTER_SUFFIXES = [
     'datacamp.co.uk',
     'servers.com',
     'hostinger.com',
-    'bacloud.info', // Bacloud
+    'bacloud.info',
     'bacloud.com',
     'tzulo.com', // tzulo (often behind VPNs)
     'cloudflare.com' // Cloudflare egress (WARP / proxies)
@@ -68,17 +58,12 @@ const SUFFIX_RE = new RegExp(
 // /24 they sit in rather than an OVH domain, e.g. ns5011203.ip-51-222-254.net.
 const OVH_RE = /(?:^|\.)ip-\d{1,3}-\d{1,3}-\d{1,3}\.(?:net|eu|us)$/i;
 
-/** True when the reverse-DNS hostname belongs to a hosting/datacenter provider. */
 export function isDatacenterHostname(hostname: string): boolean {
     const host = hostname.replace(/\.$/, '');
     return SUFFIX_RE.test(host) || OVH_RE.test(host);
 }
 
-/**
- * Flags clicks whose stored hostname is a datacenter's but that aren't flagged yet:
- * clicks recorded before this check existed, or before a provider was added to the
- * list. Runs at startup. Counts all clicks sharing a matched hostname.
- */
+/** Catches clicks recorded before this check existed, or before a provider was listed. */
 export function backfillDatacenterHostnames(db: Database): number {
     const hostnames = db
         .query<{ hostname: string }, []>(

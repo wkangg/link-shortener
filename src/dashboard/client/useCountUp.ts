@@ -2,10 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 
 import { animate, useReducedMotion } from './motion.ts';
 
-/**
- * Eases a displayed number from its last value to `target` whenever `target` changes,
- * starting from 0 the first time. Jumps straight there with reduced motion on.
- */
 export function useCountUp(target: number): number {
     const reduce = useReducedMotion();
     const [shown, setShown] = useState(0);

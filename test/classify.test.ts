@@ -99,7 +99,6 @@ describe('VpnLists', () => {
         expect(await lists.refresh()).toBe(true);
         expect(fetched).toHaveLength(2);
         expect(lists.lookup('171.25.193.25')).toBe('Tor');
-        // Apple's ranges win over the WARP block they sit in.
         expect(lists.lookup('104.28.0.7')).toBe('iCloud Private Relay');
         expect(lists.lookup('104.28.1.7')).toBe('Cloudflare WARP');
         expect(lists.lookup('2a09:bac1::5')).toBe('Cloudflare WARP');
@@ -107,7 +106,6 @@ describe('VpnLists', () => {
         // The line without commas is skipped, neither read as a /2 nor as written.
         expect(lists.lookup('172.224.226.1')).toBeNull();
 
-        // Fresh lists aren't fetched again, and a restart reads them from the database.
         expect(await lists.refresh()).toBe(false);
         expect(fetched).toHaveLength(2);
         const again = new VpnLists(db, { fetchText: null });
@@ -168,7 +166,6 @@ describe('VpnLists', () => {
         });
         let calls = 0;
         try {
-            // The first reclassify never finishes.
             lists.start(() => {
                 calls++;
                 return new Promise(() => {});
@@ -203,7 +200,6 @@ describe('VpnLists', () => {
             jest.advanceTimersByTime(3_600_000);
             await settle();
             expect(calls).toBe(2);
-            // It worked that time, so a fresh hour doesn't reclassify again.
             jest.advanceTimersByTime(3_600_000);
             await settle();
             expect(calls).toBe(2);
@@ -298,7 +294,6 @@ describe('ClickClassifier', () => {
             lookup: ip => (ip === '5.5.5.5' ? 'Tor' : null),
             now: () => NOW
         });
-        // The background form, taking turns with other work, does the same.
         expect(await classifier.allInTurns()).toBe(3);
         expect(classifier.all()).toBe(0);
 

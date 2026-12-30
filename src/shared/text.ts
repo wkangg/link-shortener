@@ -3,12 +3,8 @@ const ASCII_END = 128;
 const LATIN1_END = 256;
 
 /**
- * Undoes UTF-8 read as Latin-1 ("MontrÃ©al" → "Montréal").
- *
- * Cloudflare sends visitor-location headers (cf-ipcity, cf-region) as raw UTF-8
- * bytes, and HTTP header values are read one byte per character. If the string
- * is all single-byte characters and those bytes are valid UTF-8, decode them;
- * otherwise return it unchanged, so already-correct text is left alone.
+ * Cloudflare sends visitor-location headers as raw UTF-8, and header values are read one byte per
+ * character ("MontrÃ©al"). Anything else is returned unchanged.
  */
 export function fixUtf8ReadAsLatin1(value: string): string {
     let high = false;

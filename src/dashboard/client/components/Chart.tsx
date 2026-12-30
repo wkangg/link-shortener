@@ -29,7 +29,6 @@ const darkScheme = mediaQuery('(prefers-color-scheme: dark)');
 /** The longest span charted in hours (the server's cutoff), in seconds. */
 const HOURLY_SPAN_S = 3 * 86_400;
 
-/** A drag narrower than this (CSS pixels) is a click, not a zoom. */
 const MIN_DRAG_PX = 4;
 
 const hourFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric' });
@@ -49,14 +48,8 @@ const tooltipDay = new Intl.DateTimeFormat(undefined, {
 });
 
 /**
- * Clicks and unique visitors over time, with a crosshair tooltip. Empty until `data`
- * arrives, so the card holds its place while the first request loads, or says why
- * when the request fails.
- *
- * Dragging across the plot zooms into that span and double-clicking zooms back out,
- * both easing like a change of data. The zoom outlasts refreshes and other filter
- * changes while the new data still covers it (see `carryZoom`), but not a change of
- * date range, which shows the whole new range.
+ * The zoom outlasts refreshes and filter changes (see `carryZoom`), but not a change of date
+ * range, which shows the whole new range.
  */
 export function Chart({
     data,
@@ -67,9 +60,7 @@ export function Chart({
 }: {
     data: TimeseriesResponse | undefined;
     error?: Error;
-    /** The selected date range. Changing it drops the zoom once its data arrives. */
     range: string;
-    /** What the first series counts. */
     unit?: 'Clicks' | 'Page views';
     /** Whether `data` is from an earlier request while the current one loads (`useApi`'s `loading`). */
     stale?: boolean;
@@ -78,16 +69,12 @@ export function Chart({
     const tooltip = useRef<HTMLDivElement>(null);
     const dark = useSyncExternalStore(darkScheme.subscribe, darkScheme.matches);
     const reduce = useReducedMotion();
-    // What's on screen now, zoom included, so new data and zooms ease from there.
     const drawn = useRef<ChartSnapshot | null>(null);
     // The span dragged into (null for the whole range), and the data it was fitted to.
     const zoom = useRef<Span | null>(null);
     const zoomedData = useRef<TimeseriesResponse | null>(null);
-    // Set when the date range changes and spent on the first new data that isn't `stale`,
-    // which is the new range's. The old data stays on screen while the new range loads, so
-    // dropping the zoom straight away would zoom out on the old data first; and a response
-    // for the old range that lands just after the change is stale, so it doesn't spend it
-    // either. Nor does a rebuild, which re-renders the same data.
+    // Spent on the first new data that isn't `stale`, which is the new range's. Dropping the zoom
+    // straight away would zoom out on the old data, which stays on screen while the new range loads.
     const rangeChanged = useRef(false);
     const lastRange = useRef(range);
     useEffect(() => {
@@ -102,7 +89,6 @@ export function Chart({
     useEffect(() => {
         staleNow.current = stale;
     }, [stale]);
-    // Eases the plot below to new data, in the current zoom.
     const render = useRef<((data: TimeseriesResponse) => void) | null>(null);
     const hasData = data !== undefined;
 
@@ -136,7 +122,6 @@ export function Chart({
             font
         };
 
-        /** Eases from what's drawn to `next`, in the current zoom. */
         function show(next: TimeseriesResponse) {
             stop?.();
             stop = undefined;
@@ -157,7 +142,6 @@ export function Chart({
             stop = animate(draw);
         }
 
-        /** Zooms into `span` (null for the whole range), easing like new data. */
         function zoomTo(span: Span | null) {
             if (!shown) return;
             zoom.current = span;

@@ -1,17 +1,10 @@
 import Bowser from 'bowser';
 
 /**
- * iPhone/iPad details the generic parser can't give: the real iOS version and,
- * where possible, the model.
- *
- * Safari's user agent only says "iPhone" or "iPad", and since iOS 26 its OS
- * version is frozen at 18_6 (the real version moved to the Safari `Version/`
- * token). In-app browsers (Instagram, Facebook, ...) often add the hardware
- * identifier and real version themselves. Otherwise the model can be narrowed
- * down from the screen size the device-signals page reports.
+ * Since iOS 26, Safari's OS token is frozen at 18_6 and the real version is in `Version/`.
+ * In-app browsers often add the hardware identifier and real version themselves.
  */
 
-/** Hardware identifiers, as in-app browsers report them. iPhone 8 onwards. */
 const IPHONE_IDS: Record<string, string> = {
     'iPhone10,1': 'iPhone 8',
     'iPhone10,4': 'iPhone 8',
@@ -102,7 +95,6 @@ const IN_APP_VERSION_RE = /\b(?:iOS (\d+(?:_\d+)*)|FBSV\/(\d+(?:\.\d+)*))/;
 const HARDWARE_ID_RE = /\b(iPhone\d+,\d+|iPad\d+,\d+)\b/;
 const SCREEN_RE = /^(\d+)x(\d+)(?:@([\d.]+))?$/;
 
-/** The iOS/iPadOS version, e.g. "18.6" or "26.0", or null. */
 export function iosVersion(ua: string): string | null {
     const inApp = IN_APP_VERSION_RE.exec(ua);
     if (inApp) return normalize((inApp[1] ?? inApp[2] ?? '').replaceAll('_', '.'));
@@ -114,14 +106,12 @@ export function iosVersion(ua: string): string | null {
     return version ? normalize(version) : null;
 }
 
-/** The model named by an in-app browser's hardware identifier, or null. */
 export function modelFromHardwareId(ua: string): string | null {
     const id = HARDWARE_ID_RE.exec(ua)?.[1];
     if (!id) return null;
     return `Apple ${IPHONE_IDS[id] ?? id}`;
 }
 
-/** iPhone or iPad models matching a reported screen ("390x844@3"), or null. */
 export function modelFromScreen(screen: string, kind: 'iPhone' | 'iPad'): string | null {
     const m = SCREEN_RE.exec(screen);
     if (!m) return null;
@@ -140,11 +130,7 @@ interface AppleRefinement {
     model: string;
 }
 
-/**
- * Sharper details for an Apple mobile click once its browser signals are in,
- * or null when nothing changes. iPads in desktop mode (the default) claim to be
- * a Mac; a touch screen gives them away.
- */
+/** iPads in desktop mode (the default) claim to be a Mac; a touch screen gives them away. */
 export function refineApple(
     click: { ua: string | null; os: string | null; model: string | null },
     signals: { screen: string | null; touchPoints: number | null }
@@ -163,7 +149,6 @@ export function refineApple(
     } else {
         return null;
     }
-    // A hardware identifier is exact; keep it.
     const generic = !click.model || click.model === 'Apple' || click.model === `Apple ${kind}`;
     const model =
         (generic && signals.screen ? modelFromScreen(signals.screen, kind) : null) ??
@@ -171,7 +156,6 @@ export function refineApple(
     return { os: 'iOS', device: kind === 'iPad' ? 'tablet' : 'mobile', osVersion, model };
 }
 
-/** "17" → "17.0", "18.6.0" → "18.6". */
 function normalize(version: string): string | null {
     const parts = version.split('.').filter(Boolean);
     if (parts.length === 0 || parts.some(p => !/^\d+$/.test(p))) return null;

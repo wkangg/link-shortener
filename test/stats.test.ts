@@ -130,7 +130,6 @@ describe('top', () => {
             ['v', 1]
         ]);
         expect(stats.top(q(), 'param:ref').rows.map(r => r.value)).toEqual(['ig', 'tw']);
-        // A bare `?e` keeps its empty value for filtering but gets a visible label.
         expect(stats.top(q(), 'param:e').rows.map(r => [r.value, r.label])).toEqual([
             ['', '(empty)']
         ]);
@@ -278,7 +277,6 @@ describe('datacenter and fingerprint', () => {
             `INSERT INTO clicks (link_id, ts, source, via_qr, is_bot, is_datacenter, fingerprint, visitor_hash, country)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
         );
-        // Two clicks from one device, one from another, one from a datacenter IP.
         ins.run(1, T + HOUR, 'Direct', 0, 0, 0, 'fp1', 'v1', 'CA');
         ins.run(1, T + 2 * HOUR, 'Direct', 0, 0, 0, 'fp1', 'v2', 'CA');
         ins.run(1, T + 3 * HOUR, 'Direct', 0, 0, 0, 'fp2', 'v3', 'US');

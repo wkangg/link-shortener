@@ -18,9 +18,7 @@ interface ToastContextValue {
 
 const ToastContext = createContext<ToastContextValue>({ show: () => {} });
 
-/** Lets an open modal dialog show toasts inside it (see ToastProvider). */
 interface ToastHost {
-    /** Adds the dialog on top; returns the cleanup that removes it. */
     open: (dialog: HTMLElement) => () => void;
     /** Marks the dialog as animating out, which holds toasts back until it's gone. */
     closing: (dialog: HTMLElement) => void;
@@ -70,12 +68,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     );
     const value = useMemo(() => ({ show }), [show]);
 
-    // A modal dialog sits in the browser's top layer and makes the rest of the page inert,
-    // so a toast outside it is hidden behind the backdrop and never announced. (A popover
-    // doesn't help: it draws above the dialog but stays inert.) So while one is open the
-    // toast goes in a second live region inside the topmost dialog. One closing holds the
-    // toast back until it's gone, rather than fading it out with the dialog, and the page's
-    // region stays mounted so a toast moving into it is still a change that gets announced.
+    // A modal dialog makes the rest of the page inert, so a toast outside it would be hidden and
+    // never announced (a popover stays inert too). It goes in a live region inside the topmost
+    // dialog instead. A closing dialog holds the toast back until it's gone, and the page's region
+    // stays mounted so a toast moving into it is announced.
     const [hosts, setHosts] = useState<Host[]>([]);
     const toastHost = useMemo<ToastHost>(
         () => ({
@@ -94,13 +90,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     );
     const top = hosts.at(-1);
 
-    // When the toast changes region, its new region starts out empty for a moment. A
-    // region that turns up (a dialog's) or comes back from inert (the page's, once a
-    // dialog closes) with text already in it may not be announced. Into a dialog it
-    // also waits for the dialog to finish rising in: until then the dialog's transform
-    // would carry the fixed toast with it.
-    // A new object per move, set during render so the toast never reaches the new region
-    // early, and so moving back to an earlier region still waits.
+    // A region that appears, or stops being inert, with text already in it may not be announced, so
+    // it starts out empty. Into a dialog the toast also waits for the opening transform, which would
+    // carry it along. Set during render, as a new object per move, so the toast never arrives early
+    // and moving back still waits.
     const destination = top?.dialog ?? null;
     const [move, setMove] = useState({ to: destination, settled: true });
     if (move.to !== destination) setMove({ to: destination, settled: false });
@@ -140,7 +133,6 @@ function ToastRegion({ children }: { children: ReactNode }) {
 
 export const useToast = () => useContext(ToastContext);
 
-/** Copies text to the clipboard and confirms with a toast. */
 export function useCopy() {
     const toast = useToast();
     return async (text: string, message: string) => {
@@ -153,5 +145,4 @@ export function useCopy() {
     };
 }
 
-/** For `Dialog`: shows toasts inside the dialog while it's open, so they stay above it. */
 export const useToastHost = () => useContext(ToastHostContext);

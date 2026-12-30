@@ -7,7 +7,6 @@ import { BusyButton } from './BusyButton.tsx';
 import { useToast } from './Toast.tsx';
 
 interface CreateBarProps {
-    /** A short link, or a site to track with a script tag. */
     kind: LinkKind;
     shortOrigin: string;
     initialUrl: string;

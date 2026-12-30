@@ -3,13 +3,11 @@ export const whole = new Intl.NumberFormat();
 
 export const formatCount = (n: number) => (n >= 10_000 ? compact.format(n) : whole.format(n));
 
-/** "1 click", "1,234 clicks". */
 export const plural = (n: number, word: string) =>
     `${whole.format(n)} ${word}${n === 1 ? '' : 's'}`;
 
 const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const;
 
-/** "512 B", "1.4 MB" (1 KB = 1024 B). */
 export function formatBytes(n: number): string {
     let unit = 0;
     // From 1023.5 on, it would round to 1024 of this unit.
@@ -20,16 +18,13 @@ export function formatBytes(n: number): string {
     return `${unit === 0 ? n : n.toFixed(n < 10 ? 1 : 0)} ${BYTE_UNITS[unit]}`;
 }
 
-/** Whole-percent change from `previous` to `current`; null when there's nothing to compare with. */
 export const percentChange = (current: number, previous: number): number | null =>
     previous === 0 ? null : Math.round(((current - previous) / previous) * 100);
 
-/** "+12%", "-3%", "0%". */
 export const formatPercent = (pct: number) => `${pct > 0 ? '+' : ''}${pct}%`;
 
 const two = (n: number) => String(n).padStart(2, '0');
 
-/** "45s", "2m 05s", "1h 12m". */
 export function formatSeconds(seconds: number): string {
     const s = Math.round(seconds);
     if (s < 60) return `${s}s`;
@@ -56,7 +51,6 @@ const RELATIVE_UNITS = [
     ['minute', 60_000]
 ] as const;
 
-/** "3 minutes ago", "5 hours ago", "yesterday"; "just now" under a minute. */
 export function formatRelative(ms: number, now = Date.now()): string {
     const diff = ms - now;
     for (const [unit, size] of RELATIVE_UNITS) {
@@ -69,10 +63,8 @@ export function formatRelative(ms: number, now = Date.now()): string {
 export const isExpired = (expiresAt: number | null, now: number) =>
     expiresAt !== null && expiresAt <= now;
 
-/** "s.example" from "https://s.example". */
 export const hostOf = (origin: string) => origin.replace(/^https?:\/\//, '');
 
-/** A tab title that says which page it is, not just the short domain: "Links · s.example". */
 export const pageTitle = (page: string, shortOrigin: string) => `${page} · ${hostOf(shortOrigin)}`;
 
 const regionNames = new Intl.DisplayNames(undefined, { type: 'region' });
@@ -80,7 +72,6 @@ const regionNames = new Intl.DisplayNames(undefined, { type: 'region' });
 /** U+1F1E6, the regional indicator for "A"; flags are two of these. */
 const REGIONAL_INDICATOR_A = 127_462;
 
-/** Flag emoji + country name for an ISO 3166-1 alpha-2 code. */
 export function countryLabel(code: string): string {
     if (!/^[A-Z]{2}$/.test(code)) return code;
     const flag = String.fromCodePoint(
@@ -108,7 +99,6 @@ export function gpuName(renderer: string): string {
     return name || renderer;
 }
 
-/** "1440×900 @2x" from a reported "1440x900@2"; "@1x" is left off. */
 export function screenLabel(screen: string): string {
     const m = /^(\d+)x(\d+)@([\d.]+)$/.exec(screen);
     if (!m) return screen;

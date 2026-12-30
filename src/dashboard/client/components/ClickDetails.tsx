@@ -3,7 +3,6 @@ import type { ReactNode } from 'react';
 import { type ClickHistoryRow, PIXEL_VIA_LABELS, type TraitRecord } from '../../../shared/types.ts';
 import { formatBytes, formatSeconds, gpuName, plural, screenLabel } from '../format.ts';
 
-/** Known layouts by their top letter row; anything else shows its first keys. */
 function layoutName(keys: string): string {
     const row = keys.slice(0, 6).toLowerCase();
     if (row === 'qwerty') return 'QWERTY';
@@ -20,13 +19,11 @@ function text(value: unknown): string | null {
 
 const GAMUTS: Record<string, string> = { srgb: 'sRGB', p3: 'Display P3', rec2020: 'Rec. 2020' };
 
-/** "1440×852 · 24-bit" from "1440x852x24". */
 function usable(display: string): string {
     const [w, h, depth] = display.split('x');
     return `${w}×${h} · ${depth}-bit`;
 }
 
-/** Non-default permissions, or a note that everything is at its default. */
 function permissions(p: TraitRecord): string {
     const changed = Object.entries(p).filter(([, state]) => state !== 'prompt');
     if (changed.length === 0) return 'all at default (ask)';
@@ -37,7 +34,6 @@ function mono(value: string | null) {
     return value && <span className="mono">{value}</span>;
 }
 
-/** Browser settings plus the color scheme, e.g. "dark mode, cookies on, PDF viewer". */
 function settings(c: ClickHistoryRow): string | null {
     const scheme = c.darkMode === null ? [] : [c.darkMode ? 'dark mode' : 'light mode'];
     const all = [...scheme, ...(c.settings ?? [])];
@@ -77,7 +73,6 @@ function precision(value: unknown): string | null {
     return `${bits}-bit mantissa · ±2^${Math.max(Number(min), Number(max))}`;
 }
 
-/** "GMT-05:00" for a zone at a moment; null for an unknown zone. */
 function utcOffset(zone: string, ts: number): string | null {
     try {
         return (
@@ -90,7 +85,6 @@ function utcOffset(zone: string, ts: number): string | null {
     }
 }
 
-/** "420 ms", "3.2 s", "4 min", "2 h". */
 function duration(ms: number): string {
     const abs = Math.abs(ms);
     if (abs < 1000) return `${Math.round(abs)} ms`;
@@ -130,7 +124,6 @@ function describeVendor(vendor: string): string {
     return vendor ? `vendor "${vendor}"` : 'an empty vendor';
 }
 
-/** navigator.vendor each engine reports; null when the browser isn't one we know. */
 function expectedVendor(browser: string | null): string | null {
     if (!browser) return null;
     if (browser.startsWith('Firefox')) return '';
@@ -139,7 +132,6 @@ function expectedVendor(browser: string | null): string | null {
     return null;
 }
 
-/** In-app browsers by their user-agent marker. */
 const IN_APP: [RegExp, string][] = [
     [/FBAN|FBAV|FB_IAB/, 'Facebook'],
     [/Instagram/, 'Instagram'],
@@ -173,7 +165,6 @@ const VISIBILITY: Record<string, string> = {
     prerender: 'prerendered, not yet shown'
 };
 
-/** "1440×900 · 132 px of toolbars" from the outer size and the page's own size. */
 function frame(c: ClickHistoryRow): string | null {
     if (!c.outerSize) return null;
     const [ow, oh] = c.outerSize.split('x').map(Number);
@@ -182,14 +173,12 @@ function frame(c: ClickHistoryRow): string | null {
     return `${ow}×${oh}${toolbars}`;
 }
 
-/** "Brave (user agent says Chrome)", or just the browser when they agree. */
 function realBrowser(c: ClickHistoryRow): string | null {
     if (!c.browserBrand) return null;
     if (c.browser?.startsWith(c.browserBrand)) return c.browserBrand;
     return `${c.browserBrand} (user agent says ${c.browser ?? 'unknown'})`;
 }
 
-/** Webdriver plus any automation leftovers, or "none found". */
 function automation(c: ClickHistoryRow): ReactNode {
     const tells = [...(c.webdriver ? ['webdriver on'] : []), ...(c.automation ?? [])];
     if (tells.length > 0) {
@@ -204,7 +193,6 @@ function automation(c: ClickHistoryRow): ReactNode {
     return c.webdriver === null && c.automation === null ? null : 'none found';
 }
 
-/** "0.005 ms", flagged when coarse enough to mean Tor or resist-fingerprinting. */
 function timer(ms: number): string {
     return ms >= 1 ? `${ms} ms (coarsened: Tor or anti-fingerprinting)` : `${ms} ms`;
 }
@@ -213,7 +201,6 @@ function yesNo(value: boolean | null, yes = 'yes', no = 'no'): string | null {
     return value === null ? null : value ? yes : no;
 }
 
-/** Words that say nothing about which company a network belongs to. */
 const NETWORK_FILLER = new Set([
     'inc',
     'llc',
@@ -251,7 +238,6 @@ const NETWORK_FILLER = new Set([
     'net'
 ]);
 
-/** The distinctive words of a network name: "Comcast Cable Communications, LLC" -> comcast. */
 function networkWords(name: string): Set<string> {
     return new Set(
         name
@@ -261,7 +247,6 @@ function networkWords(name: string): Set<string> {
     );
 }
 
-/** Whether two network names plausibly name the same operator (they share a distinctive word). */
 export function sameNetwork(a: string, b: string): boolean {
     const wa = networkWords(a);
     const wb = networkWords(b);
@@ -337,7 +322,6 @@ export function inconsistencies(c: ClickHistoryRow): string[] {
     return out;
 }
 
-/** "k=v, k=v". */
 function pairs(record: Record<string, string | string[]> | null): string | null {
     if (!record) return null;
     return Object.entries(record)
@@ -345,7 +329,6 @@ function pairs(record: Record<string, string | string[]> | null): string | null 
         .join(', ');
 }
 
-/** "in sync (+1.2 s)" or "4 min ahead". */
 function clock(skew: number): string {
     if (Math.abs(skew) > CLOCK_TOLERANCE_MS) {
         return `${duration(skew)} ${skew > 0 ? 'ahead' : 'behind'}`;
@@ -353,7 +336,6 @@ function clock(skew: number): string {
     return `in sync (${skew >= 0 ? '+' : '−'}${duration(skew)})`;
 }
 
-/** The page's report: "after 420 ms", "none", or null when no page was served. */
 function pageReport(c: ClickHistoryRow): string | null {
     if (c.js === null) return null;
     if (!c.js) return 'none';
@@ -364,7 +346,6 @@ function pageReport(c: ClickHistoryRow): string | null {
 
 type Row = [label: string, value: ReactNode];
 
-/** A titled group of label / value rows; hidden when every value is missing. */
 function Section({ title, rows }: { title: string; rows: Row[] }) {
     const shown = rows.filter(([, value]) => value !== null && value !== undefined && value !== '');
     if (shown.length === 0) return null;
@@ -383,7 +364,6 @@ function Section({ title, rows }: { title: string; rows: Row[] }) {
     );
 }
 
-/** A long list as chips, collapsed under its name and count. */
 function Chips({ label, items }: { label: string; items: string[] | null | undefined }) {
     if (!items || items.length === 0) return null;
     return (
@@ -402,12 +382,10 @@ function Chips({ label, items }: { label: string; items: string[] | null | undef
     );
 }
 
-/** Whether the browser reported anything worth a details panel. */
 export function hasDetails(c: ClickHistoryRow): boolean {
     return [
         // A pixel's view always says what recorded it, if only "Unknown".
         c.kind === 'pixel' || c.via !== null ? true : null,
-        // Server-side, on every click.
         c.asn,
         c.asOrg,
         c.postalCode,
@@ -426,7 +404,6 @@ export function hasDetails(c: ClickHistoryRow): boolean {
     ].some(v => v !== null);
 }
 
-/** Everything the browser reported beyond the summary columns, grouped, under its click. */
 export function ClickDetails({ c }: { c: ClickHistoryRow }) {
     const f = c.mediaFeatures;
     const intl = c.intl;
