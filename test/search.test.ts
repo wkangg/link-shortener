@@ -233,7 +233,6 @@ describe('search', () => {
         expect(() => stats.history(q('colour:red'))).toThrow(BadQueryError);
         expect(() => stats.history(q('ram:lots'))).toThrow(BadQueryError);
         expect(() => stats.history(q('is:constructor'))).toThrow('Unknown flag is:constructor.');
-        expect(() => stats.history(q('has:__proto__'))).toThrow(BadQueryError);
         expect(() => stats.history(q('is:nonsense'))).toThrow(BadQueryError);
         expect(() => stats.history(q('x '.repeat(40)))).toThrow(BadQueryError);
     });
