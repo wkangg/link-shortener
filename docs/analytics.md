@@ -9,6 +9,10 @@
 
 Every link has a QR code, as PNG or SVG with custom colors and error correction. Scans are tracked as their own source.
 
+Set **Style** to **Handwritten words** to draw the code as your own words and small symbols instead of squares. You choose the words, what fills the gaps between them, which symbols appear and how many, the pen and how messy it looks. Your browser remembers the choices. **Draw it again** gives another drawing of the same words.
+
+A handwritten code is harder to scan than a plain one, so test it with a phone at its final size before printing many. If it's slow to scan, move **Neater ↔ easier to scan** to the right, use fewer words or print it larger.
+
 ## Searchable click history
 
 A small query language over every recorded property, with autocomplete for fields, flags and values:

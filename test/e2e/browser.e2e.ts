@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
+import jsQR from 'jsqr';
 import {
     type Browser,
     type BrowserContextOptions,
@@ -178,6 +179,42 @@ describe('dashboard', () => {
             await edited.waitFor({ state: 'detached' });
             const deleted = await t.click('/smoke');
             expect(deleted.status).toBe(404);
+        }));
+
+    test('draws a handwritten QR code that scans, and remembers its options', () =>
+        withPage('qr-handwritten', async page => {
+            await createLink({ slug: 'doodle', url: siteOrigin });
+            await page.goto(`${dashOrigin}/links`);
+            await page.getByRole('button', { name: 'QR', exact: true }).click();
+            const dialog = page.getByRole('dialog');
+            const target = await dialog.getByText('Opens').locator('code').textContent();
+            await dialog.getByLabel('Style').selectOption('handwritten');
+            await dialog.getByLabel('Your words').fill('try me 漢');
+            await dialog.getByText('Can’t handwrite 漢').waitFor();
+            const save = dialog.getByRole('button', { name: 'Download PNG' });
+            const downloading = page.waitForEvent('download');
+            // Waits for the drawing: the button is off until it matches the words.
+            await save.click();
+            const file = await downloading;
+            const bytes = await Bun.file(await file.path()).bytes();
+            const png = `data:image/png;base64,${bytes.toBase64()}`;
+            const { side, pixels } = await page.evaluate(async src => {
+                const img = new Image();
+                img.src = src;
+                await img.decode();
+                const canvas = document.createElement('canvas');
+                canvas.width = canvas.height = img.width;
+                const ctx = canvas.getContext('2d');
+                ctx?.drawImage(img, 0, 0);
+                const data = ctx?.getImageData(0, 0, img.width, img.width).data ?? [];
+                return { side: img.width, pixels: [...data] };
+            }, png);
+            expect(jsQR(new Uint8ClampedArray(pixels), side, side)?.data).toBe(target ?? '');
+
+            await page.reload();
+            await page.getByRole('button', { name: 'QR', exact: true }).click();
+            await dialog.getByLabel('Style').selectOption('handwritten');
+            expect(await dialog.getByLabel('Your words').inputValue()).toBe('try me 漢');
         }));
 
     test('searches click history and removes the filter', () =>
