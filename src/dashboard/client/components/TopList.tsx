@@ -14,13 +14,11 @@ export interface Tab {
 interface TopListProps {
     title: string;
     tabs: Tab[];
-    /** Stats query params without `dim`. */
     params: URLSearchParams;
     refreshKey: string;
     /** useApi `keep` name while the filters are at their defaults. */
     keep?: string;
     onSelect: (dim: string, row: TopRow, reverse: boolean) => void;
-    /** Whether the row's filter is in the search, so clicking it again takes it off. */
     isActive: (dim: string, row: TopRow) => boolean;
     /** For `param`: clicking a key drills into its values instead of filtering. */
     drill?: boolean;
@@ -28,12 +26,10 @@ interface TopListProps {
 
 function rowLabel(dim: string, row: TopRow): string {
     if (dim === 'country' && row.value) return countryLabel(row.value);
-    // Fingerprints are long hashes; a short prefix is enough to tell them apart.
     if (dim === 'fingerprint' && row.value) return row.value.slice(0, 10);
     return row.label;
 }
 
-/** A row's click count, easing to its new value when the filters change. */
 function Count({ value }: { value: number }) {
     return <span className="top-count">{formatCount(useCountUp(value))}</span>;
 }

@@ -1,4 +1,3 @@
-// Webhook endpoints as the dashboard manages them.
 import type { Database } from 'bun:sqlite';
 
 import { BadQueryError } from '../analytics/errors.ts';
@@ -53,10 +52,8 @@ interface EventRow {
     finished_at: number | null;
 }
 
-/** SQL: a `webhook_events` row with the name of its site event. */
 const EVENT_ROW = '*, (SELECT name FROM events WHERE id = site_event_id) AS site_event';
 
-/** A webhook request the dashboard can't carry out (400 or 409). */
 export class WebhookRequestError extends Error {
     readonly status: 400 | 409;
     constructor(message: string, status: 400 | 409 = 400) {
@@ -67,7 +64,6 @@ export class WebhookRequestError extends Error {
 }
 
 interface EndpointRepoOptions {
-    /** Allow URLs on private networks (development). */
     allowPrivate: boolean;
     resolve?: ResolveHost;
     now?: () => number;
@@ -226,7 +222,6 @@ export class EndpointRepo {
         return secret;
     }
 
-    /** Queues a webhook.test event, sent on the deliverer's next tick. */
     sendTest(id: number): WebhookEventRow | null {
         const row = this.#row(id);
         if (!row) return null;
@@ -241,7 +236,6 @@ export class EndpointRepo {
         return event ? toEvent(event) : null;
     }
 
-    /** Recent events for an endpoint, newest first. */
     events(id: number, limit = 50): WebhookEventRow[] | null {
         if (!this.#row(id)) return null;
         return this.#db
@@ -252,7 +246,6 @@ export class EndpointRepo {
             .map(row => toEvent(row));
     }
 
-    /** Sends a finished event again, from scratch. */
     retry(eventId: number): WebhookEventRow | null {
         const event = this.#db
             .query<Pick<EventRow, 'status' | 'endpoint_id'>, [number]>(
@@ -284,7 +277,6 @@ export class EndpointRepo {
         await checkWebhookUrl(url, this.#opts);
     }
 
-    /** Turns one link on or off for an endpoint that isn't for every link. */
     setLink(id: number, linkId: number, on: boolean): WebhookEndpoint | null {
         const row = this.#row(id);
         if (!row) return null;
@@ -313,7 +305,6 @@ export class EndpointRepo {
         return this.get(id);
     }
 
-    /** Throws unless every id is an existing link. */
     #checkLinks(ids: number[]): void {
         if (ids.length === 0) return;
         const found = new Set(
@@ -407,10 +398,8 @@ export class EndpointRepo {
     }
 }
 
-/** A bad filter (400, shown under the field). */
 export class WebhookFilterError extends Error {}
 
-/** The filter to save (null for every click); throws for one the search can't run. */
 function checkFilter(filter: string | null): string | null {
     if (filter === null) return null;
     try {

@@ -1,4 +1,3 @@
-// Consistent online backup of the SQLite database, keeping the newest N copies.
 // Usage: bun run backup   (DB_PATH, BACKUP_DIR default <db dir>/backups, BACKUP_KEEP default 14)
 import { Database } from 'bun:sqlite';
 import { mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
@@ -25,7 +24,6 @@ const sourceStat = statSync(dbPath, { bigint: true });
 // SQLite uses the opened path to locate the WAL on Windows.
 const db = new Database(dbPath, { readonly: true });
 
-// VACUUM INTO writes a compact, consistent copy without blocking redirects.
 try {
     db.run('PRAGMA busy_timeout = 5000');
     mkdirSync(path.resolve(dir), { recursive: true });
@@ -47,7 +45,6 @@ for (const { file } of old) rmSync(file, { force: true });
 
 console.log(`Backed up ${dbPath} to ${target}; removed ${old.length} old backup(s)`);
 
-/** Every file in the backup folder but the live database, whatever that is called. */
 function backupFolder() {
     const backupDir = realpathSync(dir);
     return readdirSync(backupDir, { withFileTypes: true })

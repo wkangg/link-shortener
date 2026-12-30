@@ -41,7 +41,6 @@ let timeout: ReturnType<typeof setTimeout> | undefined;
 let batch: ClickRecord[] = [];
 let inFlight = 0;
 let dropped = 0;
-/** Purchases the writer hasn't answered for, oldest first. */
 const purchases: ((saved: boolean) => void)[] = [];
 let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -58,7 +57,6 @@ function flush() {
     batch = [];
 }
 
-/** Queues a record for the writer. False when it was dropped. */
 function push(record: ClickRecord): boolean {
     if (inFlight + batch.length >= HIGH_WATER && !pressure) {
         pressure = Promise.withResolvers<void>();

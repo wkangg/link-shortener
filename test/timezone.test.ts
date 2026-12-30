@@ -21,7 +21,6 @@ describe('LocalClock', () => {
         );
         expect(clock.offsetAt(FALL_BACK - 1)).toBe(-240);
         expect(clock.offsetAt(FALL_BACK)).toBe(-300);
-        // Local midnight before and after the change.
         expect(clock.utc(Date.UTC(2026, 9, 21))).toBe(Date.UTC(2026, 9, 21, 4));
         expect(clock.utc(Date.UTC(2026, 10, 10))).toBe(Date.UTC(2026, 10, 10, 5));
     });

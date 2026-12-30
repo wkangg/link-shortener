@@ -1,4 +1,3 @@
-// The real app with an isolated database, random ports and external lookups disabled.
 import { startApp } from '../src/app.ts';
 import { loadConfig } from '../src/config.ts';
 import { openDatabase } from '../src/db/client.ts';

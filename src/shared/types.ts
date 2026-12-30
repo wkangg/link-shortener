@@ -7,9 +7,7 @@ export interface ConfigResponse {
     shortOrigin: string;
     dashOrigin: string;
     version: string;
-    /** AbuseIPDB lookups are on (ABUSEIPDB_API_KEY is set). */
     reputation: boolean;
-    /** Abuse score at or above which a click's IP counts as reported. */
     abuseMinScore: number;
 }
 
@@ -18,12 +16,9 @@ export interface DatabaseInfo {
     path: string;
     /** Database pages (including any not yet checkpointed from the WAL), in bytes. */
     sizeBytes: number;
-    /** Write-ahead log file on disk, in bytes. */
     walBytes: number;
-    /** Unused pages that VACUUM would give back, in bytes. */
     freeBytes: number;
     sqliteVersion: string;
-    /** Latest applied migration file. */
     migration: string | null;
     links: number;
     clicks: number;
@@ -68,11 +63,8 @@ export interface Link {
     /** Unix ms, or null for never. */
     expiresAt: number | null;
     archived: boolean;
-    /** Serve a JS page that reports browser-side signals before forwarding. */
     trackDevice: boolean;
-    /** Whether that page prefers speed or complete data. */
     trackMode: TrackMode;
-    /** That page shows nothing, so it looks like the browser is still loading. */
     blankPage: boolean;
     /** Pixels only: the email image records views. */
     emailImage: boolean;
@@ -85,11 +77,9 @@ export type LinkSuggestion = Pick<Link, 'id' | 'slug' | 'title' | 'url'>;
 
 export interface LinkWithStats extends Link {
     clicks: number;
-    /** Unique visitors (distinct visitor hashes). */
     visitors: number;
     /** Clicks per day for the last 7 days, oldest first. */
     spark: number[];
-    /** Webhooks that send something for this link: for every link, chosen for it, or by tag. */
     webhooks: LinkWebhookRef[];
 }
 
@@ -98,7 +88,6 @@ export interface LinkWebhookRef {
     /** The description, or "Discord" / the URL's host. */
     name: string;
     enabled: boolean;
-    /** It's for every link, not chosen for this one. */
     allLinks: boolean;
 }
 
@@ -113,7 +102,6 @@ export interface ApiError {
     issues?: { path: string; message: string }[];
 }
 
-/** Dimensions the analytics API can group by and filter on. */
 export type Dimension =
     | 'link'
     | 'country'
@@ -155,15 +143,11 @@ export interface StatsQuery {
     zone?: string;
     link?: number;
     bots?: boolean;
-    /** Include clicks from datacenter/hosting IPs (hidden by default, like bots). */
     dc?: boolean;
-    /** Include clicks that look automated (hidden by default; see analytics/classify.ts). */
     scrapers?: boolean;
     /** Include clicks through a VPN or relay. Shown unless this is false. */
     vpn?: boolean;
-    /** Include clicks from IPs reported for abuse (hidden by default). */
     abusive?: boolean;
-    /** Search over click properties (see analytics/search.ts). */
     q?: string;
 }
 
@@ -185,7 +169,6 @@ export interface TopRow {
     drillDim?: string;
     /** Raw value used for filtering; null when the click had no value. */
     value: string | null;
-    /** Display label (e.g. the slug for `link`). */
     label: string;
     clicks: number;
     visitors: number;
@@ -205,7 +188,6 @@ export interface SessionTotals {
     bounceRate: number;
 }
 
-/** Sessions that got to each step. */
 export interface CheckoutFunnel {
     sessions: number;
     addedToCart: number;
@@ -233,13 +215,11 @@ export interface CampaignRow {
 export interface EventRow {
     /** The event's name, or its label when asked about one event; null when it had none. */
     value: string | null;
-    /** Where a pressed link leads. */
     url: string | null;
     count: number;
     sessions: number;
 }
 
-/** What visitors did on a site. */
 export interface BehaviorResponse {
     totals: SessionTotals;
     previous: SessionTotals | null;
@@ -254,17 +234,14 @@ export interface BehaviorResponse {
     buttons: EventRow[];
 }
 
-/** How far sessions got through a chosen sequence of events. */
 export interface FunnelResponse {
     /** Event names to choose from, most frequent first. */
     names: string[];
-    /** All sessions, whatever they did. */
     sessions: number;
     /** The chosen events in order, each with the sessions that got at least this far. */
     steps: { name: string; sessions: number }[];
 }
 
-/** One click in the per-request history, newest first. */
 export interface ClickHistoryRow {
     id: number;
     /** Unix ms. */
@@ -279,18 +256,14 @@ export interface ClickHistoryRow {
     country: string | null;
     region: string | null;
     city: string | null;
-    /** Continent code from Cloudflare, e.g. "NA". */
     continent: string | null;
-    /** ISO subdivision code, e.g. "NY". */
     regionCode: string | null;
     postalCode: string | null;
     /** US DMA / metro code. */
     metroCode: string | null;
     /** Cloudflare edge datacenter that served the click, e.g. "EWR". */
     edgeColo: string | null;
-    /** The IP's autonomous system number. */
     asn: number | null;
-    /** The IP's network / AS organization. */
     asOrg: string | null;
     referrer: string | null;
     /** The path of a site's page the view came from; null on short links. */
@@ -310,13 +283,9 @@ export interface ClickHistoryRow {
     osVersion: string | null;
     bot: boolean;
     botName: string | null;
-    /** True when the IP belongs to a hosting/datacenter provider. */
     isDatacenter: boolean;
-    /** The VPN or relay the click came through (e.g. "Tor"), or null. */
     vpn: string | null;
-    /** Why the click looks automated, or null. */
     scraper: string | null;
-    /** Coarse device fingerprint; groups clicks from the same device. */
     fingerprint: string | null;
     /** AbuseIPDB abuse confidence (0-100); null when not checked. */
     abuseScore: number | null;
@@ -325,7 +294,6 @@ export interface ClickHistoryRow {
     deviceModel: string | null;
     language: string | null;
     timezone: string | null;
-    /** Reverse DNS of `ip`. */
     hostname: string | null;
     // Reported by the browser on links with trackDevice; null otherwise.
     screen: string | null;
@@ -337,39 +305,28 @@ export interface ClickHistoryRow {
     gpu: string | null;
     incognito: boolean | null;
     adBlocker: boolean | null;
-    /** The browser prefers a dark color scheme. */
     darkMode: boolean | null;
-    /** WebGL limits, versions and extensions. */
     webgl: TraitRecord | null;
     /** Characters on the letter/punctuation keys in US QWERTY order, e.g. "azertyuiop^$qsdfghjklmù…". */
     keyboard: string | null;
-    /** Locale, calendar, numbering system, hour cycle, sample date and number. */
     intl: TraitRecord | null;
     /** navigator.languages, preferred first. */
     languages: string[] | null;
     /** Hash of a drawn canvas, or "randomized" when the browser adds noise. */
     canvas: string | null;
-    /** Sum of an offline-rendered audio signal. */
     audio: string | null;
-    /** Color gamut, HDR, pointer and hover. */
     mediaFeatures: TraitRecord | null;
     /** Speech synthesis voices, "Name (lang)". */
     voices: string[] | null;
-    /** Newest emoji version the system draws in color. */
     emoji: number | null;
-    /** Hash of Math function results. */
     math: string | null;
-    /** Camera, microphone and speaker counts. */
     mediaDevices: TraitRecord | null;
     /** Permission states, e.g. { notifications: "denied" }. */
     permissions: TraitRecord | null;
-    /** More than one monitor (Chromium only). */
     multiMonitor: boolean | null;
-    /** WebGPU adapter vendor, architecture, device and description. */
     webgpu: TraitRecord | null;
     /** Window inner size, "WxH". */
     viewport: string | null;
-    /** navigator.webdriver: the browser said it's automated. */
     webdriver: boolean | null;
     /** Device-signals page: null = not served, false = no report (yet), true = reported. */
     js: boolean | null;
@@ -378,7 +335,6 @@ export interface ClickHistoryRow {
     utm: Record<string, string> | null;
     /** Other query parameters on the short link; an array when one was repeated. */
     query: Record<string, string | string[]> | null;
-    /** The whole Accept-Language header. */
     acceptLanguage: string | null;
     /** The IP's timezone (CF-Timezone); `timezone` is the browser's once it reports. */
     ipTimezone: string | null;
@@ -406,15 +362,11 @@ export interface ClickHistoryRow {
     /** navigate | reload | back_forward | prerender. */
     navType: string | null;
     hasOpener: boolean | null;
-    /** document.referrer as the page saw it. */
     pageReferrer: string | null;
     /** Brave, DuckDuckGo, Opera or Arc behind a Chrome-like user agent. */
     browserBrand: string | null;
-    /** navigator.platform, e.g. "Win32". */
     navPlatform: string | null;
-    /** navigator.vendor, e.g. "Google Inc.". */
     navVendor: string | null;
-    /** navigator.oscpu (Firefox). */
     oscpu: string | null;
     /** Automation leftovers and headless tells; [] when none were found. */
     automation: string[] | null;
@@ -425,7 +377,6 @@ export interface ClickHistoryRow {
     /** JS heap limit, bytes (Chromium). */
     heapLimit: number | null;
     refreshHz: number | null;
-    /** Windows Hello, Touch ID or Face ID available. */
     biometrics: boolean | null;
     bluetooth: boolean | null;
     /** Default font size, px. */
@@ -441,25 +392,19 @@ export interface ClickHistoryRow {
     longitude: number | null;
     /** GB of RAM as rounded by the browser (Chromium only). */
     memory: number | null;
-    /** Logical CPU cores (navigator.hardwareConcurrency). */
     cpuCores: number | null;
     /** e.g. "Windows 11" (Chromium only). */
     platform: string | null;
     /** Max simultaneous touches; 0 = no touch screen. */
     touchPoints: number | null;
-    /** Full browser version(s) from client hints, e.g. "Google Chrome 130.0.6723.92". */
     browserVersion: string | null;
     /** Usable screen size and color depth, e.g. "1920x1032x24". */
     display: string | null;
-    /** Playable media formats, e.g. ["H.264", "VP9", "Opus (WebM)"]. */
     codecs: string[] | null;
-    /** Detected installed fonts (from a fixed list of common ones). */
     fonts: string[] | null;
-    /** Notable browser settings, e.g. ["cookies on", "Do Not Track"]. */
     settings: string[] | null;
 }
 
-/** A browser-reported trait made of named values, e.g. WebGL limits. */
 export type TraitRecord = Record<string, string | number | boolean | string[]>;
 
 export interface ClickHistoryResponse {
@@ -474,14 +419,12 @@ export interface ClickHistoryResponse {
  */
 export type PixelVia = 'script' | 'email' | 'noscript';
 
-/** How each `via` reads in the dashboard and Discord. */
 export const PIXEL_VIA_LABELS: Record<PixelVia, string> = {
     script: 'Script tag',
     email: 'Email image',
     noscript: 'No-JavaScript image'
 };
 
-/** What the redirect handler records per click. Enriched later, off the hot path. */
 export interface RawClick {
     linkId: number;
     ts: number;
@@ -493,28 +436,19 @@ export interface RawClick {
     country: string;
     region: string;
     city: string;
-    /** CF-IPContinent header, e.g. "NA". */
     continent: string;
-    /** CF-Region-Code header (ISO subdivision), e.g. "NY". */
     regionCode: string;
-    /** CF-Postal-Code header. */
     postalCode: string;
-    /** CF-Metro-Code header (US DMA). */
     metroCode: string;
     /** CF-RAY header; its suffix is the edge datacenter, e.g. "...-EWR". */
     ray: string;
-    /** ASN, from the x-asn header a Cloudflare Worker or Transform Rule sets. */
     asn: string;
-    /** AS organization name, from the x-as-org header a Cloudflare Worker sets. */
     asOrg: string;
     qr: boolean;
     /** Query string from the short URL, without the leading `?` and without `qr`. */
     query: string;
-    /** Accept-Language header. */
     language: string;
-    /** CF-Timezone header. */
     timezone: string;
-    /** CF-IPLatitude / CF-IPLongitude headers. */
     latitude: string;
     longitude: string;
     /** One-time id the device-signals page reports back with; null for plain redirects. */
@@ -541,15 +475,12 @@ export interface ClickSink {
 
 export type WebhookKind = 'standard' | 'discord';
 
-/** A new endpoint's filter: leaves out the traffic the dashboard hides by default. */
 export const DEFAULT_WEBHOOK_FILTER = '-is:bot -is:datacenter -is:scraper -is:abusive';
 
-/** The latest event an endpoint finished, for its status line. */
 export interface WebhookLastEvent {
     status: 'delivered' | 'skipped' | 'failed';
     /** Unix ms. */
     at: number;
-    /** HTTP status of the last attempt. */
     httpStatus: number | null;
     error: string | null;
 }
@@ -561,9 +492,7 @@ export interface WebhookEndpoint {
     url: string;
     description: string | null;
     enabled: boolean;
-    /** Send clicks and page views. */
     clicks: boolean;
-    /** Names of the site events to send. */
     siteEvents: string[];
     /** Every link and site; when false, only `links` and links tagged with one of `tags`. */
     allLinks: boolean;
@@ -575,7 +504,6 @@ export interface WebhookEndpoint {
     includeIp: boolean;
     /** A click search (e.g. `region:ontario`) a click must match to be sent; null for every click. */
     filter: string | null;
-    /** Why it was turned off automatically, if it was. */
     disabledReason: string | null;
     /** Start of the current run of failures (unix ms), or null. */
     failingSince: number | null;
@@ -588,7 +516,6 @@ export interface WebhookEndpoint {
 
 /** Returned once, on create and on rotating the secret. */
 export interface WebhookSecretResponse {
-    /** whsec_… for standard endpoints. */
     secret: string;
 }
 

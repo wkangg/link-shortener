@@ -1,5 +1,4 @@
 @import 'uplot/dist/uPlot.min.css';
-/* The Bricolage, Geist and Geist Mono faces are registered in fonts.ts. */
 
 :root {
     color-scheme: light dark;
@@ -77,7 +76,6 @@ body {
     -webkit-font-smoothing: antialiased;
 }
 
-/* Like the portfolio: links keep the text color and turn orange on hover. */
 a {
     color: inherit;
     text-decoration-color: var(--muted);
@@ -135,8 +133,6 @@ h3 {
 .muted {
     color: var(--muted);
 }
-
-/* ---------- top bar ---------- */
 
 .topbar {
     display: flex;
@@ -206,17 +202,10 @@ h3 {
     view-transition-name: page;
 }
 
+/* router.ts skips view transitions with reduced motion, which `*` above can't reach. */
 /*
- * Changing page (router.ts) runs a view transition: the old page sinks out like a closing
- * dialog, the new one rises in like an opening one, and the nav pill slides to its tab.
- * router.ts skips it with reduced motion, which `*` above can't reach.
- */
-/*
- * The page stays clickable while it animates, so the tabs can be clicked in quick
- * succession; a new page change cuts the running one short (router.ts). Clicks go through
- * the animation to the page underneath, and the root isn't captured, which would otherwise
- * stand in for the whole page and take every click. Without it, everything but the named
- * parts below (the page, nav pill and labels, toasts) just changes in place.
+ * Clicks go through the animation to the page underneath. The root isn't captured: it would
+ * stand in for the whole page and take every click.
  */
 :root {
     view-transition-name: none;
@@ -341,8 +330,6 @@ h3 {
     font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
 }
-
-/* ---------- controls ---------- */
 
 input,
 select,
@@ -534,8 +521,6 @@ input::placeholder {
     padding: 2rem 0;
 }
 
-/* ---------- slugs: the signature element ---------- */
-
 .slug {
     font-family: var(--display);
     font-weight: 700;
@@ -572,7 +557,6 @@ input::placeholder {
     background: transparent;
 }
 
-/* Ring the whole field (host prefix + slug), not just the inner input. */
 .slug-input:has(input:focus-visible) {
     outline: 2px solid var(--accent-text);
     outline-offset: 2px;
@@ -581,8 +565,6 @@ input::placeholder {
 .slug-input input:focus-visible {
     outline: none;
 }
-
-/* ---------- create bar ---------- */
 
 .create-bar {
     display: grid;
@@ -622,8 +604,6 @@ input::placeholder {
     margin: 0;
 }
 
-/* ---------- link list ---------- */
-
 .list-controls {
     display: flex;
     gap: 0.75rem;
@@ -648,7 +628,6 @@ input::placeholder {
     margin-bottom: 1rem;
 }
 
-/* The one chip rule; the read-only chips in click details shrink it (.click-details-chips). */
 .chip {
     display: inline-flex;
     gap: 0.4rem;
@@ -690,7 +669,6 @@ button.chip {
     white-space: nowrap;
 }
 
-/* Filter chips pop in, and fade as they fold away so the chips after them slide over. */
 @media (prefers-reduced-motion: no-preference) {
     .chip-item {
         animation: chip-in 240ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -759,7 +737,6 @@ button.chip {
     outline-offset: -2px;
 }
 
-/* Opens the link's page from anywhere in the row. */
 .row-link {
     position: absolute;
     inset: 0;
@@ -769,7 +746,6 @@ button.chip {
     outline: none;
 }
 
-/* Keep the row's own controls, and text with a title to hover, above the row link. */
 .link-row .slug,
 .link-row .destination,
 .link-row .tag,
@@ -932,8 +908,6 @@ button.tag {
     display: flex;
 }
 
-/* ---------- link detail ---------- */
-
 .link-header {
     display: flex;
     justify-content: space-between;
@@ -952,8 +926,6 @@ button.tag {
     align-items: flex-end;
     gap: 0.5rem;
 }
-
-/* ---------- analytics ---------- */
 
 .filter-bar {
     display: flex;
@@ -1127,7 +1099,6 @@ button.tag {
     box-shadow: var(--shadow);
 }
 
-/* Title, then the tabs on their own row (see .tabs). */
 .panel-header {
     display: flex;
     flex-wrap: wrap;
@@ -1213,7 +1184,6 @@ button.tag {
     text-decoration: underline;
 }
 
-/* Rows that only show a number. */
 .top-row.static {
     cursor: default;
 }
@@ -1349,7 +1319,6 @@ button.tag {
     background: var(--bar);
     border-radius: 8px;
     z-index: 0;
-    /* Bars grow in when a row appears and slide to their new width when the data changes. */
     transition: width 0.6s cubic-bezier(0.33, 1, 0.68, 1);
     animation: top-bar-in 0.6s cubic-bezier(0.33, 1, 0.68, 1);
 }
@@ -1375,8 +1344,6 @@ button.tag {
 .top-count {
     font-variant-numeric: tabular-nums;
 }
-
-/* ---------- click history ---------- */
 
 .history {
     margin-top: 1.25rem;
@@ -1425,7 +1392,6 @@ button.tag {
     opacity: 0.5;
 }
 
-/* How the search is read, shown while the box is hovered. */
 .search-explain {
     display: none;
     position: absolute;
@@ -1676,7 +1642,6 @@ button.tag {
     font-size: 0.78rem;
 }
 
-/* Private / ad blocker badges and the fingerprint, on one wrapping row. */
 .history-tags {
     display: flex;
     flex-wrap: wrap;
@@ -1687,7 +1652,6 @@ button.tag {
     color: var(--muted);
 }
 
-/* The raw user agent, collapsed: the line above already says browser, OS and device. */
 .history-raw {
     margin-top: 0.2rem;
     font-size: 0.78rem;
@@ -1702,7 +1666,6 @@ button.tag {
     overflow-wrap: anywhere;
 }
 
-/* Details toggle in the Device column, and the full-width row it opens under the click. */
 .details-toggle {
     display: block;
     margin-top: 0.2rem;
@@ -1713,7 +1676,6 @@ button.tag {
     cursor: pointer;
 }
 
-/* Every expander is accent-colored: the Details button and all <summary> toggles. */
 .details-toggle,
 summary {
     color: var(--accent-text);
@@ -1831,7 +1793,6 @@ summary::before,
     font-size: 0.75rem;
 }
 
-/* Pager under the click history; wraps under the range on narrow screens. */
 .pager {
     display: flex;
     flex-wrap: wrap;
@@ -1898,7 +1859,6 @@ summary::before,
     color: var(--muted);
 }
 
-/* IP address with its external lookup link (and datacenter badge). */
 .ip-cell {
     display: flex;
     align-items: baseline;
@@ -1906,7 +1866,6 @@ summary::before,
     gap: 0.1rem 0.35rem;
 }
 
-/* The ISP goes on its own line under the address. */
 .ip-cell .history-sub {
     flex-basis: 100%;
 }
@@ -1945,8 +1904,6 @@ button.badge {
     cursor: pointer;
 }
 
-/* ---------- dialogs ---------- */
-
 .dialog {
     width: min(34rem, calc(100vw - 2rem));
     padding: 0;
@@ -1978,7 +1935,6 @@ button.badge {
     padding: 1.4rem 1.6rem 1.6rem;
 }
 
-/* Rises in over a fading backdrop, and sinks out the same way. */
 @media (prefers-reduced-motion: no-preference) {
     /* DIALOG_OPEN_MS in Toast.tsx matches this duration. */
     .dialog[open] {
@@ -2116,8 +2072,6 @@ input[type='color'] {
     cursor: grab;
 }
 
-/* ---------- site install dialog ---------- */
-
 .site-snippet + .site-snippet {
     margin-top: 2rem;
 }
@@ -2135,8 +2089,6 @@ input[type='color'] {
     background: var(--bg);
     font-size: 0.8125rem;
 }
-
-/* ---------- webhooks ---------- */
 
 .webhook-list {
     list-style: none;
@@ -2352,7 +2304,6 @@ input[type='color'] {
     margin: 0;
 }
 
-/* More room above the actions in the webhook dialog than the default button row. */
 .link-webhooks-intro + .button-row.spread,
 .link-webhooks + .button-row.spread {
     margin-top: 1.5rem;
@@ -2363,8 +2314,6 @@ input[type='color'] {
     white-space: normal;
     color: var(--ink);
 }
-
-/* ---------- toast ---------- */
 
 .toast-region {
     position: fixed;
@@ -2419,8 +2368,6 @@ input[type='color'] {
     }
 }
 
-/* ---------- small screens ---------- */
-
 /* All four tabs fit down to 320 px. */
 @media (max-width: 360px) {
     .topbar nav {
@@ -2446,14 +2393,12 @@ input[type='color'] {
         grid-template-columns: 1fr;
     }
 
-    /* Cards keep more of the narrow width for their content. */
     .panel,
     .chart,
     .prose section {
         padding-inline: 1rem;
     }
 
-    /* One column: stats and actions each get their own line under the slug. */
     .link-row {
         grid-template-columns: minmax(0, 1fr);
         gap: 0.75rem;

@@ -60,7 +60,6 @@ export function linkSchemas(shortHost: string) {
     return {
         create: z
             .strictObject({
-                // A pixel is a script tag (and email image) instead of a redirect.
                 kind: z.enum(['link', 'pixel']).optional(),
                 // A short link's destination. A pixel has none; its title is its label.
                 url: urlOrEmpty.optional(),

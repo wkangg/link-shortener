@@ -2,13 +2,7 @@ import type { Database } from 'bun:sqlite';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
-/**
- * Minimal forward-only migrator.
- *
- * Applies every `NNNN_name.sql` file in `dir` that isn't recorded in `_migrations`,
- * in filename order, each inside its own transaction. Migration files are never
- * edited after they've shipped; add a new file instead.
- */
+/** Never edit a migration after it has shipped; add a new file instead. */
 export function migrate(db: Database, dir: string): string[] {
     db.run(`CREATE TABLE IF NOT EXISTS _migrations (
     name       TEXT PRIMARY KEY,

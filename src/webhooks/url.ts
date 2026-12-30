@@ -5,7 +5,6 @@ import { isIP } from 'node:net';
 
 import { isPrivateIp } from '../shared/ip.ts';
 
-/** Every address a hostname resolves to. */
 export type ResolveHost = (hostname: string) => Promise<string[]>;
 
 const resolveHost: ResolveHost = async hostname => {
@@ -15,7 +14,6 @@ const resolveHost: ResolveHost = async hostname => {
 
 export class WebhookUrlError extends Error {}
 
-/** Throws a WebhookUrlError unless `raw` is an http(s) URL without credentials. */
 function parseWebhookUrl(raw: string): URL {
     if (!URL.canParse(raw)) throw new WebhookUrlError('Enter a full http(s) URL');
     const url = new URL(raw);
@@ -39,10 +37,6 @@ export interface WebhookTarget {
     serverName?: string;
 }
 
-/**
- * Throws a WebhookUrlError if the URL is malformed or, unless `allowPrivate`,
- * resolves to an address on a private network.
- */
 export async function checkWebhookUrl(
     raw: string,
     opts: { allowPrivate: boolean; resolve?: ResolveHost }
@@ -51,7 +45,6 @@ export async function checkWebhookUrl(
     if (opts.allowPrivate) return { url: url.href };
     // IPv6 literals keep their brackets in `hostname`.
     const host = url.hostname.replace(/^\[(.*)\]$/, '$1');
-    // An IP address is its own answer; only names are resolved.
     if (isIP(host)) {
         if (isPrivateIp(host)) {
             throw new WebhookUrlError(`${host} points at a private network address`);

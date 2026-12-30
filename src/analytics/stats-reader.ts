@@ -19,18 +19,14 @@ interface Slot {
     worker: Worker;
     /** The query it's answering; a worker takes one at a time. */
     job: Job | null;
-    /** Asked to stop (idle too long, or shutting down); it takes no more queries. */
     retiring: boolean;
     idleTimer: ReturnType<typeof setTimeout> | null;
 }
 
 interface StatsReaderOptions {
     abuseMinScore: number;
-    /** At most this many workers. Defaults to one per spare core, up to 4. */
     workers?: number;
-    /** A worker with nothing to do for this long is stopped, freeing its connection. */
     idleMs?: number;
-    /** The worker script (tests). */
     script?: URL;
 }
 
@@ -38,12 +34,9 @@ interface StatsReaderOptions {
 const defaultWorkers = () => Math.max(1, Math.min(4, availableParallelism() - 1));
 
 /**
- * The dashboard's stats, queried in a few Workers (see stats-worker.ts) so a slow query
- * over many clicks doesn't hold up writes, and a refresh's queries run side by side.
- * Workers start as queries need them and stop after a while with none, since each
- * holds a connection with its own cache. An in-memory database (tests) can't be opened
- * from another thread, so it's queried here. The CSV export stays here too: it reads a
- * page at a time and lets click writes run between pages.
+ * Workers stop after a while idle, since each holds a connection with its own cache. An in-memory
+ * database can't be opened from another thread, so it's queried here. So is the CSV export, which
+ * reads a page at a time and lets click writes run between pages.
  */
 export class StatsReader {
     readonly #stats: Stats;
@@ -52,7 +45,6 @@ export class StatsReader {
     readonly #idleMs: number;
     readonly #script: URL;
     readonly #slots = new Set<Slot>();
-    /** Queries waiting for a free worker, oldest first. */
     readonly #queue: Job[] = [];
     #closed = false;
     #drained: PromiseWithResolvers<void> | null = null;
@@ -67,7 +59,6 @@ export class StatsReader {
         this.#script = opts.script ?? new URL('stats-worker.ts', import.meta.url);
     }
 
-    /** Workers running now (tests). */
     get workers(): number {
         return this.#slots.size;
     }
@@ -103,10 +94,8 @@ export class StatsReader {
     }
 
     /**
-     * The same queries, for a request that may go away: once `signal` aborts, a query
-     * still waiting for a worker is dropped (rejected with the signal's reason) rather
-     * than run. One a worker has started runs to the end; SQLite can't be stopped from
-     * another thread.
+     * Once `signal` aborts, a query still waiting for a worker is rejected rather than run. One a
+     * worker has started runs to the end: SQLite can't be stopped from another thread.
      */
     for(signal: AbortSignal): StatsQueries {
         return {
@@ -148,7 +137,6 @@ export class StatsReader {
         return job.reply.promise as Promise<T>;
     }
 
-    /** Hands waiting queries to idle workers, starting workers up to the pool's size. */
     #pump(): void {
         for (let job = this.#queue[0]; job; job = this.#queue[0]) {
             // Nobody is waiting for it any more (the dashboard moved on, or the tab closed).
@@ -215,7 +203,6 @@ export class StatsReader {
         return slot;
     }
 
-    /** The worker died: fail its query, and let a fresh one take the queries waiting. */
     #lost(slot: Slot, message: string): void {
         if (!this.#slots.has(slot)) return;
         slot.job?.reply.reject(new Error(message));
@@ -224,7 +211,6 @@ export class StatsReader {
         this.#pump();
     }
 
-    /** Asks an idle worker to close its connection; it's removed once it has. */
     #retire(slot: Slot): void {
         if (slot.retiring) return;
         slot.retiring = true;

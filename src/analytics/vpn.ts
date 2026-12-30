@@ -1,13 +1,6 @@
-// VPN and relay address lists, from free public sources:
-//
-//   Tor                   the Tor Project's exit list (refreshed every 6 hours)
-//   iCloud Private Relay  Apple's published egress ranges (refreshed daily)
-//   Cloudflare WARP       not published by Cloudflare; the blocks its consumer WARP
-//                         egress is known to come from are listed below. Apple's list
-//                         is checked first, since Private Relay shares some of them.
-//
-// Fetched lists are merged into sorted ranges and stored in `ip_lists`, so a
-// restart doesn't need the network and a failed fetch keeps the last good copy.
+// Fetched lists are stored in `ip_lists`, so a restart doesn't need the network and a failed
+// fetch keeps the last good copy. Apple's list is checked before WARP's blocks, since Private
+// Relay shares some of them.
 import type { Database } from 'bun:sqlite';
 import { isIP } from 'node:net';
 
@@ -53,7 +46,6 @@ export function parseAddress(ip: string): number | bigint | null {
     return v6;
 }
 
-/** Sorts and merges overlapping or adjacent ranges. */
 function merge<T extends number | bigint>(ranges: Range<T>[], one: T): Range<T>[] {
     ranges.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
     const out: Range<T>[] = [];
@@ -82,7 +74,6 @@ function contains<T extends number | bigint>(ranges: Range<T>[], value: T): bool
     return false;
 }
 
-/** A set of IPv4 and IPv6 ranges with fast membership checks. */
 export class RangeSet {
     readonly #v4: Range<number>[];
     readonly #v6: Range<bigint>[];
@@ -120,7 +111,6 @@ export class RangeSet {
         return new RangeSet(v4, v6);
     }
 
-    /** Reads what `serialize()` wrote. */
     static deserialize(text: string): RangeSet {
         const v4: Range<number>[] = [];
         const v6: Range<bigint>[] = [];
@@ -159,11 +149,9 @@ export class RangeSet {
 
 interface ListSource {
     name: string;
-    /** Shown on the click, e.g. "Tor". */
     label: string;
     url: string;
     maxAgeMs: number;
-    /** Addresses or CIDRs from the downloaded text. */
     entries: (text: string) => string[];
 }
 
@@ -195,7 +183,6 @@ const WARP = {
     ranges: RangeSet.fromCidrs(['104.28.0.0/14', '2a09:bac0::/29'])
 };
 
-/** Every label `lookup` can return. */
 export const LIST_LABELS: ReadonlySet<string> = new Set([
     ...SOURCES.map(source => source.label),
     WARP.label
@@ -217,7 +204,6 @@ interface VpnListsOptions {
     now?: () => number;
 }
 
-/** Answers "is this IP a known VPN or relay exit, and which?" */
 export class VpnLists {
     readonly #fetch: FetchText | null;
     readonly #now: () => number;
@@ -246,7 +232,6 @@ export class VpnLists {
         );
     }
 
-    /** The VPN or relay the IP belongs to (e.g. "Tor"), or null. */
     lookup(ip: string): string | null {
         const address = parseAddress(ip);
         if (address === null) return null;
@@ -285,7 +270,6 @@ export class VpnLists {
         return changed;
     }
 
-    /** Refreshes now and then hourly (each list only when stale); `onChange` runs after a change. */
     start(onChange: () => unknown): void {
         // Set from a change until `onChange` succeeds, so a failed reclassify is retried
         // next hour even though the lists are fresh by then.

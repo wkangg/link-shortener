@@ -19,7 +19,6 @@ import { createLinkLookup } from '../src/redirect/lookup.ts';
 const tmp = mkdtempSync(path.join(tmpdir(), 'shortener-db-'));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
-/** The query plans of the statements prepared while `prepare` runs. */
 function plans(db: Database, prepare: () => unknown): string {
     const query = spyOn(db, 'query');
     prepare();

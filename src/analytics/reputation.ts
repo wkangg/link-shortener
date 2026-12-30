@@ -1,17 +1,10 @@
-// IP reputation from AbuseIPDB (optional, needs ABUSEIPDB_API_KEY). Each public
-// IP is checked once per TTL and the result is cached in `ip_reputation`, then
-// copied onto every click from that IP: the abuse confidence score (clicks at or
-// above ABUSEIPDB_MIN_SCORE are hidden by default) and the ISP. AbuseIPDB's usage
-// type also marks datacenter ranges much more reliably than reverse DNS can.
-//
-// Lookups run in the background, a few at a time, within the daily quota (the
-// free plan allows 1,000 checks a day). The redirect path never waits on them.
+// AbuseIPDB's usage type marks datacenter ranges much more reliably than reverse DNS can. Its
+// free plan allows 1,000 checks a day.
 import type { Database } from 'bun:sqlite';
 
 import type { ClickAnnotator } from './clicks.ts';
 import { isPublicIp } from './hostname.ts';
 
-/** What AbuseIPDB reports for one address. */
 export interface Reputation {
     /** Abuse confidence, 0-100. */
     score: number;
@@ -24,7 +17,6 @@ export interface Reputation {
 
 export type CheckIp = (ip: string) => Promise<Reputation>;
 
-/** Thrown by a CheckIp when the service says to slow down. */
 export class RateLimitedError extends Error {
     readonly retryAt: number;
 
@@ -35,7 +27,6 @@ export class RateLimitedError extends Error {
     }
 }
 
-/** AbuseIPDB usage types that mean "not a person on a home or mobile connection". */
 const DATACENTER_USAGE = [
     'Data Center/Web Hosting/Transit',
     'Content Delivery Network',
@@ -43,9 +34,7 @@ const DATACENTER_USAGE = [
 ];
 
 const DAY = 86_400_000;
-/** How long a result is trusted before the IP is checked again. */
 const TTL_MS = 7 * DAY;
-/** Lookups in flight at once. */
 const CONCURRENCY = 2;
 /** Results this old are forgotten; their clicks already carry the score and ISP. */
 const KEEP_MS = 90 * DAY;
@@ -54,7 +43,6 @@ const MAX_QUEUE = 5000;
 const ERROR_LOG_INTERVAL_MS = 60_000;
 const DATABASE_RETRY_MS = 60_000;
 
-/** AbuseIPDB's /check endpoint, with a timeout. `baseUrl` is for tests. */
 export function createAbuseIpdb(apiKey: string, opts: { baseUrl?: string } = {}): CheckIp {
     const base = opts.baseUrl ?? 'https://api.abuseipdb.com';
     return async ip => {
@@ -74,21 +62,18 @@ export function createAbuseIpdb(apiKey: string, opts: { baseUrl?: string } = {})
     };
 }
 
-/** A whole number in [0, max], or 0. */
 function int(value: unknown, max: number): number {
     return typeof value === 'number' && Number.isFinite(value)
         ? Math.min(Math.max(Math.round(value), 0), max)
         : 0;
 }
 
-/** Trimmed, capped text, or null when empty. */
 function text(value: unknown): string | null {
     return typeof value === 'string' && value.trim() !== ''
         ? value.trim().slice(0, MAX_TEXT)
         : null;
 }
 
-/** The `data` object of an AbuseIPDB /check response, validated. */
 export function parseCheck(data: Record<string, unknown>): Reputation {
     return {
         score: int(data.abuseConfidenceScore, 100),
@@ -103,7 +88,6 @@ interface IpReputationOptions {
     /** Lookups per UTC day. */
     dailyLimit?: number;
     now?: () => number;
-    /** Runs after an IP's clicks get a fresh result (e.g. to reclassify them). */
     onUpdate?: (ip: string) => void;
 }
 
@@ -166,20 +150,12 @@ export class IpReputation implements ClickAnnotator {
         );
     }
 
-    /**
-     * For a click just inserted: copies the IP's known reputation onto it, and
-     * queues a lookup if the IP was never checked or its result is stale.
-     */
     annotate(id: number, ip: string): void {
         const known = this.#known.get(ip);
         if (known) this.#applyToId.run(...values(known), id);
         this.request(ip);
     }
 
-    /**
-     * Queues a lookup unless the IP is private, already fresh, or already queued.
-     * Returns whether it was queued.
-     */
     request(ip: string): boolean {
         if (this.#stopped || this.#queued.has(ip) || this.#inFlight.has(ip)) return false;
         if (!isPublicIp(ip) || this.#queued.size >= MAX_QUEUE) return false;
@@ -193,10 +169,8 @@ export class IpReputation implements ClickAnnotator {
     }
 
     /**
-     * Catches up on clicks recorded before reputation was on (or while the quota
-     * ran out): copies cached results onto clicks that lack them, then queues the
-     * busiest unchecked IPs from the last 30 days. Results too old to be useful are
-     * dropped on the way. Returns the number queued.
+     * For clicks recorded before reputation was on, or while the quota ran out. Queues the busiest
+     * unchecked IPs from the last 30 days and returns how many.
      */
     backfill(): number {
         const now = this.#now();
@@ -232,7 +206,6 @@ export class IpReputation implements ClickAnnotator {
         return queued;
     }
 
-    /** Forgets results checked before `before`, so the table and the cache don't grow forever. */
     #prune(before: number): void {
         this.#db.query('DELETE FROM ip_reputation WHERE checked_at < ?').run(before);
         for (const [ip, known] of this.#known) {
@@ -240,7 +213,6 @@ export class IpReputation implements ClickAnnotator {
         }
     }
 
-    /** Whether a lookup for the IP is waiting or running. */
     pending(ip: string): boolean {
         return this.#queued.has(ip) || this.#inFlight.has(ip);
     }

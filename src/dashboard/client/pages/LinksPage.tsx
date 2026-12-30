@@ -68,7 +68,6 @@ async function loadLinks(
     }
 }
 
-/** Short links, or with `kind="pixel"`, the pixels (a script tag and an email image). */
 export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
     const site = kind === 'pixel';
     const { shortOrigin } = useConfig();
@@ -80,7 +79,6 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
     const [limit, setLimit] = useState(PAGE);
     const [version, setVersion] = useState(0);
     const refresh = () => setVersion(v => v + 1);
-    // Re-render each minute so links that expire while the page is open get marked.
     const [now, setNow] = useState(Date.now);
     useEffect(() => {
         const id = setInterval(() => setNow(Date.now()), 60_000);
@@ -254,7 +252,6 @@ export function LinksPage({ kind = 'link' }: { kind?: LinkKind }) {
     );
 }
 
-/** Slugs, destinations or titles of links (or pixels) matching what's typed, each with a reminder of the link. */
 async function linkValues(kind: LinkKind, archived: boolean, typedField: string, text: string) {
     const field = LINK_SEARCH_DIALECT.aliases[typedField] ?? typedField;
     const params = new URLSearchParams({ limit: '20', kind });
@@ -271,7 +268,6 @@ async function linkValues(kind: LinkKind, archived: boolean, typedField: string,
     return [...values].map(([value, hint]) => ({ value, hint }));
 }
 
-/** Suggested values for a field of the links (or pixels) search. */
 function loadValues(kind: LinkKind, archived: boolean): SearchSyntax['loadValues'] {
     return async (field, text) => {
         const typed = text.toLowerCase();
@@ -285,7 +281,6 @@ function loadValues(kind: LinkKind, archived: boolean): SearchSyntax['loadValues
                 }));
         }
         if (field !== 'webhook') return linkValues(kind, archived, field, text);
-        // Webhook names, as the rows and the search know them.
         const endpoints = await api.webhooks();
         const names = new Set<string>();
         return endpoints
@@ -306,7 +301,6 @@ function loadValues(kind: LinkKind, archived: boolean): SearchSyntax['loadValues
                 };
             })
             .filter(v => {
-                // Webhooks with the same name are the same search.
                 if (names.has(v.value)) return false;
                 names.add(v.value);
                 return v.value.toLowerCase().includes(typed);
@@ -314,7 +308,6 @@ function loadValues(kind: LinkKind, archived: boolean): SearchSyntax['loadValues
     };
 }
 
-/** The links search: slug, destination and title, plus webhook and tracking filters. */
 const LINK_SYNTAX: Omit<SearchSyntax, 'loadValues' | 'key'> = {
     label: 'Search links',
     placeholder: 'Search links: slug, destination, title, tag:, webhook:, has:tracking, …',
@@ -325,7 +318,6 @@ const LINK_SYNTAX: Omit<SearchSyntax, 'loadValues' | 'key'> = {
     hasValues: field => LINK_SEARCH_DIALECT.fields.has(LINK_SEARCH_DIALECT.aliases[field] ?? field)
 };
 
-/** The Pixels page's search: the links search, worded for pixels and their email image. */
 const PIXEL_SYNTAX: typeof LINK_SYNTAX = {
     ...LINK_SYNTAX,
     label: 'Search pixels',
@@ -334,7 +326,6 @@ const PIXEL_SYNTAX: typeof LINK_SYNTAX = {
     has: PIXEL_SEARCH_HAS
 };
 
-/** "→ #clicks", "→ 2 webhooks" or "→ webhook off", naming them all on hover. */
 function WebhookMarker({ webhooks }: { webhooks: LinkWithStats['webhooks'] }) {
     if (webhooks.length === 0) return null;
     const on = webhooks.filter(w => w.enabled);

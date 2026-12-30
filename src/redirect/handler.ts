@@ -17,13 +17,10 @@ export interface RedirectHandlerOptions {
     clicks: ClickSink;
     /** Bots skip the device-signals page so link previews still see the redirect. */
     isBot?: (ua: string) => boolean;
-    /** Injectable clock for tests. */
     now?: () => number;
     /**
-     * Where a tracked site's script reports device signals: SIGNALS_PATH on the short
-     * domain as an absolute URL, since the script runs on the site's own pages. A script
-     * loaded from another host (a site's own subdomain) reports to that host instead,
-     * with this URL's protocol.
+     * Absolute, since a tracked site's script runs on the site's own pages. A script loaded from
+     * another host (a site's own subdomain) reports to that host instead, with this URL's protocol.
      */
     signalsUrl?: string;
     /** What a site's server sends as `Authorization: Bearer …` with its events; null refuses them. */
@@ -43,20 +40,17 @@ const TRACKER_PREFIX = '/_/t/';
 const PIXEL_PREFIX = '/_/p/';
 const TRACKER_PATH = '/_/t.js';
 const PIXEL_PATH = '/_/p.gif';
-/** Longest page URL or referrer a site's view keeps. */
 const MAX_PAGE_URL = 2048;
 /** What loaded a pixel's image, from its `v` (`e` email, `n` noscript); null when it didn't say. */
 function imageVia(v: string | null): PixelVia | null {
     return v === 'e' ? 'email' : v === 'n' ? 'noscript' : null;
 }
 
-/** A transparent 1x1 GIF. */
 const PIXEL_GIF = Uint8Array.from(
     atob('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'),
     c => c.charCodeAt(0)
 );
 
-/** Bun.serve's `server` argument, narrowed to what we use. */
 interface PeerInfo {
     requestIP(req: Request): { address: string } | null;
 }
@@ -77,10 +71,6 @@ export function splitUrl(url: string): [path: string, query: string] {
     return q === -1 ? [url.slice(start), ''] : [url.slice(start, q), url.slice(q + 1)];
 }
 
-/**
- * Removes the `qr` flag from a query string. Returns the remaining query and
- * whether the flag was present.
- */
 export function takeQrFlag(query: string): [rest: string, qr: boolean] {
     if (!query.includes('&')) {
         return query === 'qr' || query.startsWith('qr=') ? ['', true] : [query, false];
@@ -144,7 +134,6 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         return `${signals.protocol}//${host}${SIGNALS_PATH}`;
     }
 
-    /** Events from a page, or from a site's server when they carry the key. */
     async function receiveEvents(req: Request): Promise<Response> {
         const auth = req.headers.get('authorization');
         if (auth !== null && !(opts.eventsKey && sameText(auth, `Bearer ${opts.eventsKey}`))) {
@@ -156,7 +145,6 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         return new Response(null, { status: 204, headers: EMBED_HEADERS });
     }
 
-    /** The site with this slug; null for a short link, an unknown slug or an expired site. */
     function findSite(slug: string, t: number): CachedLink | null {
         if (!SLUG_RE.test(slug)) return null;
         const key = slug.toLowerCase();
@@ -169,7 +157,6 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         return link;
     }
 
-    /** Records a page view on a site, from its script tag or pixel. Returns its token, if any. */
     function recordView(
         req: Request,
         server: PeerInfo | undefined,
@@ -204,9 +191,7 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         return clicks.push(view) ? view.token : null;
     }
 
-    /** The script tag and pixel of a tracked site, or null if `path` is neither. */
     function siteAsset(req: Request, path: string, server?: PeerInfo): Response | null {
-        // The slug is in the query (`/_/t.js?id=blog`) or the path (`/_/t/blog.js`).
         const inQuery = path === TRACKER_PATH || path === PIXEL_PATH;
         const script =
             path === TRACKER_PATH || (path.startsWith(TRACKER_PREFIX) && path.endsWith('.js'));

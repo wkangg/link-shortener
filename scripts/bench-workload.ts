@@ -122,7 +122,6 @@ export function fill(
     let visitor: ReturnType<typeof makePerson> | undefined;
     let lastView = 0;
     for (let id = 1; id <= clicks; id++) {
-        // One visit every 20 rows, with 1-4 consecutive views on the same site.
         const first = scale && id % 20 === 1;
         if (first) lastView = id + below(4);
         const view = id <= lastView;
@@ -134,7 +133,6 @@ export function fill(
         if (!person) throw new Error('Missing synthetic visitor');
         const [device, browser, os, ua] = person.device;
         const [country, region, city, isp] = person.place;
-        // Most traffic grows towards the present. A launch brings 10% in the last two hours.
         const progress = id / (clicks + 1);
         const launch = scale && progress >= 0.9;
         const age = scale
@@ -234,7 +232,6 @@ export function fill(
         // At least one due event each, however few clicks there are.
         event.run(id, 'webhook.test', null, `test-${id}`, 'pending', NOW - DAY, NOW - DAY, null);
     }
-    // Mostly finished history, then events waiting for a retry, then a due backlog.
     const history = scale ? Math.floor(clicks / 10) : clicks;
     for (let i = 0; i < history; i++) {
         const roll = random();

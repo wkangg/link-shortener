@@ -21,7 +21,6 @@ interface ClickSnapshot {
     city: string | null;
     source: string;
     referrer_host: string | null;
-    /** The path of a site's page; null on short links. */
     page: string | null;
     via: PixelVia | null;
     via_qr: number;
@@ -51,7 +50,6 @@ interface ClickSnapshot {
     user_agent: string | null;
 }
 
-/** A site event as stored. */
 export interface EventSnapshot {
     event_id: string;
     ts: number;
@@ -65,7 +63,6 @@ export interface EventSnapshot {
 
 export type ClickReader = (id: number) => ClickSnapshot | null;
 
-/** Reads a click and its link in one go. */
 export function createClickReader(db: Database): ClickReader {
     const click = db.query<Omit<ClickSnapshot, 'tags'>, [number]>(
         `SELECT c.id, c.ts, c.link_id, l.kind, l.slug, l.url, l.title, c.country, c.region, c.city,
@@ -85,12 +82,9 @@ export function createClickReader(db: Database): ClickReader {
 }
 
 /**
- * When a click served the device page that hasn't reported back will have its final
- * scraper verdict, or null if it has one. The report can add a label (webdriver) or
- * clear one (no Accept-Language); without it, a hosting IP is labelled once the
- * signals window is over and the next token expiry has reclassified it. The extra
- * EXPIRE_INTERVAL_MS also covers a report that lands just before the window closes,
- * and EXPIRY_SLACK_MS the flush that runs the expiry coming a little late.
+ * Null when the verdict is already final. A device report can add a label (webdriver) or clear
+ * one (no Accept-Language). Without it, a hosting IP is labelled by the first token expiry after
+ * the signals window. EXPIRE_INTERVAL_MS also covers a report landing just before it closes.
  */
 export function scraperVerdictAt(click: Pick<ClickSnapshot, 'ts' | 'js'>): number | null {
     if (click.js !== 0) return null;
@@ -100,12 +94,9 @@ export function scraperVerdictAt(click: Pick<ClickSnapshot, 'ts' | 'js'>): numbe
 /** Room for the click flush (every second) that runs token expiry. */
 export const EXPIRY_SLACK_MS = 5000;
 
-/** How often a click waiting on its device report is looked at again. */
 export const REPORT_RECHECK_MS = 30_000;
 
-/** How long a click may wait on its IP's reputation lookup before it is sent anyway. */
 export const LOOKUP_WAIT_MS = 10 * 60_000;
-/** How often a click waiting on its lookup is looked at again. */
 export const LOOKUP_RECHECK_MS = 5000;
 
 /**
@@ -126,7 +117,6 @@ export function lookupVerdictAt(
 
 interface WebhookLink {
     id: number;
-    /** `pixel`: a script tag (and email image); its clicks are views. */
     kind: LinkKind;
     slug: string;
     /** Null for a pixel, which has no short URL. */
@@ -146,9 +136,7 @@ interface WebhookClick {
     city: string | null;
     source: string;
     referrerHost: string | null;
-    /** The path of the site's page viewed; null on short links. */
     page: string | null;
-    /** What recorded a pixel's view: script, email or noscript; null on short links or when unknown. */
     via: PixelVia | null;
     qr: boolean;
     device: string | null;
@@ -169,9 +157,7 @@ interface WebhookClick {
         /** Crawler name, or null for a person. */
         bot: string | null;
         datacenter: boolean;
-        /** The VPN or relay, e.g. "Tor". */
         vpn: string | null;
-        /** Why the click looks automated. */
         scraper: string | null;
         /** AbuseIPDB confidence 0-100; null when not checked (yet). */
         abuseScore: number | null;
@@ -205,10 +191,8 @@ export interface SiteEventEvent {
             /** Amount in the currency's smallest unit (cents). */
             value: number | null;
             currency: string | null;
-            /** The other properties sent with it. */
             properties: Record<string, string | number | boolean>;
         };
-        /** The page view it happened on. */
         click: WebhookClick;
     };
 }
@@ -219,7 +203,6 @@ interface TestEvent {
     data: { message: string };
 }
 
-/** What an endpoint is sent about its links and sites. */
 export type ActivityEvent = LinkClickedEvent | SiteEventEvent;
 export type WebhookEvent = ActivityEvent | TestEvent;
 
@@ -235,7 +218,6 @@ export function osVersionOf(
     return click.os_version;
 }
 
-/** The `link.clicked` event for a click whose link still exists. */
 export function linkClickedEvent(
     click: ClickSnapshot & { slug: string; url: string },
     opts: { shortOrigin: string; includeIp: boolean; now: number }
@@ -290,7 +272,6 @@ export function linkClickedEvent(
     };
 }
 
-/** The `site.event` event: what happened, and the page view it happened on. */
 export function siteEventEvent(
     event: EventSnapshot,
     click: Parameters<typeof linkClickedEvent>[0],

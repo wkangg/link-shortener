@@ -4,13 +4,10 @@ export const SERVER_EVENTS: ReadonlySet<string> = new Set(['checkout_completed']
 /** Browser events kept per page view, also the limit for replay to late pixels. */
 export const MAX_EVENTS_PER_VIEW = 500;
 
-/** What an event can be called. */
 export const EVENT_NAME_RE = /^[a-z][a-z\d_]{0,63}$/;
 
-/** Steps a funnel can have. */
 export const MAX_FUNNEL_STEPS = 10;
 
-/** How the events the dashboard knows read; others show their name with spaces. */
 export const EVENT_NAMES: Readonly<Record<string, string>> = {
     link_click: 'Link pressed',
     button_click: 'Button pressed',
@@ -41,13 +38,11 @@ export function formatMoney(
     return money.format(amount / 10 ** (money.resolvedOptions().maximumFractionDigits ?? 2));
 }
 
-/** One thing a visitor did on a page. */
 export interface SiteEvent {
     /** The sender's id, so a retried event is stored once. */
     id: string;
     name: string;
     ts: number;
-    /** What it was about: a link's text, a product, a search term. */
     label: string | null;
     /** Amount in the currency's smallest unit (cents). */
     value: number | null;
@@ -56,9 +51,7 @@ export interface SiteEvent {
     props: string | null;
 }
 
-/** What a page (or the site's server) reports about one page view. */
 export interface EventBatch {
-    /** The view's id, from the script that recorded it. */
     view: string;
     session: string | null;
     /** Time on the page so far; null from a server. */

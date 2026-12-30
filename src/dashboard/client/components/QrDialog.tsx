@@ -7,7 +7,6 @@ import { useToast } from './Toast.tsx';
 type Ecc = 'L' | 'M' | 'Q' | 'H';
 
 interface QrDialogProps {
-    /** e.g. https://s.example/abc */
     shortUrl: string;
     slug: string;
     onClose: () => void;

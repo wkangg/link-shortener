@@ -10,11 +10,10 @@ declare const S: boolean;
 declare let report: Report;
 
 /**
- * Ad blockers stop beacons to other sites (uBlock Origin's `*$ping,3p`), and sendBeacon
- * returns true even then, so only the page's own site gets one. The page's own host needs
- * no `S`: comparing names is exact, even behind a proxy that changes the Host header.
- * Another site gets a fetch, with `keepalive` so it outlives the page; a browser without
- * that (Firefox before 133) still uses a beacon, or it would lose the reports sent on leaving.
+ * Ad blockers stop beacons to other sites (uBlock Origin's `*$ping,3p`) and sendBeacon still
+ * returns true, so only the page's own site gets one. Comparing hosts is exact even behind a proxy
+ * that changes the Host header. Others get a `keepalive` fetch, or a beacon in browsers without it
+ * (Firefox before 133), so reports sent on leaving survive.
  */
 // eslint-disable-next-line prefer-const, @typescript-eslint/no-unused-vars
 report = (url, body) => {

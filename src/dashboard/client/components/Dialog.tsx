@@ -18,7 +18,6 @@ const CLOSE_MS = 160;
 
 const DialogCloseContext = createContext<() => void>(() => {});
 
-/** Lets the component that renders a dialog close it the animated way, e.g. after a save. */
 export interface DialogHandle {
     close: () => void;
 }
@@ -31,10 +30,6 @@ interface DialogProps {
     ref?: Ref<DialogHandle>;
 }
 
-/**
- * A native modal <dialog>: focus trapping, Esc and the backdrop come for free. It
- * animates in, and out when closed with ×, Esc, the backdrop or a `DialogClose` button.
- */
 export function Dialog({ title, onClose, children, wide = false, ref: handle }: DialogProps) {
     const ref = useRef<HTMLDialogElement>(null);
     const reduce = useReducedMotion();
@@ -99,7 +94,6 @@ export function Dialog({ title, onClose, children, wide = false, ref: handle }: 
             ref={ref}
             className={classes.filter(Boolean).join(' ')}
             aria-label={title}
-            // No typing, clicking or submitting into a dialog that's on its way out.
             inert={closing}
             // Esc: animate out instead of the browser closing it at once. React passes
             // cancel and close up from children (a nested dialog, a file picker), so act
@@ -144,7 +138,6 @@ export function Dialog({ title, onClose, children, wide = false, ref: handle }: 
     );
 }
 
-/** A button that closes the dialog it's in, animating it out like ×. */
 export function DialogClose({ className, children }: { className: string; children: ReactNode }) {
     const close = useContext(DialogCloseContext);
     return (

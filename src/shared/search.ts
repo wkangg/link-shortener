@@ -1,6 +1,3 @@
-/** Search fields and flags, for the dashboard's autocomplete (analytics/search.ts compiles them). */
-
-/** The links search (dashboard/links.ts compiles it). */
 export const LINK_SEARCH_FIELDS: readonly SearchField[] = [
     { name: 'slug', hint: 'short link, e.g. slug:promo' },
     { name: 'destination', hint: 'where it goes, e.g. destination:github.com (or url:)' },
@@ -10,11 +7,6 @@ export const LINK_SEARCH_FIELDS: readonly SearchField[] = [
     { name: 'has', hint: 'e.g. has:webhook' }
 ];
 
-/**
- * How the links search's fields read (a `SearchDialect`): `url:` is `destination:`, `id:`
- * and `label:` (the Pixels page's names, accepted on both pages) are `slug:` and `title:`,
- * and other `name:value` terms are text.
- */
 export const LINK_SEARCH_DIALECT = {
     aliases: { url: 'destination', id: 'slug', label: 'title' } as Record<string, string>,
     fields: new Set(['slug', 'destination', 'title', 'tag', 'webhook'])
@@ -26,7 +18,6 @@ export const LINK_SEARCH_HAS: readonly SearchField[] = [
     { name: 'tracking', hint: 'detailed device tracking is on' }
 ];
 
-/** The same search on the Pixels page: no destination, the slug is the id and the title the label. */
 export const PIXEL_SEARCH_FIELDS: readonly SearchField[] = [
     { name: 'id', hint: 'pixel id, e.g. id:blog (or slug:)' },
     { name: 'label', hint: 'label (or title:)' },
@@ -35,7 +26,6 @@ export const PIXEL_SEARCH_FIELDS: readonly SearchField[] = [
     { name: 'has', hint: 'e.g. has:image' }
 ];
 
-/** The Pixels page's `has:` values, where `has:image` replaces `has:tracking`. */
 export const PIXEL_SEARCH_HAS: readonly SearchField[] = [
     { name: 'webhook', hint: 'sends views to a webhook' },
     { name: 'tag', hint: 'has at least one tag' },

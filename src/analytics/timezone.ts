@@ -81,7 +81,6 @@ function offsetPeriods(zone: string, from: number, to: number): OffsetPeriod[] {
     return periods;
 }
 
-/** Converts between UTC and local time over one query's range. */
 export class LocalClock {
     readonly #periods: OffsetPeriod[];
 
@@ -100,7 +99,6 @@ export class LocalClock {
             : [{ from, offset: opts.tz ?? 0 }];
     }
 
-    /** Minutes to add to UTC at `t`. */
     offsetAt(t: number): number {
         let offset = this.#periods[0]?.offset ?? 0;
         for (const p of this.#periods) if (p.from <= t) offset = p.offset;
@@ -129,7 +127,6 @@ export class LocalClock {
         return this.#periods.find(p => p.from > t)?.from ?? t;
     }
 
-    /** SQL for `column` (UTC ms) as local time, with the offset in force at each row. */
     sql(column: string): { sql: string; params: number[] } {
         const [first, ...later] = this.#periods;
         const base = (first?.offset ?? 0) * MINUTE;

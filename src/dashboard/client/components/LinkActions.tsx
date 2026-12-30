@@ -16,7 +16,6 @@ interface LinkActionsProps {
     onDeleted: (link: Link) => void;
 }
 
-/** Copy, QR and Edit for one link; a site has Install (its snippets) in place of Copy and QR. */
 export function LinkActions({ link, editDisabled, onChanged, onDeleted }: LinkActionsProps) {
     const { shortOrigin } = useConfig();
     const toast = useToast();

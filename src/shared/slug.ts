@@ -19,7 +19,6 @@ const RANDOM_SLUG_LENGTH = 6;
 // Lowercase only: slugs match case-insensitively, so capitals would add no range.
 const ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz';
 
-/** A random base36 slug (rejection sampling, so every character is equally likely). */
 export function randomSlug(): string {
     let out = '';
     const bytes = new Uint8Array(RANDOM_SLUG_LENGTH * 2);

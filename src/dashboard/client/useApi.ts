@@ -19,20 +19,15 @@ const kept = new Map<string, unknown>();
 /** Bumped by forgetKept, so a request sent before then can't keep what it loads. */
 let generation = 0;
 
-/** Drops all kept data, so nothing from before a change is shown again (api.ts, on writes). */
 export function forgetKept() {
     kept.clear();
     generation++;
 }
 
 /**
- * Fetches whenever `key` changes. The previous data stays visible while the
- * next request is in flight, so filters don't flash the page empty.
- *
- * With `keep`, that previous data also outlives the component: mounting again under the
- * same name starts from what it last showed and refreshes from there. A page you go back
- * to is then whole as it animates in, instead of filling in while it moves. Filters reset
- * when a page mounts, so callers pass `keep` only while theirs are at their defaults.
+ * The previous data stays visible while the next request is in flight. With `keep` it also
+ * outlives the component, so a page you go back to is whole as it animates in. Filters reset
+ * when a page mounts, so pass `keep` only while they're at their defaults.
  */
 export function useApi<T>(
     key: string | null,

@@ -173,7 +173,6 @@ describe('IpReputation', () => {
             { ip: HOME, abuse_score: 0, isp: 'Friendly Telecom', dc: 0 }
         ]);
 
-        // A later click from a known IP gets the cached result at insert, without a lookup.
         t.clicks.push(click(ABUSER, T0 + HOUR));
         t.clicks.flush();
         await settle();
@@ -200,7 +199,6 @@ describe('IpReputation', () => {
         expect(t.reputation.stats.queued).toBe(1);
         t.reputation.stop();
 
-        // After a restart, today's two checks still count against the limit.
         const again = new IpReputation(t.db, {
             check: () => Promise.reject(new Error('should not be called')),
             now: () => T0 + HOUR,
@@ -217,7 +215,6 @@ describe('IpReputation', () => {
         const t = setup({ dailyLimit: 1, now: () => now });
         const timers = spyOn(globalThis, 'setTimeout');
         const errors = spyOn(console, 'error').mockImplementation(() => {});
-        /** Runs the latest timer that resumes the queue, as if its time had come. */
         const resume = () => {
             const run = timers.mock.calls.findLast(([, ms]) => (ms ?? 0) >= 60_000)?.[0];
             if (typeof run !== 'function') throw new Error('No resume timer');
@@ -294,7 +291,6 @@ describe('IpReputation', () => {
 
     test('backfill copies cached results and checks the busiest unchecked IPs', async () => {
         const t = setup();
-        // Clicks recorded before reputation existed: two from ABUSER, one from HOME.
         const insert = t.db.query(
             "INSERT INTO clicks (link_id, ts, source, ip, is_bot) VALUES (1, ?, 'Direct', ?, ?)"
         );
@@ -308,7 +304,6 @@ describe('IpReputation', () => {
         await settle();
         expect(t.checked).toEqual([ABUSER, HOME]);
         expect(t.rows().map(r => r.abuse_score)).toEqual([87, 87, 0, null, null]);
-        // Nothing left to do.
         expect(t.reputation.backfill()).toBe(0);
     });
 
@@ -335,7 +330,6 @@ describe('IpReputation', () => {
         expect(t.db.query<{ ip: string }, []>('SELECT ip FROM ip_reputation').all()).toEqual([
             { ip: HOME }
         ]);
-        // The old click kept what was known about its IP.
         expect(t.rows()).toEqual([{ ip: ABUSER, abuse_score: 40, isp: 'Old ISP', dc: 0 }]);
         reputation.stop();
     });

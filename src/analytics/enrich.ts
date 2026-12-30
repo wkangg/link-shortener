@@ -4,7 +4,6 @@ import { computeFingerprint } from './fingerprint.ts';
 import { deriveSource, referrerHost } from './source.ts';
 import { parseUserAgent } from './ua.ts';
 
-/** Column values for one row of `clicks`. */
 export interface ClickRow {
     link_id: number;
     ts: number;
@@ -41,33 +40,24 @@ export interface ClickRow {
     token: string | null;
     latitude: number | null;
     longitude: number | null;
-    /** Coarse device fingerprint (see analytics/fingerprint.ts). */
     fingerprint: string | null;
     /** 1 when the IP is a hosting/datacenter provider; set later from the hostname. */
     is_datacenter: 0 | 1;
     /** 0 when the device-signals page was served (1 once it reports back), else null. */
     js: 0 | null;
-    /** The whole Accept-Language header, capped. */
     accept_language: string | null;
     /** CF-Timezone: the IP's zone. Kept when the browser later reports its own. */
     ip_timezone: string | null;
-    /** CF-IPContinent, e.g. "NA". */
     continent: string | null;
-    /** CF-Region-Code (ISO subdivision), e.g. "NY". */
     region_code: string | null;
-    /** CF-Postal-Code. */
     postal_code: string | null;
-    /** CF-Metro-Code (US DMA). */
     metro_code: string | null;
-    /** The Cloudflare edge datacenter that served the click, e.g. "EWR" (from CF-RAY). */
     edge_colo: string | null;
-    /** The IP's autonomous system number (set by a Transform Rule). */
     asn: number | null;
-    /** The IP's network/AS organization name. */
     as_org: string | null;
 }
 
-/** Browser-side signals from the device-signals page, validated. Null means not reported. */
+/** Null means not reported. */
 export interface DeviceSignals {
     screen: string | null;
     orientation: string | null;
@@ -78,18 +68,15 @@ export interface DeviceSignals {
     incognito: 0 | 1 | null;
     ad_blocker: 0 | 1 | null;
     memory: number | null;
-    /** navigator.hardwareConcurrency: logical CPU cores. */
     cpu_cores: number | null;
     platform: string | null;
     touch_points: number | null;
-    /** navigator.webdriver: the browser is driven by automation. */
     webdriver: 0 | 1 | null;
     /** prefers-color-scheme: dark. Shown per click, not part of the fingerprint. */
     dark_mode: 0 | 1 | null;
     timezone: string | null;
     language: string | null;
     // Fingerprint traits; shared/probes.ts reads codecs, fonts and settings.
-    /** Full browser version(s) from client hints. */
     browser_version: string | null;
     /** "availWidth x availHeight x colorDepth". */
     display: string | null;
@@ -112,21 +99,17 @@ export interface DeviceSignals {
     // Shown per click, not part of the fingerprint.
     /** Hash of a drawn canvas, or "randomized" when the browser adds noise. */
     canvas: string | null;
-    /** Sum of an offline-rendered audio signal. */
     audio: string | null;
     /** JSON: color gamut, HDR, pointer and hover media features. */
     media_features: string | null;
     /** JSON array: speech synthesis voices, "Name (lang)". */
     voices: string | null;
-    /** Newest emoji version the system draws in color. */
     emoji: number | null;
-    /** Hash of Math function results. */
     math: string | null;
     /** JSON: counts of cameras, microphones and speakers. */
     media_devices: string | null;
     /** JSON: permission states, e.g. {"notifications":"denied"}. */
     permissions: string | null;
-    /** screen.isExtended: more than one monitor (Chromium only). */
     multi_monitor: 0 | 1 | null;
     /** JSON: WebGPU adapter vendor, architecture, device, description. */
     webgpu: string | null;
@@ -144,46 +127,33 @@ export interface DeviceSignals {
     downlink: number | null;
     /** Estimated round-trip time in ms. */
     rtt: number | null;
-    /** The Data Saver setting. */
     save_data: 0 | 1 | null;
     /** The device's Date.now() when it sent the report; not stored, see ClickBuffer. */
     client_clock: number | null;
-    // How the click happened.
     /** history.length: 1 is a fresh tab, usually opened from another app. */
     history_length: number | null;
     /** visible | hidden (a background tab) | prerender. */
     visibility: string | null;
     /** navigate | reload | back_forward | prerender. */
     nav_type: string | null;
-    /** window.opener was set. */
     has_opener: 0 | 1 | null;
-    /** document.referrer as the page saw it. */
     page_referrer: string | null;
-    // The real browser and automation tells.
     /** Brave, DuckDuckGo, Opera or Arc, detected behind a Chrome-like user agent. */
     browser_brand: string | null;
-    /** navigator.platform, e.g. "Win32". */
     nav_platform: string | null;
-    /** navigator.vendor, e.g. "Google Inc.". */
     nav_vendor: string | null;
-    /** navigator.oscpu (Firefox). */
     oscpu: string | null;
     /** JSON array of automation-tool leftovers and headless tells; [] when none. */
     automation: string | null;
     /** performance.now() resolution, ms; coarse in Tor and resist-fingerprinting. */
     timer_ms: number | null;
-    // Hardware.
     /** ms for a fixed workload: rough device speed. */
     cpu_ms: number | null;
     /** performance.memory.jsHeapSizeLimit, bytes (Chromium). */
     heap_limit: number | null;
-    /** Screen refresh rate, Hz. */
     refresh_hz: number | null;
-    /** Built-in biometrics (Windows Hello, Touch ID, Face ID) available. */
     biometrics: 0 | 1 | null;
-    /** A Bluetooth adapter is available (Chromium). */
     bluetooth: 0 | 1 | null;
-    // Display and browser settings.
     /** Default font size, px. */
     font_size: number | null;
     /** Classic scrollbar width, px; 0 is overlay scrollbars. */
@@ -312,7 +282,6 @@ const CONNECTIONS = new Set([
 export interface EnrichOptions {
     /** Host of the short domain; clicks referred from it are treated as Direct. */
     shortHost: string;
-    /** Secret mixed into the visitor hash. */
     salt: string;
 }
 
@@ -392,7 +361,6 @@ export function enrichClick(click: RawClick, opts: EnrichOptions): ClickRow {
     };
 }
 
-/** Parses the JSON body the device-signals page posts. Anything malformed is dropped. */
 export function parseSignals(body: string): DeviceSignals | null {
     let raw: unknown;
     try {
@@ -484,7 +452,6 @@ export function parseSignals(body: string): DeviceSignals | null {
     };
 }
 
-/** A finite number in [0, max], optionally whole; else null. */
 function number(value: unknown, max: number, integer: boolean): number | null {
     if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > max)
         return null;
@@ -498,7 +465,6 @@ function whole(value: unknown, min: number, max: number): number | null {
         : null;
 }
 
-/** "x86 64-bit" / "arm 64-bit", noting a 32-bit browser on 64-bit Windows. */
 function cpuArch(s: Record<string, unknown>): string | null {
     const arch =
         typeof s.architecture === 'string' && ARCH_RE.test(s.architecture) ? s.architecture : null;
@@ -507,14 +473,12 @@ function cpuArch(s: Record<string, unknown>): string | null {
     return `${arch}${bits ? ` ${bits}-bit` : ''}${s.wow64 === true ? ' (32-bit browser)' : ''}`;
 }
 
-/** Printable text, trimmed and capped; null when empty or not a string. */
 function traitText(value: unknown, max = MAX_TRAIT_TEXT): string | null {
     if (typeof value !== 'string') return null;
     // eslint-disable-next-line no-control-regex
     return clean(value.replaceAll(/[\u0000-\u001F\u007F]/g, '').slice(0, max));
 }
 
-/** A list of printable strings, capped; null when not an array. */
 function traitList(value: unknown, max: number): string[] | null {
     if (!Array.isArray(value)) return null;
     return value
@@ -527,7 +491,6 @@ function jsonOrNull(list: string[]): string | null {
     return list.length > 0 ? JSON.stringify(list) : null;
 }
 
-/** Keeps only the schema's keys, in schema order, with values of the right kind; JSON or null. */
 function traitRecord(value: unknown, schema: Record<string, TraitKind>): string | null {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
     const raw = value as Record<string, unknown>;
@@ -552,19 +515,16 @@ function traitValue(v: unknown, kind: TraitKind): string | number | boolean | st
     }
 }
 
-/** An uppercased letter code of exactly `length` letters (e.g. "NA", "EWR"), or null. */
 function code(value: string, length: number): string | null {
     const upper = value.trim().toUpperCase();
     return upper.length === length && /^[A-Z]+$/.test(upper) ? upper : null;
 }
 
-/** A public ASN (1 … 4294967295), or null. */
 function asNumber(value: string): number | null {
     const n = Number(value.trim().replace(/^AS/i, ''));
     return Number.isInteger(n) && n >= 1 && n <= 4_294_967_295 ? n : null;
 }
 
-/** A latitude/longitude header as a number within ±limit, or null. */
 function coordinate(value: string, limit: number): number | null {
     if (value.trim() === '') return null;
     const n = Number(value);

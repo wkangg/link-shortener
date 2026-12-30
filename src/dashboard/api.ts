@@ -42,12 +42,10 @@ export interface ApiDeps {
     /** Not production: writes may also come from the address the dashboard was opened at. */
     dev?: boolean;
     shortOrigin: string;
-    /** AbuseIPDB lookups are on. */
     reputation: boolean;
     abuseMinScore: number;
     /** Writes buffered clicks to the database; false if some couldn't be. */
     flushClicks: () => Promise<boolean>;
-    /** Wait for the redirect server to invalidate any edited slugs. */
     syncRedirects: () => Promise<void>;
 }
 
@@ -61,7 +59,6 @@ const MAX_RANGE = 5 * 366 * 86_400_000;
 // Leave room for the 10-second response margin within Bun's 255-second idle limit.
 const CSV_PREPARE_TIMEOUT_MS = 4 * 60_000;
 
-/** An optional `1`/`true` query flag. */
 const flag = z
     .enum(['0', '1', 'true', 'false'])
     .optional()
@@ -86,7 +83,6 @@ const statsQuerySchema = z.object({
     bots: flag,
     dc: flag,
     scrapers: flag,
-    /** On unless `0` / `false`. */
     vpn: z
         .enum(['0', '1', 'true', 'false'])
         .optional()
@@ -174,11 +170,7 @@ function removeExport(dir: string): void {
     }
 }
 
-/**
- * A compact, consistent copy of the database as a `.db` download. The copy is
- * made in a private (0700) temporary directory and streamed, so a large
- * database isn't held in memory; the directory goes once the download ends.
- */
+/** Streamed from a private (0700) temporary directory, so the copy isn't held in memory. */
 async function exportDatabase(deps: ApiDeps): Promise<Response> {
     // Clicks still buffered in memory belong in the copy; don't hand out one without them.
     if (!(await deps.flushClicks())) {
@@ -269,7 +261,6 @@ function parseListQuery(req: Request): ListOptions {
     };
 }
 
-/** /api/* routes for Bun.serve's `routes` table. Everything needs auth. */
 export function apiRoutes(deps: ApiDeps) {
     const { links, webhooks, stats, schemas } = deps;
     const dashOrigin = new URL(deps.dashOrigin).origin;

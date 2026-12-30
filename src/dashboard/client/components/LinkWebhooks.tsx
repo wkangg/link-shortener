@@ -9,7 +9,6 @@ import { useToast } from './Toast.tsx';
 import { KIND_LABELS, WebhookEditor } from './WebhookEditor.tsx';
 import { sendsSummary } from './WebhooksSection.tsx';
 
-/** Whether an endpoint is for this link, and whether that can be changed here. */
 function coverage(endpoint: WebhookEndpoint, link: Link): { on: boolean; fixed: string | null } {
     if (endpoint.allLinks) return { on: true, fixed: 'Every link and site' };
     const tag = endpoint.tags.find(t => link.tags.includes(t));
@@ -17,7 +16,6 @@ function coverage(endpoint: WebhookEndpoint, link: Link): { on: boolean; fixed: 
     return { on: endpoint.links.some(l => l.id === link.id), fixed: null };
 }
 
-/** Which webhooks are for this link or site, with a switch for each. */
 export function LinkWebhooks({ link, onClose }: { link: Link; onClose: () => void }) {
     const toast = useToast();
     const [version, setVersion] = useState(0);

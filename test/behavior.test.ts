@@ -13,7 +13,6 @@ const UA =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 let pixel: Link;
 
-/** Opens a page as the script tag does; returns the id its events go to. */
 async function view(page: string, slug = 'shop'): Promise<string> {
     const u = encodeURIComponent(`https://shop.example${page}`);
     const res = await t.click(`/_/t/${slug}.js?u=${u}`, { 'user-agent': UA });
@@ -45,7 +44,6 @@ const behavior = (extra = '') =>
         `/api/stats/behavior?link=${pixel.id}&from=${Date.now() - 24 * HOUR}&to=${Date.now() + HOUR}${extra}`
     );
 
-/** The sessions of the page views a search finds. */
 async function search(q: string) {
     const res = await t.get<ClickHistoryResponse>(
         `/api/stats/clicks?link=${pixel.id}&from=${Date.now() - 24 * HOUR}&to=${Date.now() + HOUR}&q=${encodeURIComponent(q)}`
@@ -140,7 +138,6 @@ describe('site behavior', () => {
                 revenue: [{ currency: 'USD', amount: 3000, orders: 1 }]
             }
         ];
-        // A filter can match just the landing, just checkout, or both pages.
         for (const filter of [
             '&q=utm_campaign:=launch',
             '&q=page:=/cart%20session:=buyer',

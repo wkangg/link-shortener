@@ -22,26 +22,20 @@ interface AppOptions {
     config: Config;
     db: Database;
     version: string;
-    /** Override auth (tests). */
     authenticate?: Authenticate;
-    /** Click flush interval (tests use a manual flush). */
     flushIntervalMs?: number;
-    /** Hostname lookups for click IPs; null turns them off (tests). */
     reverseDns?: ReverseDns | null;
     /** IP reputation lookups; defaults to AbuseIPDB when a key is configured, null turns them off. */
     checkIp?: CheckIp | null;
     /** Downloads the VPN / relay lists; null uses only the stored copies (tests). */
     fetchText?: FetchText | null;
-    /** Sends webhooks (tests pass a fake). */
     webhookFetch?: WebhookFetch;
-    /** Webhook outbox poll interval (tests drive it by hand). */
     webhookIntervalMs?: number;
 }
 
-/** Reputation backfill runs at startup and then this often. */
 const BACKFILL_INTERVAL_MS = 6 * 3_600_000;
 
-/** Wires both servers to one database. Await short.ready before using its address. */
+/** Await short.ready before using its address. */
 export function startApp(opts: AppOptions) {
     const { config, db } = opts;
     const shortHost = new URL(config.shortOrigin).hostname.replace(/\.$/, '');
@@ -65,7 +59,6 @@ export function startApp(opts: AppOptions) {
     reputation?.backfill();
     // Catches up on clicks recorded before classification existed or changed.
     classifier.all();
-    // Reclassify in batches so dashboard requests and click writes can run in between.
     vpnLists.start(() => classifier.allInTurns());
     const backfill = reputation
         ? setInterval(() => {

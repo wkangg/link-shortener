@@ -71,11 +71,8 @@ export function hiddenByDefault(abuseMinScore = ABUSE_MIN_SCORE) {
 }
 
 /**
- * WHERE clause for a query over [from, to).
- * Bots, scrapers, datacenter IPs and IPs with an abuse score of `abuseMinScore` or
- * more are left out unless the query asks for them, or its search mentions them
- * (`is:bot`). VPN clicks are kept unless `vpn` is false; they don't count as
- * datacenter clicks even when the VPN runs on a hosting network.
+ * Covers [from, to). A search that mentions a kind of traffic (`is:bot`) overrides its default.
+ * VPN clicks don't count as datacenter clicks, even when the VPN runs on a hosting network.
  */
 export function whereClause(
     query: StatsQuery,
@@ -130,7 +127,6 @@ export class Stats {
         return whereClause(query, from, to, this.#abuseMinScore);
     }
 
-    /** What visitors did on a site: sessions, events and the checkout funnel. */
     behavior(query: StatsQuery): BehaviorResponse {
         const earlier = this.#trackedSince(query) < query.from;
         const { where, scope } = conditions(query, query.from, query.to, this.#abuseMinScore);
@@ -143,7 +139,6 @@ export class Stats {
         );
     }
 
-    /** How many sessions did these events, in this order. */
     funnel(query: StatsQuery, steps: string[]): FunnelResponse {
         return funnel(this.#db, this.#where(query), steps);
     }
@@ -300,10 +295,7 @@ export class Stats {
         };
     }
 
-    /**
-     * Individual clicks matching the query, newest first, `limit` per page.
-     * `total` is the number of clicks matching the query, ignoring `offset`.
-     */
+    /** `total` ignores `offset`. */
     history(
         query: StatsQuery,
         opts: { limit?: number; offset?: number } = {}
@@ -428,10 +420,7 @@ export class Stats {
         };
     }
 
-    /**
-     * Most common values of a search field containing `text`, for autocomplete.
-     * Ignores the query's own search so suggestions don't narrow as it's typed.
-     */
+    /** Ignores the query's own search so suggestions don't narrow as it's typed. */
     suggest(query: StatsQuery, field: string, text: string): SuggestResponse {
         const column = suggestColumn(field);
         if (!column) throw new BadQueryError(`No suggestions for ${field}:`);
@@ -453,11 +442,9 @@ export class Stats {
     }
 
     /**
-     * The CSV in pieces: the header, then `pageSize` clicks at a time, each read with its
-     * own short query (keyset-paged on ts, id). An export of any size neither holds the
-     * whole file in memory nor keeps redirects waiting on one long query. A page is only
-     * short when the filters match plenty of clicks: a search matching few still reads
-     * far down the table to fill one.
+     * Each page is its own short query (keyset-paged on ts, id), so an export of any size isn't held
+     * in memory and doesn't keep redirects waiting. A search matching few clicks can still read far
+     * down the table to fill a page.
      */
     *csvPages(query: StatsQuery, pageSize = 5000): Generator<string> {
         const where = this.#where(query);
@@ -597,7 +584,6 @@ export function csvCell(
     return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
-/** A nullable 0/1 column as a boolean, keeping null for "not reported". */
 function flag(value: number | null): boolean | null {
     return value === null ? null : value === 1;
 }
@@ -612,7 +598,6 @@ function parseJson<T>(value: string | null): T | null {
     }
 }
 
-/** The record without its null values; null when nothing is left. */
 function withoutNulls(record: Record<string, string | null> | null): Record<string, string> | null {
     if (!record) return null;
     const entries = Object.entries(record).filter(

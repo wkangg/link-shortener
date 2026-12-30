@@ -21,7 +21,6 @@ afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
 const SCRIPT = path.join(import.meta.dir, '..', 'scripts', 'backup.ts');
 
-/** A folder with a database of about 2 MB, an empty backup folder, and a way to run the script. */
 function setup(name: string) {
     const root = path.join(tmp, name);
     const source = path.join(root, 'links.db');
@@ -102,7 +101,6 @@ describe('backup script', () => {
         expect(t.run(2).exitCode).toBe(0);
         const files = t.files();
         expect(files).toEqual(expect.arrayContaining([live, newest, ...others]));
-        // Those, and the copy just made.
         expect(files).toHaveLength(others.length + 3);
         expect(files).not.toContain(oldest);
         expect(files).not.toContain(older);

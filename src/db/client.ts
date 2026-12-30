@@ -8,10 +8,6 @@ import { migrate } from './migrate.ts';
 
 export const MIGRATIONS_DIR = path.join(import.meta.dir, 'migrations');
 
-/**
- * Opens (creating if needed) the SQLite database, applies connection PRAGMAs,
- * and runs pending migrations. Pass ":memory:" for tests.
- */
 export function openDatabase(file: string, opts: { log?: boolean } = {}): Database {
     if (file !== ':memory:') mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
 
@@ -29,7 +25,6 @@ export function openDatabase(file: string, opts: { log?: boolean } = {}): Databa
     return db;
 }
 
-/** Per-connection settings for fast reads; the stats worker's connection uses them too. */
 export function tuneReads(db: Database): void {
     db.run('PRAGMA busy_timeout = 5000');
     db.run('PRAGMA temp_store = MEMORY');
@@ -37,7 +32,6 @@ export function tuneReads(db: Database): void {
     db.run('PRAGMA mmap_size = 268435456'); // 256 MB memory-mapped reads
 }
 
-/** Size, versions and row counts for the dashboard's About section. */
 export function databaseInfo(db: Database): DatabaseInfo {
     // A SELECT with no FROM always returns exactly one row.
     const row = db
@@ -59,12 +53,7 @@ export function databaseInfo(db: Database): DatabaseInfo {
     return { path: file, walBytes, ...row };
 }
 
-/**
- * Writes a compact, standalone copy of the database to `target` with VACUUM
- * INTO. File databases are copied in a Worker so redirects aren't held up;
- * an in-memory one (tests) can't be opened from another thread, so it's
- * copied here.
- */
+/** Copied in a Worker so redirects aren't held up; another thread can't open an in-memory one. */
 export function copyDatabase(db: Database, target: string): Promise<void> {
     if (db.filename === ':memory:' || db.filename === '') {
         db.query('VACUUM INTO ?').run(target);

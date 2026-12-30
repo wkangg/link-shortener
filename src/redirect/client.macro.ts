@@ -1,12 +1,8 @@
 import path from 'node:path';
 
 /**
- * A `*.client.ts` file here (code for visitors' browsers) as one minified script. Import
- * this as a macro, so it runs while Bun compiles the importing file and only the result is
- * left in it. Bun.build can't run inside a macro, hence the CLI.
- *
- * The importing file should also import the client file as text: `bun --watch` doesn't see
- * what a macro reads.
+ * Import this as a macro. Bun.build can't run inside one, hence the CLI. Also import the client
+ * file as text: `bun --watch` doesn't see what a macro reads.
  */
 export function clientScript(file: string): string {
     const entry = path.join(import.meta.dir, file);

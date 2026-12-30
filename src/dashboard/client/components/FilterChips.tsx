@@ -6,7 +6,6 @@ import { type SearchChip, searchChips } from './SearchBox.tsx';
 /** How long a removed chip takes to leave; matches `.chip-leaving` in styles.css. */
 const LEAVE_MS = 220;
 
-/** A chip on screen: one of the search's, or one that's animating out. */
 export interface ShownChip extends SearchChip {
     leaving: boolean;
 }
@@ -35,15 +34,11 @@ export function mergeChips(shown: ShownChip[], next: SearchChip[]): ShownChip[] 
 }
 
 interface FilterChipsProps {
-    /** The search applied to the page. */
     search: string;
-    /** Applies the search left after a chip is removed. */
     onChange: (search: string) => void;
-    /** Takes the focus when the last chip is removed with the keyboard. */
     fallback: RefObject<HTMLElement | null>;
 }
 
-/** A chip per filter in the search (see `searchChips`), each removing just its filter. */
 export function FilterChips({ search, onChange, fallback }: FilterChipsProps) {
     const reduce = useReducedMotion();
     const [shown, setShown] = useState<ShownChip[]>(() => mergeChips([], searchChips(search)));

@@ -128,7 +128,6 @@ const SIGNAL_COLUMNS = [
     'partial'
 ] as const satisfies readonly (keyof DeviceSignals)[];
 
-/** Unused tokens are cleared (and their clicks reclassified) at most this often. */
 export const EXPIRE_INTERVAL_MS = 60_000;
 /** Reverse DNS lookups in flight at once; clicks beyond it just get no hostname. */
 const MAX_LOOKUPS = 32;
@@ -139,7 +138,6 @@ const MAX_HOSTNAMES = 5000;
 /** A page may report events for this long after it was opened (a tab left open). */
 const EVENTS_WINDOW_MS = 24 * 3_600_000;
 
-/** Fills reputation columns on a click after insert (see analytics/reputation.ts). */
 export interface ClickAnnotator {
     annotate(id: number, ip: string): void;
 }
@@ -162,20 +160,12 @@ interface ClickBufferOptions extends EnrichOptions {
     intervalMs?: number;
     /** Clicks held in memory before new ones are dropped (if SQLite is stuck). */
     maxBuffered?: number;
-    /** Fills `hostname` after insert. Off when null. */
     reverseDns?: ReverseDns | null;
-    /** Fills `abuse_score` and `isp` after insert. Off when null. */
     reputation?: ClickAnnotator | null;
-    /** Sets `vpn` and `scraper` as a click's facts arrive. */
     classifier?: ClickClassifier;
-    /** Queues webhooks for new clicks and site events, in the same transaction. Off when null. */
     webhooks?: WebhookOutbox | null;
 }
 
-/**
- * Collects raw clicks in memory and writes them in one transaction per batch.
- * Direct pushes only queue records. The worker receiver can also trigger a flush.
- */
 export class ClickBuffer implements ClickSink {
     #pending: RawClick[] = [];
     #signals: PendingSignals[] = [];
@@ -185,7 +175,6 @@ export class ClickBuffer implements ClickSink {
     /** IPs whose last lookup failed: how many in a row, and when a click may try again while
      * lookups are busy. */
     readonly #failedLookups = new Map<string, { failures: number; retryAt: number }>();
-    /** The IPs being looked up, with the clicks waiting for each. */
     readonly #lookups = new Map<string, number[]>();
     #timer: ReturnType<typeof setInterval> | null = null;
     #dropped = 0;
@@ -220,9 +209,6 @@ export class ClickBuffer implements ClickSink {
              SELECT ${COLUMNS.map(() => '?').join(', ')}, ?, ?
              WHERE EXISTS (SELECT 1 FROM links WHERE id = ?1)`
         );
-        // The user agent and headers of the click a token belongs to, so its
-        // fingerprint can be recomputed with the browser signals folded in (and
-        // its Apple model narrowed down by screen size). Only shortly after the click.
         this.#rowForToken = db.query<
             {
                 id: number;
@@ -331,12 +317,10 @@ export class ClickBuffer implements ClickSink {
         this.#timer = setInterval(() => this.flush(), this.#opts.intervalMs);
     }
 
-    /** Clicks and site events not written yet. Zero after a flush that worked. */
     get unsaved(): number {
         return this.#pending.length + this.#events.length;
     }
 
-    /** Clicks, signals, events and hostnames waiting for the next flush. */
     get pending(): number {
         return (
             this.#pending.length +
@@ -346,7 +330,6 @@ export class ClickBuffer implements ClickSink {
         );
     }
 
-    /** Writes everything pending. Returns the number of click rows written. */
     flush(): number {
         if (this.#dropped > 0) {
             console.error(
@@ -366,7 +349,6 @@ export class ClickBuffer implements ClickSink {
         this.#events = [];
         this.#hostnames = [];
         const inserted: { id: number; ip: string }[] = [];
-        // Clicks whose facts changed, to classify once everything is written.
         const touched: number[] = [];
         let written = 0;
         try {
@@ -470,7 +452,6 @@ export class ClickBuffer implements ClickSink {
         }
     }
 
-    /** Stores what a page reported; nothing when its view isn't known (or was deleted). */
     #writeEvents(batch: EventBatch, now: number): void {
         // A site's server can report a purchase days after the page was open.
         const since = batch.trusted ? 0 : batch.ts - EVENTS_WINDOW_MS;
@@ -502,7 +483,6 @@ export class ClickBuffer implements ClickSink {
         }
     }
 
-    /** Looks up the IP's hostname and queues it for the next flush. */
     #resolve(id: number, ip: string): void {
         const reverseDns = this.#opts.reverseDns;
         if (!reverseDns) return;

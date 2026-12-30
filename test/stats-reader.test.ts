@@ -119,10 +119,8 @@ describe('StatsReader pool', () => {
         click.run(1000, 'CA', 'Firefox', 'v1');
         const reader = new StatsReader(db, { abuseMinScore: 25, workers: 2, script });
         try {
-            // Workers start only once there's something to ask.
             expect(reader.workers).toBe(0);
             const slow = [reader.summary(q({ q: 'slow!' })), reader.summary(q({ q: 'slow!' }))];
-            // A third waits its turn rather than starting a worker past the limit.
             const third = reader.top(q(), 'country', 10);
             expect(reader.workers).toBe(2);
             await Promise.all(slow);
@@ -174,10 +172,8 @@ describe('StatsReader pool', () => {
             // Timed from here, so a worker slow to start doesn't count.
             const free = performance.now();
             expect(await next).toMatchObject({ clicks: 1 });
-            // The dropped query never held the worker.
             expect(performance.now() - free).toBeLessThan(SLOW_MS);
 
-            // A query whose request is still there runs as usual.
             const kept = new AbortController();
             expect(await reader.for(kept.signal).summary(q())).toMatchObject({ clicks: 1 });
         } finally {

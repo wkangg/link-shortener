@@ -12,7 +12,6 @@ interface UaInfo {
     isBot: boolean;
     /** Crawler name (e.g. "Googlebot", "curl") when `isBot`. */
     botName: string | null;
-    /** Vendor and model, e.g. "Apple iPhone", "Apple iPhone 15 Pro" or "Pixel 8". */
     model: string | null;
 }
 
@@ -24,7 +23,6 @@ const ANDROID_MODEL_RE = /Android [\d.]+; ([^;)]+?)(?: Build\/[^;)]*)?(?:; wv)?\
 const MAX_CACHE = 2000;
 const cache = new Map<string, UaInfo>();
 
-/** Parses a user agent. Results are memoized: the same few UAs repeat constantly. */
 export function parseUserAgent(ua: string): UaInfo {
     const cached = cache.get(ua);
     if (cached) return cached;

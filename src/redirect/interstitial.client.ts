@@ -259,7 +259,6 @@ if (bluetooth) {
     else tasks.push(bluetooth);
 }
 
-// The synchronous probes.
 function probe() {
     s.screen = `${screen.width}x${screen.height}@${Math.round(devicePixelRatio * 100) / 100}`;
     s.display = `${screen.availWidth}x${screen.availHeight}x${screen.colorDepth}`;
@@ -333,7 +332,7 @@ function probe() {
     // Chromium only; TypeScript's DOM types leave it out.
     const { isExtended } = screen as Screen & { isExtended?: boolean };
     if (typeof isExtended === 'boolean') s.multiMonitor = isExtended;
-    // Regional formats. The sample date is formatted in UTC so the timezone isn't counted twice.
+    // The sample date is formatted in UTC so the timezone isn't counted twice.
     s.intl = tryit(() => {
         const o = Intl.DateTimeFormat().resolvedOptions();
         return {
@@ -403,7 +402,6 @@ function probe() {
         const first = drawCanvas();
         return first === drawCanvas() ? first : 'randomized';
     });
-    // Floating-point quirks of the JS engine and the OS math library.
     s.math = tryit(() =>
         hash(
             [
@@ -452,7 +450,6 @@ function probe() {
         }
         return newest;
     });
-    // How the click happened: a fresh tab (history 1) usually means opened from an app.
     s.historyLength = history.length;
     s.visibility = document.prerendering ? 'prerender' : document.visibilityState;
     s.navType = tryit(
@@ -461,7 +458,6 @@ function probe() {
     s.opener = Boolean(window.opener);
     // Not on a tracked site's page: the loader already sent it (as r), where secrets are dropped.
     if (D && document.referrer) s.pageReferrer = document.referrer.slice(0, 500);
-    // The real browser behind a Chrome-like user agent.
     s.brand = tryit(() => {
         if (n.brave && typeof n.brave.isBrave === 'function') return 'Brave';
         if (n.duckduckgo) return 'DuckDuckGo';
@@ -472,7 +468,6 @@ function probe() {
     s.navPlatform = n.platform;
     s.vendor = n.vendor;
     s.oscpu = n.oscpu;
-    // Leftovers from automation tools, and headless-browser tells.
     s.automation = tryit(() => {
         const found = [
             '__webdriver_evaluate',
@@ -517,7 +512,6 @@ function probe() {
         const b = next(a, 40);
         return Math.round((b - a) * 1000) / 1000;
     });
-    // A fixed workload, for a rough device speed (lower is faster).
     s.cpuMs = tryit(() => {
         const start = performance.now();
         let x = 0;
@@ -526,7 +520,6 @@ function probe() {
         return x === -1 ? 0 : Math.round((performance.now() - start) * 10) / 10;
     });
     if (performance.memory) s.heapLimit = performance.memory.jsHeapSizeLimit;
-    // User display settings: default font size, scrollbar width, browser frame.
     s.fontSize = tryit(() => {
         const { fontSize } = getComputedStyle(document.documentElement);
         // Empty in a hidden Firefox iframe.
@@ -821,7 +814,6 @@ function send() {
     if (C && !document.prerendering) go();
 }
 
-// Once the refresh rate has its frames (or isn't measured), the synchronous probes can run.
 void Promise.resolve(refresh)
     .catch(() => {})
     .then(() => {

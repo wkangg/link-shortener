@@ -87,7 +87,6 @@ export class LinkCache {
         }
     }
 
-    /** Forget a slug. Called by the dashboard after any write that touches it. */
     invalidate(slug: string): void {
         const key = slug.toLowerCase();
         this.#hits.delete(key);

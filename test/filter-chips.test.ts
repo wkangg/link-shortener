@@ -83,7 +83,6 @@ describe('mergeChips', () => {
             [chipKey('a'), 'a', false],
             [chipKey('country:=C'), 'country:=CA', false]
         ]);
-        // And keeps it as the edit goes on.
         const later = mergeChips(after, searchChips('a country:=CAN'));
         expect(later.map(c => c.key)).toEqual([chipKey('a'), chipKey('country:=C')]);
     });

@@ -1,5 +1,4 @@
-// What visitors did on a site: sessions, events and the checkout funnel. Every query
-// starts from the page views the dashboard's filters keep (`where`, over `clicks c`).
+// `where` conditions are over `clicks c`.
 import type { Database } from 'bun:sqlite';
 
 import type {
@@ -11,9 +10,7 @@ import type {
 } from '../shared/types.ts';
 import type { Condition } from './search.ts';
 
-/** A checkout with no purchase after this long counts as abandoned. */
 const ABANDONED_AFTER_MS = 3_600_000;
-/** A session with one page view shorter than this, and nothing done, is a bounce. */
 const BOUNCE_MS = 10_000;
 const ROWS = 10;
 

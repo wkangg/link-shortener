@@ -18,22 +18,14 @@ import { useApi } from '../useApi.ts';
 const SUGGEST_DELAY_MS = 150;
 const MAX_SUGGESTIONS = 12;
 
-/** What a search box searches: its fields, flags and where values come from. */
 export interface SearchSyntax {
-    /** The input's accessible name. */
     label: string;
     placeholder: string;
-    /** Listed when nothing is typed, and as the term is typed. */
     fields: readonly SearchField[];
-    /** The options after `is:`. */
     flags: readonly SearchField[];
-    /** The options after `has:`. */
     has: readonly SearchField[];
-    /** How its fields read, so the hover explains a search the way the server runs it. */
     dialect: SearchDialect;
-    /** Whether `field:` has value suggestions. */
     hasValues: (field: string) => boolean;
-    /** Suggested values for `field:`, most useful first. */
     loadValues: (field: string, text: string) => Promise<{ value: string; hint: string }[]>;
     /** Changes whenever the values would (e.g. the date range); part of the cache key. */
     key: string;
@@ -42,7 +34,6 @@ export interface SearchSyntax {
 /** Fields without value suggestions: no single column, or not a column at all. */
 const NO_VALUES = new Set(['utm', 'is', 'has', 'event']);
 
-/** The click search: every recorded field, with values from the clicks in range. */
 export function clickSyntax(params: URLSearchParams): SearchSyntax {
     return {
         label: 'Search clicks',
@@ -68,7 +59,6 @@ export function clickSyntax(params: URLSearchParams): SearchSyntax {
 }
 
 interface Suggestion {
-    /** Replaces the term being typed. */
     insert: string;
     label: string;
     hint: string;
@@ -76,7 +66,6 @@ interface Suggestion {
     partial?: boolean;
 }
 
-/** The term around the caret, between whitespace, brackets, `||` and `&&`: where it starts and ends in `text`. */
 export function termAt(text: string, caret: number) {
     // A single `|` or `&` is part of a value (`?a=1&b=2`), as in the tokenizer.
     let start = 0;
@@ -86,11 +75,9 @@ export function termAt(text: string, caret: number) {
 }
 
 /**
- * `search` with `term` added (AND-ed), unless it already stands on its own at the top
- * level (see `hasTerm`). Anywhere else, such as inside brackets or beside a top-level
- * `||`, it's added again, which narrows the search when it was one side of an `||`.
- * A search with a top-level `||` or `&&` is bracketed first, so the term applies to
- * all of it and `hasTerm` finds it afterwards.
+ * Adds `term` even when it's already inside brackets or beside a top-level `||`: that narrows a
+ * search it was one side of. A search with a top-level `||` or `&&` is bracketed first, so the
+ * term applies to all of it.
  */
 export function withTerm(search: string, term: string): string {
     let current = search.trim();
@@ -140,13 +127,11 @@ function parsedTerm(text: string): string {
     );
 }
 
-/** Whether `term` stands on its own at the top level of `search`, so `toggleTerm` would remove it. */
 export function hasTerm(search: string, term: string): boolean {
     const parsed = parsedTerm(term);
     return topLevelTerms(search.trim())?.some(t => parsedTerm(t) === parsed) ?? false;
 }
 
-/** Replace the first matching term in place, removing other copies of the original. */
 function reverseTerm(search: string, term: string): string {
     const inverse = term.startsWith('-') ? term.slice(1) : `-${term}`;
     const current = search.trim();
@@ -192,7 +177,6 @@ function reverseTerm(search: string, term: string): string {
     return result;
 }
 
-/** Toggle a top-level term. Shift-click replaces it with its opposite, or toggles that opposite. */
 export function toggleTerm(search: string, term: string, reverse = false): string {
     if (reverse) return reverseTerm(search, term);
     const terms = topLevelTerms(search.trim());
@@ -209,20 +193,14 @@ export function toggleTerm(search: string, term: string, reverse = false): strin
  */
 export const chipKey = (term: string, occurrence = 1) => JSON.stringify([term, occurrence]);
 
-/** One filter in a search, shown as a chip that takes it back off. */
 export interface SearchChip {
-    /** Stable while the chip stays: the term and which occurrence of it this is (`chipKey`). */
     key: string;
-    /** What the chip shows. */
     label: string;
-    /** The search without this filter. */
     rest: string;
 }
 
 /**
- * The filters in `search`, one chip each: the terms AND-ed at its top level, as
- * `hasTerm` and `toggleTerm` see them, with a bracketed group as one chip. A search
- * joined by `||` or `&&` at the top level can't lose one side without changing what the
+ * A search joined by `||` or `&&` at the top level can't lose one side without changing what the
  * other means, so it's a single chip that clears it.
  */
 export function searchChips(search: string): SearchChip[] {
@@ -242,12 +220,10 @@ export function searchChips(search: string): SearchChip[] {
     });
 }
 
-/** `field:=value`, quoted (and escaped) when a bare value couldn't hold it. */
 export function exactTerm(field: string, value: string): string {
     return `${field}:=${quoteValue(value)}`;
 }
 
-/** What the term being typed is: a field name, or `field:` and the start of its value. */
 function parseTerm(term: string) {
     const negate = term.startsWith('-') ? '-' : '';
     const body = term.slice(negate.length);
@@ -260,7 +236,6 @@ function parseTerm(term: string) {
     };
 }
 
-/** How the server will read `search`, or why it can't; null when there's nothing to explain. */
 function interpretation(search: string, dialect: SearchDialect): string | null {
     try {
         const tree = parseSearch(search, dialect);
@@ -273,16 +248,12 @@ function interpretation(search: string, dialect: SearchDialect): string | null {
 interface SearchBoxProps {
     value: string;
     onChange: (value: string) => void;
-    /** Run the search now (Enter, or a completed suggestion). */
     onCommit: (value: string) => void;
     syntax: SearchSyntax;
-    /** What the applied search found, shown at the end of the input; omitted until known. */
     count?: { label: string; stale: boolean };
-    /** The id of an error shown for this search outside the box; marks the input invalid. */
     errorId?: string;
 }
 
-/** A search input with suggestions for field names, flags and common values. */
 export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }: SearchBoxProps) {
     const listId = useId();
     const input = useRef<HTMLInputElement>(null);
@@ -303,7 +274,6 @@ export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }:
     const { start, end, term } = termAt(value, caret);
     const { negate, field, text } = parseTerm(term);
 
-    // Values come from the API, a moment after typing stops.
     const valueField = field !== null && syntax.hasValues(field) ? field : null;
     const wanted = valueField === null ? null : `${valueField}|${text}`;
     const [asked, setAsked] = useState<string | null>(null);
@@ -321,7 +291,6 @@ export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }:
 
     let suggestions: Suggestion[] = [];
     if (field === null) {
-        // Nothing typed yet lists every field, so they can be browsed.
         const typed = text.toLowerCase();
         suggestions = syntax.fields
             .filter(f => f.name.startsWith(typed))
@@ -353,14 +322,12 @@ export function SearchBox({ value, onChange, onCommit, syntax, count, errorId }:
         [errorId, explained && !shown ? `${listId}-explain` : null].filter(Boolean).join(' ') ||
         undefined;
 
-    // Put the caret after an accepted suggestion once the new value has rendered.
     useLayoutEffect(() => {
         if (nextCaret.current === null || !input.current) return;
         input.current.setSelectionRange(nextCaret.current, nextCaret.current);
         nextCaret.current = null;
     }, [value]);
 
-    // Keep the highlighted suggestion in view as the arrow keys move through a long list.
     useEffect(() => {
         if (highlighted >= 0)
             list.current?.children[highlighted]?.scrollIntoView({ block: 'nearest' });

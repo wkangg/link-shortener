@@ -31,7 +31,6 @@ function hours(first: number, n: number): TimeseriesResponse {
     };
 }
 
-/** What's on screen once `data` has finished easing in. */
 function settled(data: TimeseriesResponse, zoom?: Span): ChartSnapshot {
     return { ...chartTransition(null, data, zoom).at(1), interval: data.interval };
 }
@@ -59,9 +58,7 @@ describe('chartTransition', () => {
         expect(at(0).x).toEqual([0, 4 * DAY]);
         expect(at(0).data[0]).toHaveLength(5);
         expect(at(0.5).x).toEqual([1.5 * DAY, 4 * DAY]);
-        // Days in both ranges keep their values; days leaving don't drop to 0.
         expect(at(0.5).data[1]).toEqual([5, 5, 5, 8, 9]);
-        // At the end only the new days are left.
         expect(at(1).data).toEqual([
             [3 * DAY, 4 * DAY],
             [8, 9],
@@ -118,7 +115,6 @@ describe('chartTransition with a zoom', () => {
         expect(moves).toBe(true);
         expect(at(0).x).toEqual([0, 4 * DAY]);
         expect(at(0).top).toBeCloseTo(110);
-        // The lines stay put while the view moves.
         expect(at(0.5).data).toEqual(before.data);
         expect(at(1).x).toEqual([2 * DAY, 4 * DAY]);
         expect(at(1).top).toBeCloseTo(33);

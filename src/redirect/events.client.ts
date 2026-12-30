@@ -14,7 +14,6 @@ declare const U: string;
 declare const P: string;
 declare const report: Report;
 
-/** An event ready to queue. */
 interface Prepared {
     n: string;
     p: unknown;
@@ -96,7 +95,6 @@ function startVisit(): Visit {
     };
 }
 
-/** Adds the time since the last count, if the page was in view and the visitor wasn't idle. */
 function count() {
     const t = performance.now();
     if (on) total += Math.max(0, Math.min(t, input + IDLE) - mark);

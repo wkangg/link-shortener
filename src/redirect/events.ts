@@ -1,5 +1,3 @@
-// Site events: the script that collects them on a tracked site's pages (events.client.ts),
-// and the parser for what it (or the site's server) posts to EVENTS_PATH.
 import { EVENT_NAME_RE, type EventBatch, SERVER_EVENTS, type SiteEvent } from '../shared/events.ts';
 import { clientScript } from './client.macro.ts' with { type: 'macro' };
 import './events.client.ts' with { type: 'text' };
@@ -112,11 +110,7 @@ export function parseEvents(body: string, now: number, trusted: boolean): EventB
 
 const SCRIPT = REPORT_JS + clientScript('events.client.ts');
 
-/**
- * Collects a page's events for the view with this id: links and `data-track` elements
- * pressed, time on the page, and what the site queues with `pixelq.push`. A failure
- * (a browser without one of these APIs) never reaches the site's own code.
- */
+/** A failure (a browser without one of these APIs) never reaches the site's own code. */
 export function collectorJs(
     view: string,
     eventsUrl: string,

@@ -15,7 +15,6 @@ interface LinkPickerProps {
     onChange: (links: PickedLink[]) => void;
 }
 
-/** Chosen links as removable chips, plus a search to add more. */
 export function LinkPicker({ value, onChange }: LinkPickerProps) {
     const [query, setQuery] = useState('');
     const [searchVersion, setSearchVersion] = useState(0);

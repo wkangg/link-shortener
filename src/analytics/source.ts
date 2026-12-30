@@ -1,4 +1,3 @@
-// Referrer host -> friendly channel name. Matched on the host or any parent domain.
 const SOURCES = new Map<string, string>([
     ['t.co', 'X'],
     ['x.com', 'X'],
@@ -56,7 +55,6 @@ const ANDROID_APPS = new Map<string, string>([
     ['com.instagram.android', 'Instagram']
 ]);
 
-/** The host part of a referrer, without `www.` or a trailing dot. Null when absent or unparseable. */
 export function referrerHost(referrer: string): string | null {
     if (referrer === '') return null;
     try {
@@ -82,7 +80,6 @@ export function sourceForHost(host: string | null): string | null {
     }
 }
 
-/** QR scan, then utm_source, then a known site name, then the raw host, then Direct. */
 export function deriveSource(opts: {
     qr: boolean;
     utmSource: string | null;

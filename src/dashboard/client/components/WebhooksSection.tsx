@@ -14,7 +14,6 @@ type Open =
     | { kind: 'log'; endpoint: WebhookEndpoint }
     | { kind: 'secret'; secret: string };
 
-/** Settings → Webhooks: the endpoints, their health and their actions. */
 export function WebhooksSection() {
     const toast = useToast();
     const [version, setVersion] = useState(0);
@@ -155,7 +154,6 @@ interface WebhookRowProps {
     onDelete: (row: HTMLElement | null) => void;
 }
 
-/** "Clicks", "Clicks, Started checkout and 2 more events". */
 export function sendsSummary(endpoint: WebhookEndpoint): string {
     const names = endpoint.siteEvents.map(name => eventName(name));
     const more = names.length - 3;
@@ -165,7 +163,6 @@ export function sendsSummary(endpoint: WebhookEndpoint): string {
     ].join(', ');
 }
 
-/** "All links and sites", "Only /a, /b and links tagged promo", "No links chosen yet". */
 function scopeSummary(endpoint: WebhookEndpoint): string {
     if (endpoint.allLinks) return 'All links and sites';
     const shown = endpoint.links.slice(0, 5).map(l => `/${l.slug}`);
@@ -204,7 +201,6 @@ function WebhookRow(props: WebhookRowProps) {
     const { endpoint } = props;
     const row = useRef<HTMLLIElement>(null);
     const [confirm, setConfirm] = useState<'delete' | 'rotate' | null>(null);
-    // The question last asked, whose button takes the focus back when it's answered.
     const [asked, setAsked] = useState<'delete' | 'rotate' | null>(null);
     const ask = (question: 'delete' | 'rotate') => {
         setConfirm(question);

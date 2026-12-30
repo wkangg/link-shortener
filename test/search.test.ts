@@ -168,7 +168,6 @@ describe('search', () => {
             { negate: false, field: null, value: 'x (y)' }
         ]);
         expect(ips('os:windows || os:ios')).toEqual(['198.51.100.7', '203.0.113.5']);
-        // AND binds tighter: windows, or (ios and comcast).
         expect(ips('os:windows || os:ios isp:comcast')).toEqual(['203.0.113.5']);
         expect(ips('(os:windows || os:ios) && isp:rogers')).toEqual(['198.51.100.7']);
         expect(ips('-(os:windows || isp:comcast)')).toEqual(['198.51.100.7']);
@@ -180,16 +179,13 @@ describe('search', () => {
     test('with only spaces, the same field twice is either; other terms are both', () => {
         expect(ips('os:windows os:ios')).toEqual(['198.51.100.7', '203.0.113.5']);
         expect(ips('os:windows OS:ios isp:rogers')).toEqual(['198.51.100.7']);
-        // Aliases are the same field.
         expect(ips('memory:8 ram:4')).toEqual(['198.51.100.7', '203.0.113.5']);
-        // && keeps both; so do ranges, negations, flags and free text.
         expect(ips('os:windows && os:ios')).toEqual([]);
         expect(ips('ram:>=4 ram:<8')).toEqual(['198.51.100.7']);
         expect(ips('-os:windows -os:ios')).toEqual([]);
         expect(ips('is:mobile is:private')).toEqual(['198.51.100.7']);
         expect(ips('is:mobile has:gpu')).toEqual([]);
         expect(ips('firefox safari')).toEqual([]);
-        // Grouping happens within the brackets, not across them.
         expect(ips('(os:windows) os:ios')).toEqual([]);
         expect(ips('os:windows os:ios && isp:rogers')).toEqual(['198.51.100.7']);
     });
@@ -210,7 +206,6 @@ describe('search', () => {
         expect(ips('-ip:= is:')).toEqual(ips(''));
         expect(ips('country:= ram:=')).toEqual(ips(''));
         expect(ips('country:=""')).toEqual([]);
-        // In quotes it's text.
         expect(ips('"nothing:"')).toEqual([]);
         expect(ips('isp:rogers has:')).toEqual(['198.51.100.7']);
     });
@@ -357,7 +352,6 @@ describe('typed and clicked terms', () => {
         expect(withTerm('(a country:=CA b)', 'country:=CA')).toBe('(a country:=CA b) country:=CA');
         // A top-level && is bracketed like ||, so the term is found next time.
         expect(withTerm('is:bot && is:qr', 'country:=CA')).toBe('(is:bot && is:qr) country:=CA');
-        // A quoted value with a space, or different case, is still the same filter.
         expect(withTerm('city:="New York"', 'city:="New York"')).toBe('city:="New York"');
         expect(withTerm('Country:=ca', 'country:=CA')).toBe('Country:=ca');
     });
@@ -386,11 +380,9 @@ describe('typed and clicked terms', () => {
         expect(toggleTerm('country:=CA', 'country:=CA')).toBe('');
         expect(toggleTerm('is:qr country:=CA os:=iOS', 'country:=CA')).toBe('is:qr os:=iOS');
         expect(toggleTerm('city:="New York" is:qr', 'city:="New York"')).toBe('is:qr');
-        // A negated or longer term isn't the same filter.
         expect(toggleTerm('-country:=CA', 'country:=CA')).toBe('-country:=CA country:=CA');
         expect(toggleTerm('country:=CAN', 'country:=CA')).toBe('country:=CAN country:=CA');
         expect(hasTerm('is:qr country:=CA', 'country:=CA')).toBe(true);
-        // Spelled differently but read the same: field case, optional quotes.
         expect(toggleTerm('Country:=CA is:qr', 'country:=CA')).toBe('is:qr');
         expect(hasTerm('os:="iOS"', 'os:=iOS')).toBe(true);
         // Values ignore case, as the server's comparisons do; query parameter keys don't.
@@ -411,7 +403,6 @@ describe('typed and clicked terms', () => {
         expect(hasTerm('os:"x country:=CA y"', 'country:=CA')).toBe(false);
         expect(toggleTerm('(a || b) country:=CA', 'country:=CA')).toBe('(a || b)');
         expect(hasTerm('-country:=CA', 'country:=CA')).toBe(false);
-        // Terms and groups need no space between them.
         expect(toggleTerm('country:=CA(is:qr)', 'country:=CA')).toBe('(is:qr)');
         expect(toggleTerm('city:="New York"is:qr', 'is:qr')).toBe('city:="New York"');
     });
