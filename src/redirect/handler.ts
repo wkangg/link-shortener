@@ -19,8 +19,9 @@ export interface RedirectHandlerOptions {
     isBot?: (ua: string) => boolean;
     now?: () => number;
     /**
-     * Absolute, since a tracked site's script runs on the site's own pages. A script loaded from
-     * another host (a site's own subdomain) reports to that host instead, with this URL's protocol.
+     * Absolute and ending in SIGNALS_PATH: a tracked site's script runs on the site's own pages. A
+     * script loaded from another host (a site's own subdomain) reports to that host instead, with
+     * this URL's protocol.
      */
     signalsUrl?: string;
     /** What a site's server sends as `Authorization: Bearer …` with its events; null refuses them. */

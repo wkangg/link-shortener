@@ -56,8 +56,8 @@ export function clampZoom(zoom: Span | null, data: TimeseriesResponse): Span | n
 
 /**
  * A zoom that reached the newest bucket follows it, keeping its width, so new buckets slide into
- * view. Otherwise it stays put while `data` still covers it, and resets when it doesn't or when
- * the bucket size changed (a zoom into hours holds at most one day point).
+ * view. Otherwise it stays put, fitted to `data` by `clampZoom`. It resets when the bucket size
+ * changed (a zoom into hours holds at most one day point).
  */
 export function carryZoom(
     zoom: Span | null,

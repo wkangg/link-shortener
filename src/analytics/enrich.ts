@@ -57,7 +57,7 @@ export interface ClickRow {
     as_org: string | null;
 }
 
-/** Null means not reported. */
+/** Null means not reported or invalid. */
 export interface DeviceSignals {
     screen: string | null;
     orientation: string | null;

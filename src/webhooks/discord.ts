@@ -221,8 +221,8 @@ function isPurchase(e: ActivityEvent): boolean {
 }
 
 /**
- * Past 10 events, or past Discord's text limit, the oldest are counted in a summary embed.
- * Purchases go last, so a burst of other activity doesn't push them into it.
+ * `batch` is oldest first. Past 10 events, or past Discord's text limit, the oldest are counted in
+ * a summary embed. Purchases go last, so a burst of other activity doesn't push them into it.
  */
 export function activityMessage(batch: ActivityEvent[], dashOrigin: string): DiscordMessage {
     const events = batch.toSorted((a, b) => Number(isPurchase(a)) - Number(isPurchase(b)));

@@ -82,7 +82,7 @@ export function createClickReader(db: Database): ClickReader {
 }
 
 /**
- * Null when the verdict is already final. A device report can add a label (webdriver) or clear
+ * Null when no device report is outstanding. A device report can add a label (webdriver) or clear
  * one (no Accept-Language). Without it, a hosting IP is labelled by the first token expiry after
  * the signals window. EXPIRE_INTERVAL_MS also covers a report landing just before it closes.
  */

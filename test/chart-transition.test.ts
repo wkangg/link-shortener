@@ -11,7 +11,6 @@ import type { TimeseriesResponse } from '../src/shared/types.ts';
 
 const DAY = 86_400;
 
-/** Daily data starting at day `first`, one clicks value per day (visitors = half). */
 function days(first: number, clicks: number[]): TimeseriesResponse {
     return {
         interval: 'day',
@@ -19,7 +18,6 @@ function days(first: number, clicks: number[]): TimeseriesResponse {
     };
 }
 
-/** `n` hours of one click each, starting at hour `first`. */
 function hours(first: number, n: number): TimeseriesResponse {
     return {
         interval: 'hour',

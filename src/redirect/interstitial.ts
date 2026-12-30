@@ -75,8 +75,8 @@ ${visible}
 
 /**
  * The probes hold the main thread for a moment, so they start once the page has loaded and the
- * browser is idle (at most 2 s later). A visitor who leaves or hides the page before then still
- * reports the token alone, so the view counts as having run JavaScript.
+ * browser is idle (at most 2 s later). A visitor who leaves or hides the page before then
+ * sends a partial report with no probe results, so the view counts as having run JavaScript.
  */
 export function trackerJs(token: string, signalsUrl: string, sameSite: boolean): string {
     return `(function(){var D=null,T=${jsString(token)},P=${jsString(signalsUrl)},S=${sameSite},C=0,begun=false;${REPORT_JS}function early(){if(begun)return;begun=true;report(P,JSON.stringify({t:T,partial:true}))}addEventListener('pagehide',early);document.addEventListener('freeze',early);document.addEventListener('visibilitychange',function(){if(document.visibilityState==='hidden')early()});function start(){if(begun)return;begun=true;${SCRIPT}}function r(){if(document.readyState!=='complete')return addEventListener('load',r,{once:true});if(window.requestIdleCallback)requestIdleCallback(start,{timeout:2000});else setTimeout(start,1)}r()})();`;
