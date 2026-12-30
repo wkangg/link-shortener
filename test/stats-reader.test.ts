@@ -11,7 +11,7 @@ import { openDatabase } from '../src/db/client.ts';
 import type { StatsQuery } from '../src/shared/types.ts';
 import { addLink } from './helpers.ts';
 
-const tmp = mkdtempSync(path.join(tmpdir(), 'shortener-stats-'));
+const tmp = mkdtempSync(path.join(tmpdir(), 'linklytica-stats-'));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
 const q = (extra: Partial<StatsQuery> = {}): StatsQuery => ({

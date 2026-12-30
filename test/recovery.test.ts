@@ -22,7 +22,7 @@ const script = path.resolve(import.meta.dir, '../scripts/backup.ts');
 
 /** Only the test owns this directory. Even a default relative DB_PATH stays inside it. */
 function fixture() {
-    const dir = mkdtempSync(path.join(tmpdir(), 'shortener-recovery-'));
+    const dir = mkdtempSync(path.join(tmpdir(), 'linklytica-recovery-'));
     const source = path.join(dir, 'source.db');
     return {
         dir,

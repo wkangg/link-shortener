@@ -41,12 +41,12 @@ The included [`Dockerfile`](../Dockerfile) builds a slim image that runs as a no
 Set the [production variables](#required-in-production) in `.env`.
 
 ```sh
-docker build -t link-shortener .
+docker build -t linklytica .
 docker run -d \
   -p 3000:3000 -p 3001:3001 \
   -v link-data:/data \
   --env-file .env \
-  link-shortener
+  linklytica
 ```
 
 1. Route your short domain to container port **3000** and your dashboard domain to port **3001**.

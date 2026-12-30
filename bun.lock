@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "link-shortener",
+      "name": "linklytica",
       "dependencies": {
         "@fontsource-variable/bricolage-grotesque": "^5.3.2",
         "@fontsource-variable/geist": "^5.3.1",
