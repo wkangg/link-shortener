@@ -98,6 +98,10 @@ const NUMBER_FIELDS: Record<string, string> = {
     engaged: 'c.engaged_ms / 1000.0'
 };
 
+function lookup<T>(table: Record<string, T>, key: string): T | undefined {
+    return Object.hasOwn(table, key) ? table[key] : undefined;
+}
+
 /** Other names for click search fields and flags. */
 const ALIASES: Record<string, string> = {
     hostname: 'host',
@@ -118,6 +122,10 @@ const ALIASES: Record<string, string> = {
     incognito: 'private',
     adblocker: 'adblock'
 };
+
+function resolveAlias(name: string): string {
+    return lookup(ALIASES, name) ?? name;
+}
 
 /** A field name: a plain one, or `query.<key>` for one query parameter. */
 const FIELD = String.raw`(?:query|param)\.[\w.~-]+|[a-z_]+`;
@@ -274,7 +282,7 @@ function implicitKey(term: Term, { aliases = {}, ranges, fields }: SearchDialect
     // `param.ref` is `query.ref`.
     const field = term.field.replace(/^param\./, 'query.');
     if (field === 'is' || field === 'has') return null;
-    const name = aliases[field] ?? field;
+    const name = lookup(aliases, field) ?? field;
     if (fields && !fields.has(name)) return null;
     if (ranges?.has(name) && /^[<>]/.test(term.value)) return null;
     return name;
@@ -461,7 +469,7 @@ function flagCondition(
     abuseMinScore: number,
     overrides: Set<SearchOverride>
 ): Condition {
-    const override = FLAG_OVERRIDES[name];
+    const override = lookup(FLAG_OVERRIDES, name);
     if (override) overrides.add(override);
     switch (name) {
         case 'bot':
@@ -546,13 +554,14 @@ function termCondition(
     }
     const dot = term.field.indexOf('.');
     if (dot !== -1) return paramCondition(term.field.slice(dot + 1), term.value);
-    const name = ALIASES[term.field] ?? term.field;
-    const value = ALIASES[term.value.toLowerCase()] ?? term.value.toLowerCase();
+    const name = resolveAlias(term.field);
+    const value = resolveAlias(term.value.toLowerCase());
 
     if (name === 'is') return flagCondition(value, abuseMinScore, overrides);
     if (name === 'has' && value === 'event') return eventCondition('1', []);
     if (name === 'has') {
-        const columns = TEXT_FIELDS[value] ?? (NUMBER_FIELDS[value] && [NUMBER_FIELDS[value]]);
+        const number = lookup(NUMBER_FIELDS, value);
+        const columns = lookup(TEXT_FIELDS, value) ?? (number && [number]);
         if (!columns) throw new BadQueryError(`Unknown field has:${term.value}`);
         return { sql: `(${columns.map(c => present(c)).join(' OR ')})`, params: [] };
     }
@@ -569,9 +578,9 @@ function termCondition(
     }
     // Always exact: `via:script` shouldn't also match noscript.
     if (name === 'via') return equalsAny(['c.via'], exact ?? term.value);
-    const text = TEXT_FIELDS[name];
+    const text = lookup(TEXT_FIELDS, name);
     if (text) return exact === null ? containsAny(text, term.value) : equalsAny(text, exact);
-    const number = NUMBER_FIELDS[name];
+    const number = lookup(NUMBER_FIELDS, name);
     if (number) return numberCondition(name, number, term.value);
     throw new BadQueryError(`Unknown search field: ${term.field}`);
 }
@@ -640,7 +649,9 @@ function rulesOut(node: SearchNode, flag: SearchOverride, negated = false): bool
         const { field, value, negate } = node.term;
         const name = value.toLowerCase();
         return (
-            negate !== negated && field === 'is' && FLAG_OVERRIDES[ALIASES[name] ?? name] === flag
+            negate !== negated &&
+            field === 'is' &&
+            lookup(FLAG_OVERRIDES, resolveAlias(name)) === flag
         );
     }
     // Negating an `&&` makes it an `||` of the negated parts, and the other way around.
@@ -660,7 +671,12 @@ const SUGGEST_COLUMNS: Record<string, string> = {
  * the field has no single column (`utm`) or isn't a field.
  */
 export function suggestColumn(field: string): string | null {
-    const name = ALIASES[field] ?? field;
+    const name = resolveAlias(field);
     if (name === 'utm') return null;
-    return SUGGEST_COLUMNS[name] ?? TEXT_FIELDS[name]?.[0] ?? NUMBER_FIELDS[name] ?? null;
+    return (
+        lookup(SUGGEST_COLUMNS, name) ??
+        lookup(TEXT_FIELDS, name)?.[0] ??
+        lookup(NUMBER_FIELDS, name) ??
+        null
+    );
 }

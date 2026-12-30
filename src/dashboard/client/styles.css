@@ -774,6 +774,7 @@ button.chip {
 .link-row .destination,
 .link-row .tag,
 .link-row .link-meta [title],
+.link-row .link-stats [title],
 .link-row .link-actions {
     position: relative;
     z-index: 1;
