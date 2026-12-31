@@ -263,8 +263,9 @@ export class OpenCode {
         for (const module of order) {
             const start = (this.rowOf[module] ?? 0) * words;
             const pivot = rows.slice(start, start + words);
-            const word = pivot.findIndex((bits, w) => (bits & ~(used[w] ?? 0)) !== 0);
-            if (word === -1) continue;
+            let word = 0;
+            while (word < words && !((pivot[word] ?? 0) & ~(used[word] ?? 0))) word++;
+            if (word === words) continue;
             const left = (pivot[word] ?? 0) & ~(used[word] ?? 0);
             const bit = left & -left;
             for (let row = 0; row < rows.length; row += words) {
@@ -278,9 +279,13 @@ export class OpenCode {
             choices.push({ row: start / words, word, bit });
         }
 
-        const flips = choices.map(({ word, bit }) =>
-            modules.flatMap((_, row) => ((rows[row * words + word] ?? 0) & bit ? [row] : []))
-        );
+        const flips = choices.map(({ word, bit }) => {
+            const flipped: number[] = [];
+            for (let row = 0; row < modules.length; row++) {
+                if ((rows[row * words + word] ?? 0) & bit) flipped.push(row);
+            }
+            return flipped;
+        });
         const adds = Float32Array.from(modules, module =>
             this.value[module] ? -(cost[module] ?? 0) : (cost[module] ?? 0)
         );
@@ -292,29 +297,43 @@ export class OpenCode {
             }
         };
         for (const [choice, { row }] of choices.entries()) if ((adds[row] ?? 0) < 0) flip(choice);
-        const total = (choice: number) =>
-            (flips[choice] ?? []).reduce((sum, row) => sum + (adds[row] ?? 0), 0);
+        const totals = new Float64Array(flips.length);
         for (;;) {
-            const ranked = flips
-                .map((_, choice) => ({ choice, add: total(choice) }))
-                .toSorted((a, b) => a.add - b.add);
-            const [first] = ranked;
-            if (!first) break;
-            if (first.add < -0.01) {
-                flip(first.choice);
+            let first = 0;
+            for (let choice = 0; choice < flips.length; choice++) {
+                const flipped = flips[choice] ?? [];
+                let sum = 0;
+                for (const row of flipped) sum += adds[row] ?? 0;
+                totals[choice] = sum;
+                if (sum < (totals[first] ?? 0)) first = choice;
+            }
+            if (flips.length === 0) break;
+            if ((totals[first] ?? 0) < -0.01) {
+                flip(first);
                 continue;
             }
+            const ranked = flips
+                .map((flipped, choice) => ({ choice, flipped, add: totals[choice] ?? 0 }))
+                .toSorted((a, b) => a.add - b.add);
             // Two together can still help: what both flip stays as it is.
             let least = -0.01;
             let pair: [number, number] | null = null;
             const both = new Float32Array(modules.length);
             for (const one of ranked.slice(0, PAIRED)) {
                 both.fill(0);
-                for (const row of flips[one.choice] ?? []) both[row] = adds[row] ?? 0;
+                // The most that what both flip can save, however much of it they share.
+                let most = 0;
+                for (const row of one.flipped) {
+                    const add = adds[row] ?? 0;
+                    both[row] = add;
+                    if (add > 0) most += add;
+                }
                 for (const other of ranked) {
                     if (other.choice === one.choice) continue;
                     let add = one.add + other.add;
-                    for (const row of flips[other.choice] ?? []) add -= 2 * (both[row] ?? 0);
+                    // They're in order, so no later one can do better.
+                    if (add - 2 * most >= least) break;
+                    for (const row of other.flipped) add -= 2 * (both[row] ?? 0);
                     if (add < least) [least, pair] = [add, [one.choice, other.choice]];
                 }
             }
