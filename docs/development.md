@@ -32,7 +32,7 @@ Without Cloudflare Access, the dashboard accepts only local and private network 
 
 ## Database migrations
 
-Add `src/db/migrations/NNNN_description.sql`, numbered after the last one. It runs once, in its own transaction, on the next boot. `0001_init.sql` replaced 0001–0017, which existing databases have recorded, so the next number is 0018.
+Add `src/db/migrations/NNNN_description.sql`, numbered after the last one. It runs once, in its own transaction, on the next boot.
 
 > [!WARNING]
 > Never edit a migration after it has been deployed. Add a new one instead.
