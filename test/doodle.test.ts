@@ -5,6 +5,7 @@ import { encode } from 'uqr';
 
 import { artOf, inkAt, keepArt, stampOutlines } from '../src/dashboard/client/doodle/art.ts';
 import {
+    bentLetters,
     type Doodle,
     doodles,
     doodleSvg,
@@ -213,9 +214,9 @@ describe('handwritten QR code', () => {
         expect(read(draw(options))).toBe(LINK);
     });
 
-    test('scans with a long link', () => {
+    test.each([1, 2, 6])('scans with a long link, drawing %i', seed => {
         const link = `https://example.com/${'long-slug-'.repeat(20)}?qr`;
-        for (const seed of [1, 2, 6]) expect(read(draw({ seed }, link))).toBe(link);
+        expect(read(draw({ seed }, link))).toBe(link);
     });
 
     test.each(['Hi! You should check out my epic website', 'scan me!', 'PIZZA 🍕'])(
@@ -229,6 +230,13 @@ describe('handwritten QR code', () => {
             }
         }
     );
+
+    test('leaves no word out for lines that stop short of the edge', () => {
+        const text = 'Hi! You should check out my epic website';
+        for (const seed of [1, 2]) {
+            expect(draw({ text, seed }, 'HTTPS://WKA.NG/+').dropped).toEqual([]);
+        }
+    });
 
     test('fills the code from edge to edge, unless words are kept together', () => {
         const text = 'Hi! You should check out my epic website';
@@ -267,9 +275,11 @@ describe('handwritten QR code', () => {
     test('uses only the chosen symbols, and no emoji but those typed', () => {
         keepArt('🦆', artOf('🦆', [ring(5)]));
         expect([...drawn({})].filter(char => isEmoji(char))).toEqual([]);
-        expect(drawn({ symbols: ['star', 'heart'], typedSymbols: '🦆' })).toEqual(
-            new Set(['star', 'heart', '🦆'])
-        );
+        // A small code may have no room for both.
+        const used = drawn({ symbols: ['star', 'heart'], typedSymbols: '🦆' });
+        expect(used.has('🦆')).toBe(true);
+        expect(used.size).toBeGreaterThan(1);
+        expect([...used].filter(char => !['star', 'heart', '🦆'].includes(char))).toEqual([]);
         expect(drawn({ leftovers: 'dots', symbolAmount: 0 }).size).toBe(0);
     });
 
@@ -378,6 +388,35 @@ const paint = (isInk: (x: number, y: number) => boolean) => ({
     ink: Uint8Array.from({ length: 3600 }, (_, i) => (isInk(i % 60, Math.floor(i / 60)) ? 255 : 0))
 });
 const fromMiddle = (x: number, y: number) => Math.hypot(x - 29.5, y - 29.5);
+
+describe('bent letters', () => {
+    const letter: Point[][] = [
+        [
+            [0, 0],
+            [0, 4]
+        ],
+        [
+            [0, 2],
+            [2, 2]
+        ]
+    ];
+    const moved = (by: (point: Point) => Point) =>
+        letter.map(stroke => stroke.map(point => by(point)));
+
+    test('count from how far their parts move apart, not from moving as a whole', () => {
+        const whole = moved(([x, y]) => [x + 0.4, y - 0.3]);
+        expect(bentLetters([letter], whole, 4)[0]).toBeCloseTo(0);
+        const warped = moved(([x, y]) => [x + (y > 2 ? 0.5 : -0.5), y]);
+        expect(bentLetters([letter], warped, 4)[0]).toBeGreaterThan(0.1);
+    });
+
+    test('are told apart', () => {
+        const bent = [...letter, ...moved(([x, y]) => [x + y / 4, y])];
+        const [first, second] = bentLetters([letter, letter], bent, 4);
+        expect(first).toBe(0);
+        expect(second).toBeGreaterThan(0.05);
+    });
+});
 
 describe('waves', () => {
     const row = 5;

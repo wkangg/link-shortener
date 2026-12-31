@@ -48,8 +48,11 @@ const PULL = 0.75;
 const MOST_BENT = 0.5;
 const limit = (move: number) => Math.max(-MOST_BENT, Math.min(MOST_BENT, move));
 const MASK_COUNT = 8;
-/** Ways to space the letters that are tried with each mask, when they fill the page. */
-const VARIANTS = 4;
+/**
+ * What to try with each mask when words fill the page, each with its own spacing: how many columns
+ * to leave free on the right, where the link's squares are.
+ */
+const INSETS = [0, 0, 2, 3, 4, 5];
 const DOT = 0.36;
 /** Thinner than the words, so those stand out, but wide enough to read as dark. */
 export const squiggleWidth = (pen: number) => Math.max(0.58, pen * 0.75);
@@ -58,8 +61,15 @@ const GAP = 0.26;
 const SETTLINGS = 10;
 /** Cost of each square among the words that can't be kept clear. */
 const CLUTTER = 0.4;
+/** Cost of a word left out: more than anything else could be worth. */
+const DROPPED = 1000;
 /** Cost of each row, when the words fill the page: they only stand out on a small one. */
 const ROW = 3;
+/** Drawings to measure for how bent their letters are. */
+const BENT_TRIED = 16;
+/** A letter bent by less than this share of its height still looks right. */
+const BENT_FINE = 0.03;
+const BENT_COST = 20_000;
 /** How much filling the page counts, next to the size of the letters. */
 const FILLED = 0.3;
 
@@ -136,25 +146,31 @@ function groupStrokes(strokes: Point[][]): Point[][][] {
 /** Moves each letter a little, to where it needs the least bending. */
 function nudgeLetters(letters: Point[][][], code: OpenCode, page: Page): Point[][][] {
     return letters.map(letter => {
-        let best = letter;
+        const points = letter.flat();
+        let best: Point = [0, 0];
         let least = Infinity;
         for (let dy = -0.45; dy < 0.5; dy += 0.15) {
             for (let dx = -0.45; dx < 0.5; dx += 0.15) {
-                const moved = letter.map(stroke => stroke.map(([x, y]): Point => [x + dx, y + dy]));
+                const near = new Map<number, number>();
+                for (const [x, y] of points) {
+                    eachNear(x + dx, y + dy, page.size, 1, (module, distance) => {
+                        if (distance < (near.get(module) ?? Infinity)) near.set(module, distance);
+                    });
+                }
                 let cost = Math.hypot(dx, dy) * 0.12;
-                InkMap.of(moved, page.size).distance.forEach((distance, module) => {
-                    if (distance > 1) return;
+                for (const [module, distance] of near) {
                     if (page.blocked[module] && distance < page.pen / 2 + 0.4) cost += 1;
                     else if (code.value[module] === 0) {
                         cost += Math.max(0, page.outside - distance) ** 2;
                     } else {
                         cost += Math.min(PULL, Math.max(0, distance - page.inside)) ** 2;
                     }
-                });
-                if (cost < least) [best, least] = [moved, cost];
+                }
+                if (cost < least) [best, least] = [[dx, dy], cost];
             }
         }
-        return best;
+        const [dx, dy] = best;
+        return letter.map(stroke => stroke.map(([x, y]): Point => [x + dx, y + dy]));
     });
 }
 
@@ -340,7 +356,8 @@ function draft(
     const opened = code.clone();
     const words = wordsOf(options.text).map(word => applyCase(word, options.letterCase, random));
     const text =
-        (area === WHOLE && writeFilling(pageFor(code, options), words, options, random)) ||
+        (options.layout === 'fill' &&
+            writeFilling(pageFor(code, options, area), words, options, random)) ||
         writeText(pageFor(code, options, area), words, options, random);
     text.stamps = text.stamps.map(stamp => steady(stamp, options.reliability, random));
     const page = pageFor(code, options);
@@ -370,10 +387,10 @@ function draft(
     const scale =
         text.filled === undefined ? Math.min(0.16, text.cap / size) : text.filled * FILLED;
     let cost =
-        text.dropped.length * 100 -
+        text.dropped.length * DROPPED -
         scale * 500 +
         0.4 * fixed +
-        (text.filled === undefined ? 0 : size * ROW);
+        (options.layout === 'fill' ? size * ROW : 0);
     // Letters that fill the page run into the link's squares, and can only bend so far.
     const clash = text.filled === undefined ? 1 : 1.8;
     for (const { module, want, weight } of wanted) {
@@ -587,6 +604,68 @@ function giveUp(
     );
 }
 
+/** Share of the error correction to draw with. */
+function slackOf(text: Writing, options: DoodleOptions): number {
+    // Emoji need all of it for their own mistakes.
+    const hasEmoji =
+        text.stamps.length > 0 ||
+        charsOf(options.typedSymbols).some(char => isEmoji(char) && getArt(char));
+    return hasEmoji ? 0 : Math.min(0.3, 1.2 * (1 - options.reliability / 100));
+}
+
+function givenIn({ code, page, text, ink }: Draft, options: DoodleOptions): Set<number> {
+    const isStamped = new Set(
+        placeStamps(text.stamps, page.size, options.reliability).map(({ module }) => module)
+    );
+    return giveUp(
+        code,
+        (module, isDark) => {
+            const distance = ink.distance[module] ?? Infinity;
+            // A letter that has to bend is worse than a mark of its own.
+            return isDark
+                ? distance > page.inside && !isStamped.has(module)
+                : distance < page.outside;
+        },
+        slackOf(text, options)
+    );
+}
+
+/** How far each letter is bent out of shape, as a share of its height. */
+export function bentLetters(letters: Point[][][], bent: Point[][], height: number): number[] {
+    let index = 0;
+    return letters.map(letter => {
+        const moves = letter.flatMap(stroke => {
+            const after = bent[index++] ?? [];
+            return stroke.map(([x, y], i): Point => [
+                (after[i]?.[0] ?? x) - x,
+                (after[i]?.[1] ?? y) - y
+            ]);
+        });
+        // Moving as a whole does no harm.
+        const mean = (axis: 0 | 1) =>
+            moves.reduce((sum, move) => sum + move[axis], 0) / Math.max(1, moves.length);
+        const [mx, my] = [mean(0), mean(1)];
+        const square = moves.reduce((sum, [x, y]) => sum + (x - mx) ** 2 + (y - my) ** 2, 0);
+        return Math.sqrt(square / Math.max(1, moves.length)) / height;
+    });
+}
+
+/** What a drawing's letters would cost for being out of shape, the worst ones above all. */
+function bentCost(from: Draft, options: DoodleOptions): number {
+    const { code, page, text } = from;
+    const letters = nudgeLetters(groupStrokes(text.strokes), code, page);
+    // Those still free will suit the letters.
+    const ignored = givenIn(from, options);
+    code.value.forEach((_, module) => {
+        if (code.isFree(module)) ignored.add(module);
+    });
+    const bent = bend(letters.flat(), code, page, ignored);
+    return bentLetters(letters, bent, text.cap).reduce(
+        (sum, share) => sum + Math.max(0, share - BENT_FINE) ** 2 * BENT_COST,
+        0
+    );
+}
+
 function* finish(
     from: Draft,
     options: DoodleOptions,
@@ -602,29 +681,14 @@ function* finish(
     );
     for (const { module } of placeStamps(text.stamps, size, options.reliability)) taken[module] = 1;
     const open = taken.filter(value => value === 0).length;
-    const isStamped = new Set(
-        placeStamps(text.stamps, size, options.reliability).map(({ module }) => module)
-    );
 
     const typed = wordsOf(options.typedSymbols);
     const chars = typed.flatMap(word => charsOf(word)).filter(char => isEmoji(char));
     const arts = [...new Set(chars)].flatMap(char => getArt(char) ?? []);
     const symbols = options.symbols.flatMap(name => symbolArt(name) ?? []);
     const amount = options.symbolAmount / 100;
-    // Emoji need all of it for their own mistakes.
-    const hasEmoji = arts.length > 0 || text.stamps.length > 0;
-    const slack = hasEmoji ? 0 : Math.min(0.3, 1.2 * (1 - options.reliability / 100));
-    const given = giveUp(
-        from.code,
-        (module, isDark) => {
-            const distance = ink.distance[module] ?? Infinity;
-            // A letter that has to bend is worse than a mark of its own.
-            return isDark
-                ? distance > page.inside && !isStamped.has(module)
-                : distance < page.outside;
-        },
-        slack
-    );
+    const slack = slackOf(text, options);
+    const given = givenIn(from, options);
     if (amount > 0) {
         const written = typed.filter(word => !charsOf(word).every(char => isEmoji(char)));
         for (const word of written) {
@@ -660,12 +724,8 @@ function* finish(
     );
     const filled = yield* stamps.fill(code);
 
-    const lines = bend(
-        nudgeLetters(groupStrokes(text.strokes), code, page).flat(),
-        code,
-        page,
-        given
-    );
+    const letters = nudgeLetters(groupStrokes(text.strokes), code, page);
+    const lines = bend(letters.flat(), code, page, given);
     const drawn = [...text.stamps, ...filled];
     const written = InkMap.of(lines, size);
     const stamped = new Map<number, number>();
@@ -844,17 +904,31 @@ export function* doodles(link: string, options: DoodleOptions): Generator<undefi
     )) {
         for (
             let variant = 0;
-            variant < (from.text.filled === undefined ? 1 : VARIANTS);
+            variant < (from.text.filled === undefined ? 1 : INSETS.length);
             variant++
         ) {
             for (let other = 0; other < MASK_COUNT; other++) {
                 if (other === mask && variant === 0) continue;
-                attempt(version, area, other, variant);
+                attempt(
+                    version,
+                    { ...area, right: area.right + (INSETS[variant] ?? 0) },
+                    other,
+                    variant
+                );
                 yield;
             }
         }
     }
-    const [best] = neatest();
+    let best = neatest()[0];
+    let least = Infinity;
+    for (const attempted of neatest().slice(
+        0,
+        best?.from.text.filled === undefined ? 1 : BENT_TRIED
+    )) {
+        const cost = attempted.from.cost + bentCost(attempted.from, options);
+        if (cost < least) [best, least] = [attempted, cost];
+        yield;
+    }
     tried = [];
     if (!best) throw new Error('Could not draw this');
     return yield* finish(best.from, options, best.version);
