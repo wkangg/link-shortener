@@ -206,8 +206,14 @@ function flow(
             break;
         }
         const hangs = HANGING.test(line.words.join(''));
-        if (hangs && y + spec.cap * TAIL + page.pen / 2 > page.size) return null;
-        if (line.words.length > 0) {
+        const tail = y + spec.cap * TAIL + page.pen / 2;
+        if (hangs && tail > page.size) return null;
+        // A tail that touches a corner square can keep the code from being found.
+        const [low, high] = hangs ? widestRun(page, y - 0.2, tail - 1) : [start, end];
+        if (low > start || high < end) {
+            queue.unshift(...line.words);
+            y += 0.5;
+        } else if (line.words.length > 0) {
             lines.push(line);
             y += spec.lineHeight;
         } else y += 0.5;
