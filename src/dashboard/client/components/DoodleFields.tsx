@@ -209,12 +209,6 @@ export function DoodleFields({ options, dropped, size, onChange, onReset }: Dood
                     This link is too long for that detail, so the code is {size} × {size}.
                 </p>
             )}
-            {size === 21 && (
-                <p className="doodle-note">
-                    The smallest code has no square in the corner, so it’s harder to scan. Hold the
-                    phone straight above it.
-                </p>
-            )}
             <div className="button-row">
                 <button type="button" className="button small" onClick={onReset}>
                     Reset
