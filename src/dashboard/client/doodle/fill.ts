@@ -31,7 +31,9 @@ interface Plan {
 }
 
 /** Letters with a tail below the line. */
-const HANGING = /[gjpqy,;Q]/;
+export const HANGING = /[gjpqy,;Q]/;
+/** How far down those reach, in capitals. */
+export const TAIL = 1.38;
 
 /**
  * Fits words to the whole page, each line as large as its words allow. Lines are a whole number
@@ -99,8 +101,9 @@ export function fillPage(
                     if (startsWord(to - 1)) width += 2.4 * scale;
                 }
                 if (HANGING.test(letter.char)) {
+                    if (top + pen + cap * TAIL > size) break;
                     // A tail that touches a corner square can keep the code from being found.
-                    const [low, high] = runAt(top, rows + Math.ceil(rows * 0.38));
+                    const [low, high] = runAt(top, rows + Math.ceil(rows * (TAIL - 1)));
                     [start, end] = [Math.max(start, low), Math.min(end, high)];
                     left = start + 0.5;
                     room = end - 0.5 - left;

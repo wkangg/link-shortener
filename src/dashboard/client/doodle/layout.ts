@@ -1,5 +1,5 @@
 import { getArt, type Stamp } from './art.ts';
-import { fillPage, MAX_STRETCH } from './fill.ts';
+import { fillPage, HANGING, MAX_STRETCH, TAIL } from './fill.ts';
 import {
     CAP,
     charsOf,
@@ -205,6 +205,8 @@ function flow(
             }
             break;
         }
+        const hangs = HANGING.test(line.words.join(''));
+        if (hangs && y + spec.cap * TAIL + page.pen / 2 > page.size) return null;
         if (line.words.length > 0) lines.push(line);
     }
     return lines;
@@ -325,9 +327,16 @@ export function writeText(
     if (fitted === null || kept.length === 0)
         return { strokes: [], stamps: [], dropped: words, cap: 0, waves: [] };
 
-    const cap = Math.max(MIN_CAP, (fitted * options.textSize) / 100);
-    const base = cap * (options.underline ? UNDERLINED_HEIGHT : LINE_HEIGHT);
-    const spec = { cap, lineHeight: base, top: 0.5, split: true };
+    const specOf = (cap: number) => ({
+        cap,
+        lineHeight: cap * (options.underline ? UNDERLINED_HEIGHT : LINE_HEIGHT),
+        top: 0.5,
+        split: true
+    });
+    // Smaller text can still fail to fit, when that puts a line beside a corner square.
+    const scaled = specOf(Math.max(MIN_CAP, (fitted * options.textSize) / 100));
+    const spec = flow(page, kept, scaled) ? scaled : specOf(fitted);
+    const { cap, lineHeight: base } = spec;
     const lineHeight =
         largest(base, base * 1.25, value =>
             Boolean(flow(page, kept, { ...spec, lineHeight: value }))

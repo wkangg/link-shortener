@@ -209,7 +209,10 @@ describe('handwritten QR code', () => {
         ['the thinnest pen, neatest letters', { pen: 0.5, reliability: 0 }],
         ['the thickest pen', { pen: 1, messiness: 100, underline: true }],
         ['high error correction', { ecc: 'H' }],
-        ['small mixed-case text', { textSize: 40, letterCase: 'mixed', version: 9 }],
+        [
+            'small mixed-case text',
+            { layout: 'block', textSize: 40, letterCase: 'mixed', version: 9 }
+        ],
         ['one very long word', { text: 'supercalifragilisticexpialidocious' }]
     ])('scans with %s', (_, options) => {
         expect(read(draw(options))).toBe(LINK);
@@ -268,6 +271,13 @@ describe('handwritten QR code', () => {
             const doodle = draw({ ...options, seed }, 'HTTPS://WKA.NG/PROJECT+');
             expect(doodle.gaps).toEqual([]);
             expect(read(doodle)).toBe('HTTPS://WKA.NG/PROJECT+');
+        }
+    });
+
+    test('keeps every word when text is made smaller', () => {
+        const words = { text: 'Visit my store', layout: 'block', symbolAmount: 0 } as const;
+        for (const textSize of [90, 100]) {
+            expect(countLetters({ ...words, textSize })).toBeGreaterThan(10);
         }
     });
 

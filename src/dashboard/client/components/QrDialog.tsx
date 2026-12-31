@@ -52,7 +52,7 @@ function download(blob: Blob, filename: string) {
 
 const PNG_SIZES = [256, 512, 1024, 2048];
 /** Smaller than this, a scanner can't tell the squares under handwriting apart. */
-const PIXELS_PER_SQUARE = 4;
+const PIXELS_PER_SQUARE = 6;
 
 /** How long typing or dragging has to pause before a redraw starts. */
 const REDRAW_DELAY_MS = 150;
@@ -227,7 +227,7 @@ export function QrDialog({ shortUrl, slug, onClose }: QrDialogProps) {
                             options={doodleOptions}
                             dropped={drawn?.doodle?.dropped ?? []}
                             lacksEmoji={drawn?.lacksEmoji ?? false}
-                            size={drawn?.doodle?.size ?? 0}
+                            size={pending ? 0 : (drawn?.doodle?.size ?? 0)}
                             onChange={changeDoodle}
                             onReset={() => changeDoodle(DEFAULT_DOODLE)}
                         />

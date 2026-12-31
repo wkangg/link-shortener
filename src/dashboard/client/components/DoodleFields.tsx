@@ -7,7 +7,7 @@ interface DoodleFieldsProps {
     dropped: string[];
     /** Whether emoji are left out because their font didn't load. */
     lacksEmoji: boolean;
-    /** Squares along each side of the code as drawn, 0 before it is. */
+    /** Squares along each side of the code as drawn, 0 until it is. */
     size: number;
     onChange: (options: DoodleOptions) => void;
     onReset: () => void;
@@ -221,7 +221,8 @@ export function DoodleFields({
             </div>
             {options.version > 0 && size > options.version * 4 + 17 && (
                 <p className="warn doodle-note">
-                    This link or its emoji need more detail, so the code is {size} × {size}.
+                    This link, or your words or emoji, need more detail, so the code is {size} ×{' '}
+                    {size}.
                 </p>
             )}
             <div className="button-row">

@@ -48,7 +48,7 @@ export interface Doodle {
     squares: { x: number; y: number; size: number }[];
     /** Largest share of any block's error correction the drawing uses, 0 to 1. */
     used: number;
-    /** Words of `text` there was no room for. */
+    /** Words there was no room for, the small ones included. */
     dropped: string[];
 }
 
@@ -77,7 +77,7 @@ const CLUTTER = 0.4;
 /** Cost of a word left out: more than anything else could be worth. */
 const DROPPED = 1000;
 /** Cost of emoji that need all of the error correction: it wouldn't scan, which is worst of all. */
-const UNREADABLE = 10_000;
+const UNREADABLE = 1_000_000;
 /** Drawings to finish in search of one without holes. */
 const FINISHED = 3;
 /** Cost of each row, when the words fill the page: they only stand out on a small one. */
@@ -431,6 +431,8 @@ interface Draft {
     cost: number;
     /** Whether error correction can make up for its emoji. */
     scans: boolean;
+    /** Whether it breaks a word that a larger code has room for, though splitting is off. */
+    breaks: boolean;
 }
 
 /** Writes the words, and spends free bits on the squares under and right beside them. */
@@ -512,7 +514,17 @@ function draft(
     const correction = correctionFor(text.stamps, code, options.reliability);
     const scans = correction <= MOST_RISK;
     if (!scans) cost += correction * UNREADABLE;
-    return { code, page, text, ink, block, random, cost, scans };
+    const breaks =
+        options.layout === 'fill' &&
+        !options.splitWords &&
+        text.filled === undefined &&
+        words.some(
+            word =>
+                pageForWord(word, page.pen) > size &&
+                versionForWord(word, options) <= MAX_WORD_VERSION
+        );
+    if (breaks) cost += DROPPED;
+    return { code, page, text, ink, block, random, cost, scans, breaks };
 }
 
 interface Drawing {
@@ -828,10 +840,11 @@ function* finish(
     const amount = options.symbolAmount / 100;
     const slack = slackOf(text, options);
     const given = givenIn(from, options);
+    const dropped = [...text.dropped];
     if (amount > 0) {
         const written = typed.filter(word => !charsOf(word).every(char => isEmoji(char)));
         for (const word of written) {
-            addDrawing(from, taken, given, {
+            const took = addDrawing(from, taken, given, {
                 cap: 4,
                 room: Infinity,
                 misfit: 0.3,
@@ -844,6 +857,7 @@ function* finish(
                     return { ...drawing, stamps };
                 }
             });
+            if (took === 0) dropped.push(word);
         }
     }
     const area = open * amount * (arts.length > 0 && symbols.length > 0 ? 0.5 : 1);
@@ -945,7 +959,7 @@ function* finish(
         ]),
         squares: squaresOf(code),
         used,
-        dropped: text.dropped
+        dropped
     };
 }
 
@@ -996,12 +1010,15 @@ function spendCorrection(
 /** Breaking a word looks better than a code larger than this for its sake. */
 const MAX_WORD_VERSION = 12;
 
+const versionForWord = (word: string, { layout, pen }: Pick<DoodleOptions, 'layout' | 'pen'>) =>
+    Math.ceil((pageForWord(word, pen, layout) - 17) / 4);
+
 /** The smallest version that every word fits in whole, leaving out those too long for any. */
 function versionForWords({ text, layout, letterCase, pen }: DoodleOptions): number {
     const isLarge = letterCase === 'upper' || letterCase === 'mixed';
-    const versions = wordsOf(text)
-        .map(word => pageForWord(isLarge ? word.toUpperCase() : word, pen, layout))
-        .map(size => Math.ceil((size - 17) / 4));
+    const versions = wordsOf(text).map(word =>
+        versionForWord(isLarge ? word.toUpperCase() : word, { layout, pen })
+    );
     return Math.max(1, ...versions.filter(version => version <= MAX_WORD_VERSION));
 }
 
@@ -1035,7 +1052,7 @@ export function* doodles(link: string, options: DoodleOptions): Generator<undefi
         if (variant > 0 && from.text.filled === undefined) return;
         tried.push({ version, area, mask, from });
     };
-    // A chosen size only gives way if no mask suits the emoji.
+    // A chosen size only gives way for whole words, or if no mask suits the emoji.
     const masks = options.version > 0 && hasEmoji ? MASK_COUNT : 1;
     for (;;) {
         for (const version of versions) {
@@ -1047,14 +1064,19 @@ export function* doodles(link: string, options: DoodleOptions): Generator<undefi
             }
         }
         const largest = Math.max(...versions);
-        const fits = tried.some(
-            ({ from }) => from.scans && (options.version > 0 || from.text.dropped.length === 0)
-        );
+        const whole = tried.filter(({ from }) => from.text.dropped.length === 0 && !from.breaks);
+        // Too many words for a chosen size are left out instead.
+        const isFull = whole.length === 0 && options.version > 0 && !tried.at(-1)?.from.breaks;
+        const fits = (isFull ? tried : whole).some(({ from }) => from.scans);
         if (fits || largest >= MAX_DOODLE_VERSION) break;
         versions = [Math.min(MAX_DOODLE_VERSION, largest + (options.version > 0 ? 1 : 2))];
     }
     const neatest = () => tried.toSorted((a, b) => a.from.cost - b.from.cost);
-    for (const { version, area, mask, from } of neatest().slice(
+    const places = neatest().filter(
+        ({ version, area }, i, all) =>
+            all.findIndex(other => other.version === version && other.area === area) === i
+    );
+    for (const { version, area, mask, from } of places.slice(
         0,
         Math.max(...versions) > 8 ? 1 : 2
     )) {
@@ -1065,7 +1087,7 @@ export function* doodles(link: string, options: DoodleOptions): Generator<undefi
             variant++
         ) {
             for (let other = 0; other < MASK_COUNT; other++) {
-                if (other === mask && variant === 0) continue;
+                if (variant === 0 && (masks > 1 || other === mask)) continue;
                 attempt(
                     version,
                     { ...area, right: area.right + (insets[variant] ?? 0) },
@@ -1091,7 +1113,12 @@ export function* doodles(link: string, options: DoodleOptions): Generator<undefi
         // Another would do away with a hole at the cost of a word, or of scanning.
         if (best && (!from.scans || from.text.dropped.length > best.dropped.length)) continue;
         const doodle = yield* finish(from, options, version);
-        if (!best || doodle.gaps.length < best.gaps.length) best = doodle;
+        if (
+            !best ||
+            (doodle.gaps.length < best.gaps.length && doodle.dropped.length <= best.dropped.length)
+        ) {
+            best = doodle;
+        }
         if (best.gaps.length === 0) break;
     }
     if (!best) throw new Error('Could not draw this');
