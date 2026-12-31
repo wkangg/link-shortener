@@ -209,6 +209,7 @@ export function QrDialog({ shortUrl, slug, onClose }: QrDialogProps) {
                         <DoodleFields
                             options={doodleOptions}
                             dropped={drawn?.doodle?.dropped ?? []}
+                            size={drawn?.doodle?.size ?? 0}
                             onChange={changeDoodle}
                             onReset={() => changeDoodle(DEFAULT_DOODLE)}
                         />

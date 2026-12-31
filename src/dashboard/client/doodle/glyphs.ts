@@ -252,8 +252,15 @@ export interface Word {
     width: number;
 }
 
-/** Handwrites one word, with letters `gap` apart. Skips what can't be drawn. */
-export function writeWord(word: string, gap: number): Word {
+/** Letters with nothing above the middle, and those of them with a tail. */
+const LOW = /^[acemnorsuvwxz]$/;
+const LOW_TAILED = /^[gpqy]$/;
+
+/**
+ * Handwrites one word, with letters `gap` apart. Skips what can't be drawn. `isTall` draws small
+ * letters nearly as high as capitals, for text so small that they would fill in.
+ */
+export function writeWord(word: string, gap: number, isTall = false): Word {
     const strokes: Point[][] = [];
     const emoji: Word['emoji'] = [];
     let x = 0;
@@ -267,8 +274,14 @@ export function writeWord(word: string, gap: number): Word {
         const letter = glyph(char);
         if (!letter) continue;
         const left = x;
+        const taller = isTall ? (LOW.test(char) ? 1.45 : LOW_TAILED.test(char) ? 1.25 : 1) : 1;
         for (const stroke of letter.strokes) {
-            strokes.push(stroke.map(([px, py]): Point => [px + left, py]));
+            strokes.push(
+                stroke.map(([px, py]): Point => [
+                    px + left,
+                    py < CAP ? CAP - (CAP - py) * taller : py
+                ])
+            );
         }
         x += letter.width + gap;
     }

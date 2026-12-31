@@ -4,13 +4,15 @@ import type { DoodleOptions, Layout, Leftovers, LetterCase } from '../doodle/lay
 interface DoodleFieldsProps {
     options: DoodleOptions;
     dropped: string[];
+    /** Squares along each side of the code as drawn, 0 before it is. */
+    size: number;
     onChange: (options: DoodleOptions) => void;
     onReset: () => void;
 }
 
 type SliderKey = 'textSize' | 'symbolAmount' | 'pen' | 'messiness' | 'reliability';
 
-const VERSIONS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20];
+const VERSIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20];
 
 const toggled = <T,>(items: T[], item: T) =>
     items.includes(item) ? items.filter(other => other !== item) : [...items, item];
@@ -45,7 +47,7 @@ function Slider(props: {
     );
 }
 
-export function DoodleFields({ options, dropped, onChange, onReset }: DoodleFieldsProps) {
+export function DoodleFields({ options, dropped, size, onChange, onReset }: DoodleFieldsProps) {
     const set = (change: Partial<DoodleOptions>) => onChange({ ...options, ...change });
     const slider = (key: SliderKey) => ({
         value: options[key],
@@ -202,6 +204,17 @@ export function DoodleFields({ options, dropped, onChange, onReset }: DoodleFiel
                     </select>
                 </label>
             </div>
+            {options.version > 0 && size > options.version * 4 + 17 && (
+                <p className="warn doodle-note">
+                    This link is too long for that detail, so the code is {size} × {size}.
+                </p>
+            )}
+            {size === 21 && (
+                <p className="doodle-note">
+                    The smallest code has no square in the corner, so it’s harder to scan. Hold the
+                    phone straight above it.
+                </p>
+            )}
             <div className="button-row">
                 <button type="button" className="button small" onClick={onReset}>
                     Reset

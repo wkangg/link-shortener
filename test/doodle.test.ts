@@ -11,6 +11,7 @@ import {
     doodleSvg,
     squiggleWidth
 } from '../src/dashboard/client/doodle/draw.ts';
+import { fitLetters } from '../src/dashboard/client/doodle/fit.ts';
 import { isEmoji, SYMBOL_NAMES, undrawable } from '../src/dashboard/client/doodle/glyphs.ts';
 import type { DoodleOptions } from '../src/dashboard/client/doodle/layout.ts';
 import { drawnLink } from '../src/dashboard/client/doodle/link.ts';
@@ -231,6 +232,36 @@ describe('handwritten QR code', () => {
         }
     );
 
+    test.each(['scan me!', 'come say hi', 'Hi! You should scan this code'])(
+        'fits "%s" on the smallest code, which still scans',
+        text => {
+            const link = 'HTTPS://WKA.NG/+';
+            const doodle = draw({ text, version: 1 }, link);
+            expect(doodle.size).toBe(21);
+            expect(doodle.dropped).toEqual([]);
+            expect(read(doodle)).toBe(link);
+        }
+    );
+
+    test('takes a larger code when the link is too long for the smallest', () => {
+        const doodle = draw({ text: 'hi', version: 1 });
+        expect(doodle.size).toBeGreaterThan(21);
+        expect(read(doodle)).toBe(LINK);
+    });
+
+    test.each<[string, Partial<DoodleOptions>]>([
+        ['the default pen', {}],
+        ['the thickest pen', { pen: 1 }],
+        ['no extra room for scanning', { reliability: 0 }],
+        ['capitals', { letterCase: 'upper' }]
+    ])('cuts no holes in letters with %s', (_, options) => {
+        for (const seed of [1, 2]) {
+            const doodle = draw({ ...options, seed }, 'HTTPS://WKA.NG/PROJECT+');
+            expect(doodle.gaps).toEqual([]);
+            expect(read(doodle)).toBe('HTTPS://WKA.NG/PROJECT+');
+        }
+    });
+
     test('leaves no word out for lines that stop short of the edge', () => {
         const text = 'Hi! You should check out my epic website';
         for (const seed of [1, 2]) {
@@ -415,6 +446,37 @@ describe('bent letters', () => {
         const [first, second] = bentLetters([letter, letter], bent, 4);
         expect(first).toBe(0);
         expect(second).toBeGreaterThan(0.05);
+    });
+});
+
+const upright = (x: number): Point[] => Array.from({ length: 13 }, (_, i): Point => [x, 9 + i / 4]);
+
+describe('fitted letters', () => {
+    const size = 21;
+    const page = {
+        size,
+        pen: 0.45,
+        inside: 0.05,
+        outside: 0.5,
+        blocked: new Uint8Array(size * size)
+    };
+
+    test('move off light squares and onto dark ones', () => {
+        const known = new Int8Array(size * size).fill(-1);
+        for (const y of [9, 10, 11]) {
+            known[y * size + 10] = 0;
+            known[y * size + 11] = 1;
+        }
+        const { letters } = fitLetters([[upright(10.6)]], known, page, 3);
+        for (const [x] of letters.flat().flat()) expect(Math.abs(x - 11.5)).toBeLessThan(0.35);
+    });
+
+    test('stay where they are when nothing is decided', () => {
+        const known = new Int8Array(size * size).fill(-1);
+        expect(fitLetters([[upright(10)]], known, page, 3)).toEqual({
+            letters: [[upright(10)]],
+            cost: 0
+        });
     });
 });
 

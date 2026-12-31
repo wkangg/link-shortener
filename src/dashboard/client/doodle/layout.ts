@@ -86,6 +86,8 @@ export interface Placement {
     stretch?: number;
     /** Extra room between letters, in modules. */
     spacing?: number;
+    /** Whether to draw small letters nearly as high as capitals. */
+    isTall?: boolean;
 }
 
 /** Writes a word on the page, turned around its middle. */
@@ -96,7 +98,8 @@ export function placeWord(
 ): { strokes: Point[][]; stamps: Stamp[]; width: number } {
     const { strokes, emoji, width } = writeWord(
         word,
-        letterGap(pen, at.scale) + (at.spacing ?? 0) / at.scale
+        letterGap(pen, at.scale) + (at.spacing ?? 0) / at.scale,
+        at.isTall
     );
     const stretch = at.stretch ?? 1;
     const [cos, sin] = [Math.cos(at.angle), Math.sin(at.angle)];
@@ -236,8 +239,12 @@ export interface Writing {
     waves: number[];
 }
 
+/** Codes this size have no alignment square, and hardly anything to choose. */
+export const SMALLEST_SIZE = 21;
+
 /** Letters a thin pen draws can be smaller. */
-const smallestLine = (pen: number) => Math.max(3, Math.round(pen * 5.2));
+const smallestLine = ({ size, pen }: Page) =>
+    size === SMALLEST_SIZE ? 2 : Math.max(3, Math.round(pen * 5.2));
 
 /** Writes the words over the whole page, or null when they don't all fit. */
 export function writeFilling(
@@ -246,7 +253,7 @@ export function writeFilling(
     options: DoodleOptions,
     random: Random
 ): Writing | null {
-    const smallest = smallestLine(page.pen);
+    const smallest = smallestLine(page);
     const fit = (tallest: number) =>
         fillPage(page, words, { smallest, tallest, split: options.splitWords });
     // Larger letters are hollow and need filling in turn, so they're only for a few words.
@@ -260,7 +267,9 @@ export function writeFilling(
     for (const { words: pieces, y, left, room, cap, width } of found.lines) {
         const scale = cap / CAP;
         const stretch = 1 + (Math.min(MAX_STRETCH, room / width) - 1) * (0.5 + random() * 0.5);
-        const gaps = charsOf(pieces.join('')).length - 1;
+        // Letters move about on the smallest code, so words need more room to stay apart.
+        const between = page.size === SMALLEST_SIZE ? 3 : 1;
+        const gaps = charsOf(pieces.join('')).length - 1 + (pieces.length - 1) * (between - 1);
         const spare = room - width * stretch;
         const spacing = gaps > 0 ? Math.min(0.9, spare / gaps) : 0;
         let x = left + (spare - spacing * gaps) * random();
@@ -272,11 +281,14 @@ export function writeFilling(
                 scale,
                 angle,
                 stretch,
-                spacing: spacing / stretch
+                spacing: spacing / stretch,
+                isTall: page.size === SMALLEST_SIZE && cap < 3
             });
             strokes.push(...placed.strokes);
             stamps.push(...placed.stamps);
-            x += (placed.width + (letterGap(page.pen, scale) + 2.4) * stretch) * scale + spacing;
+            x +=
+                (placed.width + (letterGap(page.pen, scale) + 2.4) * stretch) * scale +
+                spacing * between;
         }
     }
     const waves = found.lines.map(({ y, cap }) => Math.round(y + cap + page.pen / 2 + 0.15));

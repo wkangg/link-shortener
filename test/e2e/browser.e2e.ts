@@ -222,6 +222,9 @@ describe('dashboard', () => {
             await save.click({ trial: true });
             expect(await preview.getAttribute('src')).not.toBe(before);
 
+            await dialog.getByLabel('Detail').selectOption({ label: '21 × 21 squares' });
+            await dialog.getByText('This link is too long for that detail').waitFor();
+
             await page.reload();
             await page.getByRole('button', { name: 'QR', exact: true }).click();
             await dialog.getByLabel('Style').selectOption('handwritten');

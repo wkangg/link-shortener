@@ -1,4 +1,5 @@
 import { DARK, getArt, LIGHT, type Stamp, stampOutlines } from './art.ts';
+import { fitLetters } from './fit.ts';
 import { CAP, charsOf, isEmoji, type SymbolName, symbolStrokes } from './glyphs.ts';
 import {
     applyCase,
@@ -8,6 +9,7 @@ import {
     placeWord,
     type Random,
     randomFrom,
+    SMALLEST_SIZE,
     spread,
     wordsOf,
     writeFilling,
@@ -53,9 +55,11 @@ const MASK_COUNT = 8;
  * to leave free on the right, where the link's squares are.
  */
 const INSETS = [0, 0, 2, 3, 4, 5];
+/** On the smallest code letters go where they suit it, so spacing them otherwise adds little. */
+const SMALLEST_INSETS = [0, 0];
 const DOT = 0.36;
-/** Thinner than the words, so those stand out, but wide enough to read as dark. */
-export const squiggleWidth = (pen: number) => Math.max(0.58, pen * 0.75);
+/** Thinner than all but the thinnest words, so those stand out, but wide enough to read as dark. */
+export const squiggleWidth = (pen: number) => Math.min(pen * 1.15, Math.max(0.58, pen * 0.75));
 const GAP = 0.26;
 /** Orders of the free squares to settle a code from. */
 const SETTLINGS = 10;
@@ -70,6 +74,8 @@ const BENT_TRIED = 16;
 /** A letter bent by less than this share of its height still looks right. */
 const BENT_FINE = 0.03;
 const BENT_COST = 20_000;
+/** Cost of a hole that has to be cut in a letter. */
+const HOLE = 25;
 /** How much filling the page counts, next to the size of the letters. */
 const FILLED = 0.3;
 
@@ -241,12 +247,69 @@ function bend(strokes: Point[][], code: OpenCode, page: Page, given: Set<number>
         }
     }
     let index = 0;
-    return strokes.map(stroke =>
+    const bent = strokes.map(stroke =>
         stroke.map((): Point => {
             const i = index++;
             return [at(i, 0), at(i, 1)];
         })
     );
+    return dodge(bent, code, page, given);
+}
+
+/** Closer to a light square than this, ink would need a hole there. */
+const clearOf = (pen: number) => pen / 2 + 0.06;
+/** The widest pen that fits between light squares two apart, with room to curve. */
+const PASSING = 0.7;
+/** Points on each side that follow along when a stroke moves aside. */
+const FOLLOWING = 5;
+
+/** Curves strokes around the light squares they still cross, so that no hole has to be cut. */
+function dodge(strokes: Point[][], code: OpenCode, page: Page, given: Set<number>): Point[][] {
+    const { size } = code;
+    const target = clearOf(page.pen) + 0.04;
+    return strokes.map(stroke => {
+        let points = stroke;
+        for (let round = 0; round < 25; round++) {
+            const nearest = new Map<number, { i: number; distance: number }>();
+            for (const [i, [x, y]] of points.entries()) {
+                eachNear(x, y, size, target, (module, distance) => {
+                    if (code.value[module] === 1 || page.blocked[module] || given.has(module))
+                        return;
+                    if (code.types[module] === 3) return;
+                    if (distance < (nearest.get(module)?.distance ?? Infinity)) {
+                        nearest.set(module, { i, distance });
+                    }
+                });
+            }
+            if (![...nearest.values()].some(({ distance }) => distance < clearOf(page.pen))) break;
+            const push = points.map((): Point => [0, 0]);
+            for (const [module, { i, distance }] of nearest) {
+                const [mx, my] = [(module % size) + 0.5, Math.floor(module / size) + 0.5];
+                const [x, y] = points[i] ?? [mx, my];
+                let [nx, ny] = [x - mx, y - my];
+                if (distance < 0.02) {
+                    // Right through the middle: to either side of the stroke.
+                    const [ax, ay] = points[i - 1] ?? [x, y];
+                    const [bx, by] = points[i + 1] ?? [x, y];
+                    [nx, ny] = [ay - by, bx - ax];
+                }
+                const length = Math.hypot(nx, ny) || 1;
+                const by = target - distance;
+                for (let k = -FOLLOWING; k <= FOLLOWING; k++) {
+                    const to = push[i + k];
+                    if (!to) continue;
+                    const share = (1 + Math.cos((Math.PI * k) / (FOLLOWING + 1))) / 2;
+                    to[0] += (nx / length) * by * share;
+                    to[1] += (ny / length) * by * share;
+                }
+            }
+            points = points.map(([x, y], i): Point => [
+                x + (push[i]?.[0] ?? 0) * 0.7,
+                y + (push[i]?.[1] ?? 0) * 0.7
+            ]);
+        }
+        return points;
+    });
 }
 
 function squaresOf(code: OpenCode): Doodle['squares'] {
@@ -286,23 +349,36 @@ const AREAS: Area[] = [
     { left: 5, right: 5, top: 8 }
 ];
 
+/** Cost of letters that suit the decided squares badly, on the smallest code. */
+const MISFIT = 4;
+/** How much thinner the pen is on the smallest code. */
+const THIN = 0.6;
+
 /** The words fill the page, instead of keeping to one block. */
 const WHOLE: Area = { left: 0, right: 0, top: 0 };
 
+/** A pen, and how close to dark and light squares it should pass. */
+const reachOf = (pen: number, reliability: number) => ({
+    pen,
+    inside: Math.max(0.05, pen / 2 - 0.2),
+    outside: pen / 2 + 0.12 + reliability * 0.002
+});
+
 function pageFor(code: OpenCode, options: DoodleOptions, area?: Area): Page {
-    const { pen, reliability } = options;
+    const { reliability } = options;
     const { size } = code;
+    const isSmallest = size === SMALLEST_SIZE;
+    // Slips between light squares, which words on so few can't avoid otherwise.
+    const pen = options.pen * (isSmallest ? THIN : 1);
     return {
         size,
-        pen,
-        inside: Math.max(0.05, pen / 2 - 0.2),
-        outside: pen / 2 + 0.12 + reliability * 0.002,
+        ...reachOf(pen, reliability),
         // Timing dots (3) run through the drawing; format and version bits (1) sit by the
         // corner squares.
         blocked: code.types.map((type, module) => {
             const [x, y] = [module % size, Math.floor(module / size)];
             const outOfArea = area && (x < area.left || x >= size - area.right || y < area.top);
-            return Number((type !== 0 && type !== 3) || outOfArea);
+            return Number((type !== 0 && type !== 3 && !(isSmallest && type === 1)) || outOfArea);
         })
     };
 }
@@ -362,6 +438,15 @@ function draft(
     text.stamps = text.stamps.map(stamp => steady(stamp, options.reliability, random));
     const page = pageFor(code, options);
     const { size } = code;
+    let misfit = 0;
+    if (size === SMALLEST_SIZE) {
+        const known = Int8Array.from(code.value, (value, module) =>
+            code.isFree(module) || code.types[module] === 3 ? -1 : value
+        );
+        const fitted = fitLetters(groupStrokes(text.strokes), known, page, text.cap);
+        text.strokes = fitted.letters.flat();
+        misfit = fitted.cost;
+    }
     const ink = InkMap.of(text.strokes, size);
     const edge = (page.inside + page.outside) / 2;
 
@@ -390,7 +475,8 @@ function draft(
         text.dropped.length * DROPPED -
         scale * 500 +
         0.4 * fixed +
-        (options.layout === 'fill' ? size * ROW : 0);
+        (options.layout === 'fill' ? size * ROW : 0) +
+        misfit * MISFIT;
     // Letters that fill the page run into the link's squares, and can only bend so far.
     const clash = text.filled === undefined ? 1 : 1.8;
     for (const { module, want, weight } of wanted) {
@@ -650,6 +736,21 @@ export function bentLetters(letters: Point[][][], bent: Point[][], height: numbe
     });
 }
 
+/** How many light squares the ink covers, which would each need a hole cut in a letter. */
+const holesIn = (ink: InkMap, code: OpenCode, page: Page, ignored: Set<number>) =>
+    code.value.reduce(
+        (sum, dark, module) =>
+            sum +
+            Number(
+                !dark &&
+                    !page.blocked[module] &&
+                    !ignored.has(module) &&
+                    code.types[module] !== 3 &&
+                    (ink.distance[module] ?? Infinity) < clearOf(page.pen)
+            ),
+        0
+    );
+
 /** What a drawing's letters would cost for being out of shape, the worst ones above all. */
 function bentCost(from: Draft, options: DoodleOptions): number {
     const { code, page, text } = from;
@@ -660,9 +761,11 @@ function bentCost(from: Draft, options: DoodleOptions): number {
         if (code.isFree(module)) ignored.add(module);
     });
     const bent = bend(letters.flat(), code, page, ignored);
+    const ink = InkMap.of(bent, page.size);
+    const holes = holesIn(ink, code, page, ignored);
     return bentLetters(letters, bent, text.cap).reduce(
         (sum, share) => sum + Math.max(0, share - BENT_FINE) ** 2 * BENT_COST,
-        0
+        holes * HOLE
     );
 }
 
@@ -671,7 +774,8 @@ function* finish(
     options: DoodleOptions,
     version: number
 ): Generator<undefined, Doodle> {
-    const { page, text, ink, random } = from;
+    const { text, ink, random } = from;
+    let { page } = from;
     const { size } = page;
     const { types } = from.code;
     const near = page.pen / 2 + 0.42;
@@ -724,8 +828,13 @@ function* finish(
     );
     const filled = yield* stamps.fill(code);
 
-    const letters = nudgeLetters(groupStrokes(text.strokes), code, page);
-    const lines = bend(letters.flat(), code, page, given);
+    const letters = nudgeLetters(groupStrokes(text.strokes), code, page).flat();
+    let lines = bend(letters, code, page, given);
+    // A thick pen can't pass between two light squares at all.
+    while (page.pen > PASSING && holesIn(InkMap.of(lines, size), code, page, given) > 0) {
+        page = { ...page, ...reachOf(Math.max(PASSING, page.pen - 0.05), options.reliability) };
+        lines = bend(letters, code, page, given);
+    }
     const drawn = [...text.stamps, ...filled];
     const written = InkMap.of(lines, size);
     const stamped = new Map<number, number>();
@@ -746,7 +855,7 @@ function* finish(
         if (types[module] === 3) continue;
         if (code.value[module] === 1) {
             if (distance > page.pen / 2 - 0.08 && ink <= DARK) bare.add(module);
-        } else if (distance < page.pen / 2 + 0.06 || ink >= LIGHT) smudged.add(module);
+        } else if (distance < clearOf(page.pen) || ink >= LIGHT) smudged.add(module);
     }
     const used = spendCorrection(code, { bare, smudged, given }, slack);
     const tiny = tinyStamps([...arts, ...symbols], options.reliability);
@@ -902,16 +1011,17 @@ export function* doodles(link: string, options: DoodleOptions): Generator<undefi
         0,
         Math.max(...versions) > 8 ? 1 : 2
     )) {
+        const insets = version === 1 ? SMALLEST_INSETS : INSETS;
         for (
             let variant = 0;
-            variant < (from.text.filled === undefined ? 1 : INSETS.length);
+            variant < (from.text.filled === undefined ? 1 : insets.length);
             variant++
         ) {
             for (let other = 0; other < MASK_COUNT; other++) {
                 if (other === mask && variant === 0) continue;
                 attempt(
                     version,
-                    { ...area, right: area.right + (INSETS[variant] ?? 0) },
+                    { ...area, right: area.right + (insets[variant] ?? 0) },
                     other,
                     variant
                 );
