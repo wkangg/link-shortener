@@ -110,6 +110,7 @@ export function QrDialog({ shortUrl, slug, onClose }: QrDialogProps) {
     const [bg, setBg] = useState('#ffffff');
     const [margin, setMargin] = useState(2);
     const [handwritten, setHandwritten] = useState(false);
+    const [showSquares, setShowSquares] = useState(false);
     const [doodleOptions, setDoodleOptions] = useState(savedDoodle);
 
     // `?qr`, or a `+` at the end, makes scans show up as their own source in analytics.
@@ -123,9 +124,13 @@ export function QrDialog({ shortUrl, slug, onClose }: QrDialogProps) {
             blackColor: fg,
             whiteColor: bg
         });
-    const svg = handwritten
-        ? drawn?.doodle && doodleSvg(drawn.doodle, { border: margin, color: fg, background: bg })
-        : plainSvg();
+    const look = { border: margin, color: fg, background: bg };
+    const svg = handwritten ? drawn?.doodle && doodleSvg(drawn.doodle, look) : plainSvg();
+    // Only for looking at: downloads and copies never have the marks.
+    const preview =
+        handwritten && showSquares && drawn?.doodle
+            ? doodleSvg(drawn.doodle, { ...look, marks: true })
+            : svg;
     const changeDoodle = (options: DoodleOptions) => {
         setDoodleOptions(options);
         saveDoodle(options);
@@ -190,7 +195,9 @@ export function QrDialog({ shortUrl, slug, onClose }: QrDialogProps) {
             <div className={`qr-layout${handwritten ? ' qr-handwritten' : ''}`}>
                 <div className="qr-side">
                     <div className="qr-preview" aria-busy={pending}>
-                        {svg && <img src={svgDataUrl(svg)} alt={`QR code that opens ${target}`} />}
+                        {preview && (
+                            <img src={svgDataUrl(preview)} alt={`QR code that opens ${target}`} />
+                        )}
                         {handwritten && drawn?.error && !pending && (
                             <p className="error">{drawn.error}</p>
                         )}
@@ -207,6 +214,20 @@ export function QrDialog({ shortUrl, slug, onClose }: QrDialogProps) {
                             >
                                 Redraw
                             </button>
+                            <button
+                                type="button"
+                                className="button"
+                                onClick={() => setShowSquares(!showSquares)}
+                            >
+                                {showSquares ? 'Hide squares' : 'Show squares'}
+                            </button>
+                            {showSquares && (
+                                <p className="doodle-note">
+                                    Scanners read the middle of each square: filled marks should be
+                                    dark, empty ones light. Error correction makes up for a few that
+                                    aren’t. Downloads don’t include the marks.
+                                </p>
+                            )}
                         </>
                     )}
                 </div>
