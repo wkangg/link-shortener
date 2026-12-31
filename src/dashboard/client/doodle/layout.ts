@@ -7,10 +7,11 @@ import {
     isEmoji,
     smooth,
     type SymbolName,
+    widthOfWord,
     writeWord
 } from './glyphs.ts';
 import type { Ecc } from './matrix.ts';
-import { letterGap, type Page, widestRun } from './page.ts';
+import { capOf, letterGap, type Page, widestRun } from './page.ts';
 import type { Point } from './trace.ts';
 
 /** What covers dark squares that no word or larger symbol reaches. */
@@ -21,7 +22,8 @@ export type Leftovers = (typeof LEFTOVERS)[number];
 export const LAYOUTS = ['fill', 'block'] as const;
 export type Layout = (typeof LAYOUTS)[number];
 
-export type LetterCase = 'typed' | 'mixed' | 'upper' | 'lower';
+export const LETTER_CASES = ['typed', 'mixed', 'upper', 'lower'] as const;
+export type LetterCase = (typeof LETTER_CASES)[number];
 
 export interface DoodleOptions {
     text: string;
@@ -74,8 +76,7 @@ export const pick = <T>(items: readonly T[], random: Random): T | undefined =>
     items[Math.floor(random() * items.length)];
 export const spread = (random: Random) => random() * 2 - 1;
 /** Words with at least one character there's handwriting for. */
-export const wordsOf = (text: string) =>
-    text.split(/\s+/).filter(word => writeWord(word, 0).width > 0);
+export const wordsOf = (text: string) => text.split(/\s+/).filter(word => widthOfWord(word, 0) > 0);
 
 export interface Placement {
     x: number;
@@ -148,9 +149,10 @@ interface TextLine {
 }
 
 /** The smallest page a word fits on without being broken, in modules. */
-export function pageForWord(word: string, pen: number): number {
-    const scale = MIN_CAP / CAP;
-    return writeWord(word, letterGap(pen, scale)).width * scale + 0.9;
+export function pageForWord(word: string, pen: number, layout: Layout = 'block'): number {
+    const cap = layout === 'fill' ? capOf(smallestRows(pen), pen) : MIN_CAP;
+    const scale = cap / CAP;
+    return widthOfWord(word, letterGap(pen, scale)) * scale + 1;
 }
 
 /** Writes words along lines of one height, or null when they don't all fit. */
@@ -162,7 +164,7 @@ function flow(
     const scale = spec.cap / CAP;
     const gap = letterGap(page.pen, scale);
     const space = (gap + 2.4) * scale;
-    const widthOf = (word: string) => writeWord(word, gap).width * scale;
+    const widthOf = (word: string) => widthOfWord(word, gap) * scale;
     // Emoji reach below the line, where the edge and the corner squares have to stay clear.
     const depth = spec.cap * (words.some(word => isEmoji(word)) ? 1.09 : 1);
     const queue = [...words];
@@ -186,8 +188,14 @@ function flow(
             // Only a word too wide for any line is broken, and only at the start of one.
             if (spec.split && line.words.length === 0 && pageForWord(word, page.pen) > page.size) {
                 const chars = charsOf(word);
-                let count = chars.length - 1;
-                while (count > 1 && widthOf(chars.slice(0, count).join('')) > room) count--;
+                let count = 0;
+                let width = -gap * scale;
+                for (const char of chars.slice(0, -1)) {
+                    const wide = widthOf(char);
+                    if (wide > 0) width += wide + gap * scale;
+                    if (width > room) break;
+                    count++;
+                }
                 if (count < 2) break;
                 // Addresses read best broken after a dot or slash.
                 const joint = chars.slice(0, count).findLastIndex(char => './-_@'.includes(char));
@@ -243,8 +251,8 @@ export interface Writing {
 export const SMALLEST_SIZE = 21;
 
 /** Letters a thin pen draws can be smaller. */
-const smallestLine = ({ size, pen }: Page) =>
-    size === SMALLEST_SIZE ? 2 : Math.max(3, Math.round(pen * 5.2));
+const smallestRows = (pen: number) => Math.max(3, Math.round(pen * 5.2));
+const smallestLine = ({ size, pen }: Page) => (size === SMALLEST_SIZE ? 2 : smallestRows(pen));
 
 /** Writes the words over the whole page, or null when they don't all fit. */
 export function writeFilling(

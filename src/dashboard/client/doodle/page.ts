@@ -26,3 +26,6 @@ export function widestRun(page: Page, top: number, bottom: number): [left: numbe
 }
 
 export const letterGap = (pen: number, scale: number) => 1 + pen / scale;
+
+/** Height of a capital on a line that takes up some rows. */
+export const capOf = (rows: number, pen: number) => rows - 0.15 - pen / 2;

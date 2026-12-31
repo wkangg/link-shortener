@@ -19,7 +19,16 @@ import {
 import { MAX_DOODLE_VERSION, OpenCode, smallestVersion } from './matrix.ts';
 import type { Page } from './page.ts';
 import { squiggles, waves } from './squiggles.ts';
-import { fitStamps, placeStamps, steady, symbolArt, tinyStamp, tinyStamps } from './stamps.ts';
+import {
+    correctionFor,
+    fitStamps,
+    MOST_RISK,
+    placeStamps,
+    steady,
+    symbolArt,
+    tinyStamp,
+    tinyStamps
+} from './stamps.ts';
 import type { Point } from './trace.ts';
 
 export interface Doodle {
@@ -67,6 +76,10 @@ const SETTLINGS = 10;
 const CLUTTER = 0.4;
 /** Cost of a word left out: more than anything else could be worth. */
 const DROPPED = 1000;
+/** Cost of emoji that need all of the error correction: it wouldn't scan, which is worst of all. */
+const UNREADABLE = 10_000;
+/** Drawings to finish in search of one without holes. */
+const FINISHED = 3;
 /** Cost of each row, when the words fill the page: they only stand out on a small one. */
 const ROW = 3;
 /** Drawings to measure for how bent their letters are. */
@@ -416,6 +429,8 @@ interface Draft {
     random: Random;
     /** Lower is neater. */
     cost: number;
+    /** Whether error correction can make up for its emoji. */
+    scans: boolean;
 }
 
 /** Writes the words, and spends free bits on the squares under and right beside them. */
@@ -494,7 +509,10 @@ function draft(
     const extras = options.symbolAmount > 0 ? wordsOf(options.typedSymbols).length : 0;
     const spare = code.value.reduce((sum, _, module) => sum + Number(code.isFree(module)), 0);
     cost += Math.max(0, Math.min(extras, 4) * EXTRA_ROOM - spare) * 0.5;
-    return { code, page, text, ink, block, random, cost };
+    const correction = correctionFor(text.stamps, code, options.reliability);
+    const scans = correction <= MOST_RISK;
+    if (!scans) cost += correction * UNREADABLE;
+    return { code, page, text, ink, block, random, cost, scans };
 }
 
 interface Drawing {
@@ -530,12 +548,14 @@ function addDrawing(
         cap,
         room,
         misfit,
+        reliability,
         make
     }: {
         cap: number;
         room: number;
         /** Largest share of its squares that may be the wrong way round. */
         misfit: number;
+        reliability: number;
         make: (at: Placement) => Drawing;
     }
 ): number {
@@ -554,19 +574,26 @@ function addDrawing(
             scale: (cap * (0.95 + random() * 0.15)) / CAP,
             angle: spread(random) * 0.15
         });
-        const points = drawing.strokes.flat();
+        const points = [
+            ...drawing.strokes.flat(),
+            ...drawing.stamps.flatMap(stamp => stampOutlines(stamp).flat())
+        ];
         if (points.some(([x, y]) => x < 0.4 || y < 0.4 || x > size - 0.4 || y > size - 0.4)) {
             continue;
         }
         const [left, top, right, bottom] = boxOf(points);
+        const stamped = new Map(
+            placeStamps(drawing.stamps, size, reliability).map(({ module, ink }) => [module, ink])
+        );
         const cells: { module: number; dark: boolean }[] = [];
         let cost = 0;
         InkMap.of(drawing.strokes, size).distance.forEach((distance, module) => {
             const [x, y] = [(module % size) + 0.5, Math.floor(module / size) + 0.5];
             // Everything within its box is kept clear, so no dots end up in a heart.
             const within = x > left && x < right && y > top && y < bottom;
-            if (distance > page.outside + 0.3 && !within) return;
-            const dark = distance < 0.45;
+            const ink = stamped.get(module);
+            if (distance > page.outside + 0.3 && !within && ink === undefined) return;
+            const dark = distance < 0.45 || (ink ?? 0) > 0.5;
             cells.push({ module, dark });
             if (taken[module] || page.blocked[module]) cost = Infinity;
             else if (given.has(module)) cost += 0.05;
@@ -582,12 +609,18 @@ function addDrawing(
         }
     }
     if (!best || least > misfit) return 0;
+    const trial = code.clone();
     for (const { module, dark } of best.cells.toSorted((a, b) => Number(b.dark) - Number(a.dark))) {
-        code.set(module, Number(dark));
-        taken[module] = 1;
+        trial.set(module, Number(dark));
     }
+    const stamps = [...from.text.stamps, ...best.drawing.stamps];
+    if (best.drawing.stamps.length > 0 && correctionFor(stamps, trial, reliability) > MOST_RISK) {
+        return 0;
+    }
+    from.code = trial;
+    for (const { module } of best.cells) taken[module] = 1;
     from.text.strokes.push(...best.drawing.strokes);
-    from.text.stamps.push(...best.drawing.stamps);
+    from.text.stamps = stamps;
     return best.cells.length;
 }
 
@@ -597,7 +630,7 @@ function addSymbols(
     names: SymbolName[],
     taken: Uint8Array,
     given: Set<number>,
-    area: number
+    { area, reliability }: { area: number; reliability: number }
 ): void {
     const order = names
         .map(name => ({ name, order: from.random() }))
@@ -612,6 +645,7 @@ function addSymbols(
                 cap,
                 room,
                 misfit: 0.09,
+                reliability,
                 make: at => placeSymbol(next.name, at)
             });
             room -= took;
@@ -628,11 +662,11 @@ function addSymbols(
  * Decides the squares that are still free: light ones, other than under a letter. That settles
  * the rest of the code too, so this looks for what leaves the least to draw.
  */
-function lighten(
+function* lighten(
     start: OpenCode,
     at: (module: number) => { within: boolean; isWave: boolean; dark: boolean },
     random: Random
-): OpenCode {
+): Generator<undefined, OpenCode> {
     const modules = [...start.value.keys()];
     const free = modules.filter(module => start.isFree(module));
     const cost = Float32Array.from(modules, module => {
@@ -643,6 +677,7 @@ function lighten(
     let best = start;
     let least = Infinity;
     for (let i = 0; i < SETTLINGS; i++) {
+        yield;
         const code = start.clone();
         const order = free
             .map(module => ({
@@ -800,7 +835,14 @@ function* finish(
                 cap: 4,
                 room: Infinity,
                 misfit: 0.3,
-                make: at => placeWord(word, page.pen, at)
+                reliability: options.reliability,
+                make: at => {
+                    const drawing = placeWord(word, page.pen, at);
+                    const stamps = drawing.stamps.map(stamp =>
+                        steady(stamp, options.reliability, random)
+                    );
+                    return { ...drawing, stamps };
+                }
             });
         }
     }
@@ -808,6 +850,7 @@ function* finish(
     const stamps = yield* fitStamps(from.code, { emoji: arts, symbols }, taken, {
         given,
         area,
+        written: text.stamps,
         reliability: options.reliability,
         replaceDots: options.leftovers !== 'dots',
         // Squiggles do better at what smaller ones would cover.
@@ -815,8 +858,8 @@ function* finish(
         random
     });
     from.code = stamps.code;
-    addSymbols(from, options.symbols, taken, given, area);
-    const code = lighten(
+    addSymbols(from, options.symbols, taken, given, { area, reliability: options.reliability });
+    const code = yield* lighten(
         from.code,
         module => {
             const distance = ink.distance[module] ?? Infinity;
@@ -954,10 +997,10 @@ function spendCorrection(
 const MAX_WORD_VERSION = 12;
 
 /** The smallest version that every word fits in whole, leaving out those too long for any. */
-function versionForWords({ text, letterCase, pen }: DoodleOptions): number {
+function versionForWords({ text, layout, letterCase, pen }: DoodleOptions): number {
     const isLarge = letterCase === 'upper' || letterCase === 'mixed';
     const versions = wordsOf(text)
-        .map(word => pageForWord(isLarge ? word.toUpperCase() : word, pen))
+        .map(word => pageForWord(isLarge ? word.toUpperCase() : word, pen, layout))
         .map(size => Math.ceil((size - 17) / 4));
     return Math.max(1, ...versions.filter(version => version <= MAX_WORD_VERSION));
 }
@@ -987,24 +1030,28 @@ export function* doodles(link: string, options: DoodleOptions): Generator<undefi
 
     let tried: { version: number; area: Area; mask: number; from: Draft }[] = [];
     const attempt = (version: number, area: Area, mask: number, variant = 0) => {
-        tried.push({
-            version,
-            area,
-            mask,
-            from: draft(link, options, version, area, mask, variant)
-        });
+        const from = draft(link, options, version, area, mask, variant);
+        // Words that only fit without the inset would be broken for it.
+        if (variant > 0 && from.text.filled === undefined) return;
+        tried.push({ version, area, mask, from });
     };
+    // A chosen size only gives way if no mask suits the emoji.
+    const masks = options.version > 0 && hasEmoji ? MASK_COUNT : 1;
     for (;;) {
         for (const version of versions) {
             for (const area of options.layout === 'fill' ? [WHOLE] : AREAS) {
-                attempt(version, area, options.seed % MASK_COUNT);
-                yield;
+                for (let i = 0; i < masks; i++) {
+                    attempt(version, area, (options.seed + i) % MASK_COUNT);
+                    yield;
+                }
             }
         }
         const largest = Math.max(...versions);
-        const fits = tried.some(({ from }) => from.text.dropped.length === 0);
-        if (fits || options.version > 0 || largest >= MAX_DOODLE_VERSION) break;
-        versions = [Math.min(MAX_DOODLE_VERSION, largest + 2)];
+        const fits = tried.some(
+            ({ from }) => from.scans && (options.version > 0 || from.text.dropped.length === 0)
+        );
+        if (fits || largest >= MAX_DOODLE_VERSION) break;
+        versions = [Math.min(MAX_DOODLE_VERSION, largest + (options.version > 0 ? 1 : 2))];
     }
     const neatest = () => tried.toSorted((a, b) => a.from.cost - b.from.cost);
     for (const { version, area, mask, from } of neatest().slice(
@@ -1029,19 +1076,26 @@ export function* doodles(link: string, options: DoodleOptions): Generator<undefi
             }
         }
     }
-    let best = neatest()[0];
-    let least = Infinity;
-    for (const attempted of neatest().slice(
-        0,
-        best?.from.text.filled === undefined ? 1 : BENT_TRIED
-    )) {
+    const neat = neatest();
+    const measured: { attempted: (typeof tried)[number]; cost: number }[] = [];
+    const isFilled = neat[0]?.from.text.filled !== undefined;
+    for (const attempted of neat.slice(0, isFilled ? BENT_TRIED : 1)) {
         const cost = attempted.from.cost + bentCost(attempted.from, options);
-        if (cost < least) [best, least] = [attempted, cost];
+        measured.push({ attempted, cost });
         yield;
     }
     tried = [];
+    let best: Doodle | null = null;
+    for (const { attempted } of measured.toSorted((a, b) => a.cost - b.cost).slice(0, FINISHED)) {
+        const { from, version } = attempted;
+        // Another would do away with a hole at the cost of a word, or of scanning.
+        if (best && (!from.scans || from.text.dropped.length > best.dropped.length)) continue;
+        const doodle = yield* finish(from, options, version);
+        if (!best || doodle.gaps.length < best.gaps.length) best = doodle;
+        if (best.gaps.length === 0) break;
+    }
     if (!best) throw new Error('Could not draw this');
-    return yield* finish(best.from, options, best.version);
+    return best;
 }
 
 const round = (value: number) => String(Math.round(value * 100) / 100);

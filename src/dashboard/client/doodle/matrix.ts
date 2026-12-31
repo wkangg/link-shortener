@@ -1,6 +1,7 @@
 import { encode } from 'uqr';
 
-export type Ecc = 'L' | 'M' | 'Q' | 'H';
+export const ECCS = ['L', 'M', 'Q', 'H'] as const;
+export type Ecc = (typeof ECCS)[number];
 
 export const MAX_DOODLE_VERSION = 20;
 

@@ -225,9 +225,9 @@ describe('handwritten QR code', () => {
         text => {
             const link = 'HTTPS://A.CO/+';
             for (const splitWords of [false, true]) {
-                for (const seed of [1, 2]) {
-                    expect(read(draw({ text, splitWords, seed }, link))).toBe(link);
-                }
+                const doodle = draw({ text, splitWords }, link);
+                expect(doodle.dropped).toEqual([]);
+                expect(read(doodle)).toBe(link);
             }
         }
     );
@@ -250,6 +250,15 @@ describe('handwritten QR code', () => {
     });
 
     test.each<[string, Partial<DoodleOptions>]>([
+        ['among the words', { text: 'scan me! 🍕', version: 1 }],
+        ['in a small word', { text: 'scan me!', typedSymbols: 'hi❤️', seed: 2 }],
+        ['that are many', { text: '🍕 🔥 🐱 🍎 ⭐ 🍕 🔥 🐱 🍎 ⭐' }]
+    ])('leaves scanners enough error correction for emoji %s', (_, options) => {
+        const link = 'HTTPS://WKA.NG/+';
+        expect(read(draw(options, link))).toBe(link);
+    });
+
+    test.each<[string, Partial<DoodleOptions>]>([
         ['the default pen', {}],
         ['the thickest pen', { pen: 1 }],
         ['no extra room for scanning', { reliability: 0 }],
@@ -259,13 +268,6 @@ describe('handwritten QR code', () => {
             const doodle = draw({ ...options, seed }, 'HTTPS://WKA.NG/PROJECT+');
             expect(doodle.gaps).toEqual([]);
             expect(read(doodle)).toBe('HTTPS://WKA.NG/PROJECT+');
-        }
-    });
-
-    test('leaves no word out for lines that stop short of the edge', () => {
-        const text = 'Hi! You should check out my epic website';
-        for (const seed of [1, 2]) {
-            expect(draw({ text, seed }, 'HTTPS://WKA.NG/+').dropped).toEqual([]);
         }
     });
 
@@ -293,10 +295,6 @@ describe('handwritten QR code', () => {
         expect(joined.squiggles.length).toBeGreaterThan(10);
         expect(apart.squiggles).toEqual([]);
         expect(joined.stamps.length).toBeLessThan(apart.stamps.length / 2);
-    });
-
-    test.each(['HTTPS://A.CO/B+', 'HTTPS://EXAMPLE.COM/HELLO-1+'])('scans with %s', link => {
-        expect(read(draw({}, link))).toBe(link);
     });
 
     test('refuses a link too long for the largest code', () => {

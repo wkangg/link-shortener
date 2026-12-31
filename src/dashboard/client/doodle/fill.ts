@@ -1,8 +1,10 @@
-import { CAP, charsOf, isEmoji, writeWord } from './glyphs.ts';
-import { letterGap, type Page, widestRun } from './page.ts';
+import { CAP, charsOf, isEmoji, widthOfWord } from './glyphs.ts';
+import { capOf, letterGap, type Page, widestRun } from './page.ts';
 
-export interface FilledLine {
-    words: string[];
+interface Line {
+    /** Which letters are on it. */
+    from: number;
+    to: number;
     /** Top of the capitals. */
     y: number;
     left: number;
@@ -17,9 +19,13 @@ export const MAX_STRETCH = 1.25;
 /** What breaking a word has to win back, in squares filled. */
 const SPLIT_COST = 8;
 
+export interface FilledLine extends Omit<Line, 'from' | 'to'> {
+    words: string[];
+}
+
 interface Plan {
     score: number;
-    line?: FilledLine;
+    line?: Line;
     next?: Plan;
     rows: number;
 }
@@ -40,7 +46,7 @@ export function fillPage(
     const { size, pen } = page;
     const letters = words.flatMap((word, index) =>
         charsOf(word)
-            .map(char => ({ char, index, width: writeWord(char, 0).width }))
+            .map(char => ({ char, index, width: widthOfWord(char, 0) }))
             .filter(({ width }) => width > 0)
     );
     if (letters.length === 0) return null;
@@ -81,7 +87,7 @@ export function fillPage(
             let [start, end] = runAt(top, rows);
             let left = start + 0.5;
             let room = end - 0.5 - left;
-            const cap = rows - 0.15 - pen / 2;
+            const cap = capOf(rows, pen);
             const scale = cap / CAP;
             let width = 0;
             for (let to = from + 1; to <= count; to++) {
@@ -105,16 +111,9 @@ export function fillPage(
                 if (!rest) continue;
                 const filled = Math.min(room, width * MAX_STRETCH) * rows;
                 const broken = to < count && !startsWord(to) ? SPLIT_COST : 0;
-                const text = letters.slice(from, to);
-                const pieces = [...new Set(text.map(({ index }) => index))].map(index =>
-                    text
-                        .filter(other => other.index === index)
-                        .map(({ char }) => char)
-                        .join('')
-                );
                 consider({
                     score: filled - broken + rest.score,
-                    line: { words: pieces, y: top + pen / 2, left, room, cap, width },
+                    line: { from, to, y: top + pen / 2, left, room, cap, width },
                     next: rest,
                     rows: rest.rows
                 });
@@ -128,7 +127,13 @@ export function fillPage(
     if (!found) return null;
     const lines: FilledLine[] = [];
     for (let step: Plan | undefined = found; step; step = step.next) {
-        if (step.line) lines.push(step.line);
+        if (!step.line) continue;
+        const { from, to, ...line } = step.line;
+        const pieces = new Map<number, string>();
+        for (const { char, index } of letters.slice(from, to)) {
+            pieces.set(index, (pieces.get(index) ?? '') + char);
+        }
+        lines.push({ ...line, words: [...pieces.values()] });
     }
     return { lines, score: found.score / (size * size) };
 }

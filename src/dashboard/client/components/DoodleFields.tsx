@@ -1,9 +1,12 @@
 import { CAP, SYMBOL_NAMES, symbolStrokes, undrawable } from '../doodle/glyphs.ts';
 import type { DoodleOptions, Layout, Leftovers, LetterCase } from '../doodle/layout.ts';
+import { MAX_TEXT, MAX_TYPED } from '../doodle/saved.ts';
 
 interface DoodleFieldsProps {
     options: DoodleOptions;
     dropped: string[];
+    /** Whether emoji are left out because their font didn't load. */
+    lacksEmoji: boolean;
     /** Squares along each side of the code as drawn, 0 before it is. */
     size: number;
     onChange: (options: DoodleOptions) => void;
@@ -47,7 +50,14 @@ function Slider(props: {
     );
 }
 
-export function DoodleFields({ options, dropped, size, onChange, onReset }: DoodleFieldsProps) {
+export function DoodleFields({
+    options,
+    dropped,
+    lacksEmoji,
+    size,
+    onChange,
+    onReset
+}: DoodleFieldsProps) {
     const set = (change: Partial<DoodleOptions>) => onChange({ ...options, ...change });
     const slider = (key: SliderKey) => ({
         value: options[key],
@@ -61,7 +71,7 @@ export function DoodleFields({ options, dropped, size, onChange, onReset }: Dood
                 <span>Your words</span>
                 <textarea
                     rows={2}
-                    maxLength={200}
+                    maxLength={MAX_TEXT}
                     value={options.text}
                     onChange={e => set({ text: e.target.value })}
                 />
@@ -69,6 +79,11 @@ export function DoodleFields({ options, dropped, size, onChange, onReset }: Dood
             {missing.length > 0 && (
                 <p className="warn doodle-note">
                     Can’t draw {missing.join(' ')}, so it’s left out.
+                </p>
+            )}
+            {lacksEmoji && (
+                <p className="warn doodle-note">
+                    Emoji couldn’t load, so they’re left out. Redraw to try again.
                 </p>
             )}
             {dropped.length > 0 && (
@@ -162,7 +177,7 @@ export function DoodleFields({ options, dropped, size, onChange, onReset }: Dood
                 <span>Your own emoji or small words</span>
                 <input
                     type="text"
-                    maxLength={100}
+                    maxLength={MAX_TYPED}
                     placeholder="🦆 🧋 :3 wow"
                     value={options.typedSymbols}
                     onChange={e => set({ typedSymbols: e.target.value })}
@@ -206,7 +221,7 @@ export function DoodleFields({ options, dropped, size, onChange, onReset }: Dood
             </div>
             {options.version > 0 && size > options.version * 4 + 17 && (
                 <p className="warn doodle-note">
-                    This link is too long for that detail, so the code is {size} × {size}.
+                    This link or its emoji need more detail, so the code is {size} × {size}.
                 </p>
             )}
             <div className="button-row">

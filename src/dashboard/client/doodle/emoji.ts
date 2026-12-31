@@ -37,10 +37,13 @@ function trace(ctx: CanvasRenderingContext2D, char: string): Art | null {
     return artOf(char, outlines({ width: SIDE, height: SIDE, ink }));
 }
 
-/** Gets the emoji in `text` ready to draw. One that can't be is reported by `undrawable`. */
-export async function loadEmoji(text: string): Promise<void> {
+/**
+ * Gets the emoji in `text` ready to draw. One the font lacks is reported by `undrawable`.
+ * Returns whether the font loaded, if it was needed.
+ */
+export async function loadEmoji(text: string): Promise<boolean> {
     const chars = charsOf(text).filter(char => isEmoji(char) && getArt(char) === undefined);
-    if (chars.length === 0) return;
+    if (chars.length === 0) return true;
     const canvas = document.createElement('canvas');
     canvas.width = SIDE;
     canvas.height = SIDE;
@@ -48,11 +51,12 @@ export async function loadEmoji(text: string): Promise<void> {
     try {
         await loadFont();
     } catch {
-        return;
+        return false;
     }
-    if (!ctx) return;
+    if (!ctx) return false;
     ctx.font = `500 ${FONT_SIZE}px "${FAMILY}"`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (const char of new Set(chars)) keepArt(char, trace(ctx, plain(char)));
+    return true;
 }

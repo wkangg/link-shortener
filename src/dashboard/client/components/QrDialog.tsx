@@ -50,13 +50,19 @@ function download(blob: Blob, filename: string) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+const PNG_SIZES = [256, 512, 1024, 2048];
+/** Smaller than this, a scanner can't tell the squares under handwriting apart. */
+const PIXELS_PER_SQUARE = 4;
+
 /** How long typing or dragging has to pause before a redraw starts. */
 const REDRAW_DELAY_MS = 150;
 
 interface Drawn {
     doodle: Doodle | null;
     error: string | null;
-    /** The options it was drawn from, to tell when it's out of date. */
+    lacksEmoji: boolean;
+    /** What it was drawn from, to tell when it's out of date. */
+    link: string;
     options: DoodleOptions;
 }
 
@@ -66,19 +72,22 @@ function useDoodle(link: string, options: DoodleOptions, enabled: boolean) {
     useEffect(() => {
         if (!enabled) return;
         const steps = doodles(link, options);
+        let lacksEmoji = false;
+        const finish = (doodle: Doodle | null, error: string | null) =>
+            setDrawn({ doodle, error, lacksEmoji, link, options });
         const step = () => {
             try {
                 const next = steps.next();
-                if (next.done) setDrawn({ doodle: next.value, error: null, options });
+                if (next.done) finish(next.value, null);
                 else timer = setTimeout(step, 0);
             } catch (error) {
-                const message = error instanceof Error ? error.message : 'Could not draw this';
-                setDrawn({ doodle: null, error: message, options });
+                finish(null, error instanceof Error ? error.message : 'Could not draw this');
             }
         };
         let stopped = false;
         let timer = setTimeout(() => {
-            void loadEmoji(`${options.text} ${options.typedSymbols}`).then(() => {
+            void loadEmoji(`${options.text} ${options.typedSymbols}`).then(loaded => {
+                lacksEmoji = !loaded;
                 if (!stopped) step();
             });
         }, REDRAW_DELAY_MS);
@@ -87,7 +96,8 @@ function useDoodle(link: string, options: DoodleOptions, enabled: boolean) {
             clearTimeout(timer);
         };
     }, [link, options, enabled]);
-    return { drawn, pending: enabled && drawn?.options !== options };
+    const isCurrent = drawn?.options === options && drawn.link === link;
+    return { drawn, pending: enabled && !isCurrent };
 }
 
 export function QrDialog({ shortUrl, slug, onClose }: QrDialogProps) {
@@ -118,10 +128,15 @@ export function QrDialog({ shortUrl, slug, onClose }: QrDialogProps) {
         setDoodleOptions(options);
         saveDoodle(options);
     };
+    const squares = (handwritten && drawn?.doodle?.size) || 0;
+    const sizes = PNG_SIZES.filter(
+        px => squares === 0 || px >= (squares + margin * 2) * PIXELS_PER_SQUARE
+    );
+    const pngSize = Math.max(size, sizes[0] ?? 0);
     const name = `qr-${slug || 'root'}`;
 
     const savePng = async () => {
-        if (svg) download(await pngBlob(svg, size), `${name}.png`);
+        if (svg) download(await pngBlob(svg, pngSize), `${name}.png`);
     };
     const copyPng = async () => {
         if (!svg) return;
@@ -129,7 +144,9 @@ export function QrDialog({ shortUrl, slug, onClose }: QrDialogProps) {
         if (!isSecureContext) {
             throw new Error('Copying only works over https. Download the PNG instead.');
         }
-        await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob(svg, size) })]);
+        await navigator.clipboard.write([
+            new ClipboardItem({ 'image/png': pngBlob(svg, pngSize) })
+        ]);
         toast.show('QR code copied');
     };
     const fail = (error: unknown) =>
@@ -209,6 +226,7 @@ export function QrDialog({ shortUrl, slug, onClose }: QrDialogProps) {
                         <DoodleFields
                             options={doodleOptions}
                             dropped={drawn?.doodle?.dropped ?? []}
+                            lacksEmoji={drawn?.lacksEmoji ?? false}
                             size={drawn?.doodle?.size ?? 0}
                             onChange={changeDoodle}
                             onReset={() => changeDoodle(DEFAULT_DOODLE)}
@@ -232,8 +250,8 @@ export function QrDialog({ shortUrl, slug, onClose }: QrDialogProps) {
                     </label>
                     <label className="field">
                         <span>PNG size</span>
-                        <select value={size} onChange={e => setSize(Number(e.target.value))}>
-                            {[256, 512, 1024, 2048].map(px => (
+                        <select value={pngSize} onChange={e => setSize(Number(e.target.value))}>
+                            {sizes.map(px => (
                                 <option key={px} value={px}>
                                     {px} × {px}
                                 </option>

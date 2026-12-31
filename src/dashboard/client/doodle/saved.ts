@@ -1,7 +1,10 @@
 import { SYMBOL_NAMES } from './glyphs.ts';
-import { type DoodleOptions, LAYOUTS, LEFTOVERS } from './layout.ts';
+import { type DoodleOptions, LAYOUTS, LEFTOVERS, LETTER_CASES } from './layout.ts';
+import { ECCS, MAX_DOODLE_VERSION } from './matrix.ts';
 
 const KEY = 'qr.handwriting';
+export const MAX_TEXT = 200;
+export const MAX_TYPED = 100;
 
 export const DEFAULT_DOODLE: DoodleOptions = {
     text: 'Hi! You should scan this code',
@@ -37,6 +40,10 @@ export const DEFAULT_DOODLE: DoodleOptions = {
     seed: 1
 };
 
+const oneOf = <T>(all: readonly T[], value: T, other: T) => (all.includes(value) ? value : other);
+const within = (value: number, least: number, most: number) =>
+    Math.min(most, Math.max(least, value));
+
 /** Remembered per browser; anything missing, or saved by another version, is the default. */
 export function savedDoodle(): DoodleOptions {
     try {
@@ -50,11 +57,21 @@ export function savedDoodle(): DoodleOptions {
         const options: DoodleOptions = { ...DEFAULT_DOODLE, ...Object.fromEntries(known) };
         return {
             ...options,
-            symbols: SYMBOL_NAMES.filter(name => options.symbols.includes(name)),
-            layout: LAYOUTS.includes(options.layout) ? options.layout : DEFAULT_DOODLE.layout,
-            leftovers: LEFTOVERS.includes(options.leftovers)
-                ? options.leftovers
-                : DEFAULT_DOODLE.leftovers
+            text: options.text.slice(0, MAX_TEXT),
+            typedSymbols: options.typedSymbols.slice(0, MAX_TYPED),
+            // Their order matters: the same symbols in another give another drawing.
+            symbols: [...new Set(options.symbols)].filter(name => SYMBOL_NAMES.includes(name)),
+            layout: oneOf(LAYOUTS, options.layout, DEFAULT_DOODLE.layout),
+            leftovers: oneOf(LEFTOVERS, options.leftovers, DEFAULT_DOODLE.leftovers),
+            letterCase: oneOf(LETTER_CASES, options.letterCase, DEFAULT_DOODLE.letterCase),
+            ecc: oneOf(ECCS, options.ecc, DEFAULT_DOODLE.ecc),
+            textSize: within(options.textSize, 40, 100),
+            symbolAmount: within(options.symbolAmount, 0, 100),
+            messiness: within(options.messiness, 0, 100),
+            reliability: within(options.reliability, 0, 100),
+            pen: within(options.pen, 0.5, 1),
+            version: within(Math.round(options.version), 0, MAX_DOODLE_VERSION),
+            seed: Math.max(0, Math.round(options.seed))
         };
     } catch {
         return DEFAULT_DOODLE;

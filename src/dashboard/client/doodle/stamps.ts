@@ -103,6 +103,32 @@ export function placeStamps(
     );
 }
 
+/** Of the mistakes a block can correct, the share emoji may make. The rest is for the camera's. */
+export const MOST_RISK = 0.5;
+
+/** How much of any block's error correction the squares stamps get wrong will need, 1 for all. */
+export function correctionFor(stamps: Stamp[], code: OpenCode, reliability: number): number {
+    const inks = new Map<number, number>();
+    for (const { module, ink } of placeStamps(stamps, code.size, reliability)) {
+        inks.set(module, Math.max(ink, inks.get(module) ?? 0));
+    }
+    // One wrong square spoils its codeword as much as eight do.
+    const right = new Map<number, number>();
+    for (const [module, ink] of inks) {
+        const codeword = code.codeword[module] ?? -1;
+        if (codeword < 0) continue;
+        const unsure = riskOf(ink);
+        const suits = ink > 0.5 === (code.value[module] === 1);
+        right.set(codeword, (right.get(codeword) ?? 1) * (suits ? 1 - unsure : unsure));
+    }
+    const wrong = new Map<number, number>();
+    for (const [codeword, chance] of right) {
+        const block = code.codewordBlock[codeword] ?? 0;
+        wrong.set(block, (wrong.get(block) ?? 0) + 1 - chance);
+    }
+    return Math.max(0, ...wrong.values()) / code.repairable;
+}
+
 /** Symbols that can cover just one square, each placed so it does that best at 0.5,0.5. */
 export function tinyStamps(arts: Art[], reliability: number): Stamp[] {
     const clear = arts.filter(({ char }) => TINY.has(char) || isEmoji(char));
@@ -174,6 +200,12 @@ interface Found {
     score: number;
 }
 
+const stampAt = ({ template: { stamp }, x, y }: Found): Stamp => ({
+    ...stamp,
+    x: stamp.x + x,
+    y: stamp.y + y
+});
+
 /**
  * Covers the squares around the words with emoji. Large ones come first and use up free bits
  * of the returned `code`. Call `fill` with it once no bits are free, for the ones that happen to match.
@@ -185,6 +217,7 @@ export function* fitStamps(
     {
         given,
         area,
+        written,
         reliability,
         replaceDots,
         smallest,
@@ -193,6 +226,8 @@ export function* fitStamps(
         /** Squares that may come out either way. */
         given: Set<number>;
         area: number;
+        /** Emoji already on the page, which use up error correction too. */
+        written: Stamp[];
         reliability: number;
         /** Whether small ones may go beyond `area`, in place of dots. */
         replaceDots: boolean;
@@ -251,8 +286,10 @@ export function* fitStamps(
         return found.toSorted((a, b) => b.score - a.score);
     };
 
-    const put = ({ template: { stamp, cells }, x, y }: Found) => {
-        stamps.push({ ...stamp, x: stamp.x + x, y: stamp.y + y });
+    const put = (place: Found) => {
+        const { x, y } = place;
+        const { stamp, cells } = place.template;
+        stamps.push(stampAt(place));
         for (const { dx, dy } of cells) taken[(y + dy) * size + x + dx] = 1;
         uses.set(stamp.art, (uses.get(stamp.art) ?? 0) + 1);
         room -= cells.length;
@@ -280,6 +317,8 @@ export function* fitStamps(
             for (const place of affordable.slice(0, size > 45 ? 6 : 16)) {
                 const claimed = claim(place);
                 if (claimed.wrong > 1) continue;
+                const all = [...written, ...stamps, stampAt(place)];
+                if (correctionFor(all, claimed.trial, reliability) > MOST_RISK) continue;
                 if (!best || claimed.wrong < best.wrong) best = { ...claimed, place };
                 if (best.wrong === 0) break;
             }
