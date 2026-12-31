@@ -2076,6 +2076,36 @@ button.badge {
     resize: vertical;
 }
 
+/* Wide enough for all the options beside the drawing, so a laptop doesn't have to scroll. */
+@media (min-width: 1100px) {
+    .dialog:has(.qr-handwritten) {
+        width: min(76rem, calc(100vw - 2rem));
+    }
+
+    .qr-handwritten {
+        grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+        gap: 1.75rem;
+    }
+
+    .qr-handwritten .qr-options {
+        display: block;
+        columns: 2;
+        column-gap: 1.75rem;
+    }
+
+    .qr-handwritten .qr-options > * {
+        break-inside: avoid;
+    }
+
+    .qr-handwritten .qr-options > :not(:last-child) {
+        margin-bottom: 0.75rem;
+    }
+
+    .qr-handwritten .doodle-look {
+        break-before: column;
+    }
+}
+
 .doodle-note {
     margin: 0;
     font-size: 0.85rem;
