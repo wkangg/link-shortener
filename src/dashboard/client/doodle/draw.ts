@@ -178,9 +178,9 @@ function nudgeLetters(letters: Point[][][], code: OpenCode, page: Page): Point[]
                 const near: number[] = [];
                 for (const [x, y] of points) {
                     eachNear(x + dx, y + dy, page.size, 1, (module, distance) => {
-                        const least = nearest[module] ?? 0;
-                        if (least === Infinity) near.push(module);
-                        if (distance < least) nearest[module] = distance;
+                        const known = nearest[module] ?? 0;
+                        if (known === Infinity) near.push(module);
+                        if (distance < known) nearest[module] = distance;
                     });
                 }
                 let cost = Math.hypot(dx, dy) * 0.12;
@@ -448,7 +448,11 @@ interface Draft {
     breaks: boolean;
 }
 
-/** One draft for each of `masks`. `opened` is a code for all masks. */
+/** Letters on the smallest code are fitted to its squares, which differ by mask. */
+const batchesOf = (version: number, masks: number[]) =>
+    version === 1 ? masks.map(mask => [mask]) : [masks];
+
+/** One draft for each of `masks`: see `batchesOf`. `opened` is a code for all masks. */
 function drafts(
     opened: OpenCode,
     options: DoodleOptions,
@@ -457,10 +461,6 @@ function drafts(
     masks: number[],
     variant: number
 ): Draft[] {
-    // Letters on the smallest code are fitted to its squares, which differ by mask.
-    if (opened.size === SMALLEST_SIZE && masks.length > 1) {
-        return masks.flatMap(mask => drafts(opened, options, version, area, [mask], variant));
-    }
     const random = randomFrom(options.seed * 31 + version + variant * 7919);
     const code = opened.clone();
     const words = wordsOf(applyCase(options.text, options.letterCase, random));
@@ -635,7 +635,8 @@ function addDrawing(
         if (points.some(([x, y]) => x < 0.4 || y < 0.4 || x > size - 0.4 || y > size - 0.4)) {
             continue;
         }
-        // Most land on something: a look at the squares they pass through is enough to tell.
+        // Most land on something, which the squares they pass through usually show. The margin is
+        // for `InkMap`, which rounds distances to 32 bits.
         const isHit = drawing.strokes.some(stroke =>
             stroke.some(([x, y]) => {
                 const [mx, my] = [Math.floor(x), Math.floor(y)];
@@ -1129,8 +1130,10 @@ export function* doodles(link: string, options: DoodleOptions): Generator<undefi
     for (;;) {
         for (const version of versions) {
             for (const area of options.layout === 'fill' ? [WHOLE] : AREAS) {
-                attempt(version, area, masks);
-                yield;
+                for (const batch of batchesOf(version, masks)) {
+                    attempt(version, area, batch);
+                    yield;
+                }
             }
         }
         const largest = Math.max(...versions);
@@ -1163,13 +1166,11 @@ export function* doodles(link: string, options: DoodleOptions): Generator<undefi
             const others =
                 variant > 0 ? allMasks : masks.length > 1 ? [] : allMasks.filter(i => i !== mask);
             if (others.length === 0) continue;
-            attempt(
-                version,
-                { ...area, right: area.right + (insets[variant] ?? 0) },
-                others,
-                variant
-            );
-            yield;
+            const inset = { ...area, right: area.right + (insets[variant] ?? 0) };
+            for (const batch of batchesOf(version, others)) {
+                attempt(version, inset, batch, variant);
+                yield;
+            }
         }
     }
     const neat = neatest();
