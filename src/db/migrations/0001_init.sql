@@ -1,5 +1,5 @@
--- Links: one row per short link or pixel. AUTOINCREMENT keeps the id of a deleted link
--- from being reissued.
+-- Links: one row per short link or pixel. A deleted id must never be reissued, since
+-- late requests can still carry it.
 CREATE TABLE links (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   slug          TEXT    NOT NULL UNIQUE,             -- [A-Za-z0-9_-]{1,64}; matched case-insensitively
@@ -13,23 +13,14 @@ CREATE TABLE links (
   -- Serve a short JS page that reports browser-side signals (battery, screen,
   -- GPU, ...) before forwarding, instead of a bare 30x.
   track_device  INTEGER NOT NULL DEFAULT 0 CHECK (track_device IN (0, 1)),
-  -- How the device-signals page (track_device = 1) trades speed for data:
-  --   speed:    send the visitor on right away and probe while the destination loads;
-  --             a fast destination can cut slow probes short (clicks.partial = 1).
-  --   complete: finish probing and report first, then send the visitor on (0.5-1 s
-  --             slower, but every probe gets its time).
+  -- speed: forward right away, which can cut slow probes short (clicks.partial = 1).
+  -- complete: finish probing and report before forwarding.
   track_mode    TEXT    NOT NULL DEFAULT 'speed' CHECK (track_mode IN ('speed', 'complete')),
-  -- Either a short link that redirects ('link'), or a pixel ('pixel'): a script tag
-  -- embedded in a website's own pages, and optionally an image for emails. A pixel has
-  -- no redirect: its slug is the id the snippet carries, its `title` is its (required)
-  -- label, and its `url` is empty. Its views are stored as clicks, so every report,
-  -- search, export and webhook works the same for both.
+  -- A pixel has no redirect: `slug` is the id its snippet carries, `title` is required,
+  -- `url` is empty, and its views are stored as clicks.
   kind          TEXT    NOT NULL DEFAULT 'link' CHECK (kind IN ('link', 'pixel')),
-  -- Pixels only: whether the email image (/_/p/<slug>.gif) records views. Off by
-  -- default, since anyone with the URL can add views with a bare GET.
+  -- Pixels only. Off by default, since anyone with the URL can add views with a bare GET.
   email_image   INTEGER NOT NULL DEFAULT 0 CHECK (email_image IN (0, 1)),
-  -- The device-signals page (track_device = 1) shows nothing, so the visitor sees what
-  -- looks like the browser still loading instead of a "Redirecting to …" line.
   blank_page    INTEGER NOT NULL DEFAULT 0 CHECK (blank_page IN (0, 1))
 ) STRICT;
 
@@ -228,24 +219,20 @@ CREATE TABLE clicks (
   asn             INTEGER,
   as_org          TEXT,
 
-  -- The device-signals page reports once: when every async probe has finished, after
-  -- 0.5 s, or when the visitor leaves first (the destination loaded, or the page was
-  -- hidden). 1 = some probes were still running, so a missing value may mean "cut
-  -- short" rather than "not supported". NULL on clicks reported before this column.
+  -- 1 = some probes were still running, so a missing value may mean "cut short" rather
+  -- than "not supported". NULL on clicks reported before this column.
   partial         INTEGER CHECK (partial IN (0, 1)),
 
   -- Pixels only; NULL on clicks on short links.
   page            TEXT,                              -- path of the page the view came from, e.g. "/pricing"
-  -- What recorded the view. 'script' is the script tag, 'email' the image in an email,
-  -- and 'noscript' the same image in a page's <noscript> fallback. Also NULL on images
-  -- that didn't say which.
+  -- Also NULL on images that didn't say which.
   via             TEXT CHECK (via IN ('script', 'email', 'noscript')),
   -- The id a page's script reports events with. Unlike `token` it isn't cleared, since
   -- a page reports for as long as it's open, and a purchase can arrive days later.
   view            TEXT,
   -- Random id the site keeps in localStorage, replaced after 30 minutes without activity.
   session         TEXT,
-  -- How long the page was in view, leaving out time the visitor was idle.
+  -- Leaves out time the visitor was idle.
   engaged_ms      INTEGER
 ) STRICT;
 
@@ -255,31 +242,26 @@ CREATE INDEX clicks_token ON clicks (token) WHERE token IS NOT NULL;
 CREATE INDEX clicks_fingerprint ON clicks (fingerprint) WHERE fingerprint IS NOT NULL;
 -- Reputation results are written to every click from that IP at once.
 CREATE INDEX clicks_ip ON clicks (ip) WHERE ip IS NOT NULL;
--- Token expiry runs whenever a batch includes browser reports. Keep only outstanding
--- tokens in time order so the sweep skips the rest of the click history.
+-- Lets the token expiry sweep skip the rest of the click history.
 CREATE INDEX clicks_pending_ts ON clicks (ts) WHERE token IS NOT NULL;
--- Exact IP and fp:= searches ignore case and show newest clicks first. The binary
--- clicks_ip and clicks_fingerprint serve case-sensitive lookups.
+-- Exact searches ignore case; the binary clicks_ip and clicks_fingerprint cannot serve them.
 CREATE INDEX clicks_ip_search ON clicks (ip COLLATE NOCASE, ts) WHERE ip IS NOT NULL;
 CREATE INDEX clicks_fingerprint_search ON clicks (fingerprint COLLATE NOCASE, ts) WHERE fingerprint IS NOT NULL;
--- Keep visible clicks in visitor order for link and pixel counts. The abuse
--- threshold is configurable, so apply it at query time.
+-- The abuse threshold is configurable, so it is applied at query time.
 CREATE INDEX clicks_visible_visitors
     ON clicks (link_id, visitor_hash, abuse_score, is_datacenter, vpn, is_bot, scraper)
     WHERE is_bot = 0 AND scraper IS NULL AND (is_datacenter = 0 OR vpn IS NOT NULL);
 CREATE INDEX clicks_view ON clicks (view) WHERE view IS NOT NULL;
 CREATE INDEX clicks_session ON clicks (link_id, session) WHERE session IS NOT NULL;
 
--- Pixels only: what a visitor did on a page, beyond opening it. One row per event. It
--- belongs to a page view, so an event is filtered (bots, country, UTM tags, ...) the way
--- its view is, and is deleted with it.
+-- Pixels only. An event is filtered the way its page view is, and deleted with it.
 CREATE TABLE events (
     id       INTEGER PRIMARY KEY,
     click_id INTEGER NOT NULL,
     event_id TEXT    NOT NULL,          -- the sender's id; a retried event is stored once
     ts       INTEGER NOT NULL,          -- unix ms
-    name     TEXT    NOT NULL,          -- link_click, product_added_to_cart, ...
-    label    TEXT,                      -- what it was about: link text, product, search term
+    name     TEXT    NOT NULL,
+    label    TEXT,
     value    INTEGER,                   -- amount in the currency's smallest unit (cents)
     currency TEXT,                      -- ISO 4217, upper case
     props    TEXT,                      -- JSON object of the other properties
@@ -331,8 +313,7 @@ CREATE TABLE webhook_endpoints (
     -- 1 = clicks on every link; 0 = only the links in webhook_endpoint_links and
     -- links with one of the endpoint's tags.
     all_links       INTEGER NOT NULL DEFAULT 1 CHECK (all_links IN (0, 1)),
-    -- A click search (the dashboard's syntax, e.g. `region:ontario -is:bot`) a click
-    -- must match to be sent to the endpoint. NULL sends every click.
+    -- Click search in the dashboard's syntax. NULL sends every click.
     filter          TEXT,
     -- Incremented when enabling resets the failure streak.
     failure_streak_revision INTEGER NOT NULL DEFAULT 0,
@@ -358,9 +339,9 @@ CREATE TABLE webhook_events (
     last_error  TEXT,                                    -- why it failed or was skipped
     created_at  INTEGER NOT NULL,                        -- unix ms
     finished_at INTEGER,                                 -- unix ms; when it left `pending`
-    -- The `events` row a `site.event` webhook is about; click_id is its page view.
+    -- events.id of a `site.event` webhook; click_id is then its page view.
     site_event_id INTEGER,
-    -- The site (links.id) it happened on; NULL for other webhooks.
+    -- links.id of the site; NULL for other webhooks.
     site_id     INTEGER
 ) STRICT;
 
@@ -369,12 +350,11 @@ CREATE INDEX webhook_events_endpoint ON webhook_events (endpoint_id, id);
 CREATE INDEX webhook_events_finished ON webhook_events (finished_at) WHERE finished_at IS NOT NULL;
 -- The rowid (event id) breaks ties for ORDER BY due_at, id within an endpoint.
 CREATE INDEX webhook_pending_endpoint_due ON webhook_events (endpoint_id, due_at) WHERE status = 'pending';
--- Cover dashboard counts and the latest finished event for each endpoint.
+-- Covers dashboard counts and the latest finished event for each endpoint.
 CREATE INDEX webhook_events_endpoint_finished
     ON webhook_events (endpoint_id, finished_at, id, status)
     WHERE finished_at IS NOT NULL;
--- For the limits on what a page can queue: per page view, and waiting per site. The
--- counts never read the table.
+-- Cover the per-view and per-site queue limits, so counting never reads the table.
 CREATE INDEX webhook_events_view ON webhook_events (endpoint_id, click_id, site_event_id)
     WHERE site_event_id IS NOT NULL;
 CREATE INDEX webhook_events_site_pending ON webhook_events (endpoint_id, site_id, attempts)
