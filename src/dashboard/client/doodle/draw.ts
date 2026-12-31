@@ -451,7 +451,13 @@ function draft(
     const text =
         (options.layout === 'fill' &&
             writeFilling(pageFor(code, options, area), words, options, random)) ||
-        writeText(pageFor(code, options, area), words, options, random);
+        writeText(
+            pageFor(code, options, area),
+            words,
+            // These only belong to the other layout.
+            options.layout === 'fill' ? { ...options, textSize: 100, underline: false } : options,
+            random
+        );
     text.stamps = text.stamps.map(stamp => steady(stamp, options.reliability, random));
     const page = pageFor(code, options);
     const { size } = code;
@@ -515,8 +521,7 @@ function draft(
     const scans = correction <= MOST_RISK;
     if (!scans) cost += correction * UNREADABLE;
     const breaks =
-        options.layout === 'fill' &&
-        !options.splitWords &&
+        !(options.layout === 'fill' && options.splitWords) &&
         text.filled === undefined &&
         words.some(
             word =>
@@ -637,13 +642,13 @@ function addDrawing(
 }
 
 /** Draws the chosen symbols, each once before any repeats. */
-function addSymbols(
+function* addSymbols(
     from: Draft,
     names: SymbolName[],
     taken: Uint8Array,
     given: Set<number>,
     { area, reliability }: { area: number; reliability: number }
-): void {
+): Generator<undefined, void> {
     const order = names
         .map(name => ({ name, order: from.random() }))
         .toSorted((a, b) => a.order - b.order);
@@ -651,6 +656,8 @@ function addSymbols(
     for (const cap of SYMBOL_SIZES) {
         let misses = 0;
         for (let i = 0; order.length > 0 && misses < 3; i++) {
+            if (room <= 0) return;
+            yield;
             const next = order.shift();
             if (!next) break;
             const took = addDrawing(from, taken, given, {
@@ -841,24 +848,23 @@ function* finish(
     const slack = slackOf(text, options);
     const given = givenIn(from, options);
     const dropped = [...text.dropped];
-    if (amount > 0) {
-        const written = typed.filter(word => !charsOf(word).every(char => isEmoji(char)));
-        for (const word of written) {
-            const took = addDrawing(from, taken, given, {
-                cap: 4,
-                room: Infinity,
-                misfit: 0.3,
-                reliability: options.reliability,
-                make: at => {
-                    const drawing = placeWord(word, page.pen, at);
-                    const stamps = drawing.stamps.map(stamp =>
-                        steady(stamp, options.reliability, random)
-                    );
-                    return { ...drawing, stamps };
-                }
-            });
-            if (took === 0) dropped.push(word);
-        }
+    const small = typed.filter(word => !charsOf(word).every(char => isEmoji(char)));
+    for (const word of small) {
+        yield;
+        const took = addDrawing(from, taken, given, {
+            cap: 4,
+            room: Infinity,
+            misfit: 0.3,
+            reliability: options.reliability,
+            make: at => {
+                const drawing = placeWord(word, page.pen, at);
+                const stamps = drawing.stamps.map(stamp =>
+                    steady(stamp, options.reliability, random)
+                );
+                return { ...drawing, stamps };
+            }
+        });
+        if (took === 0) dropped.push(word);
     }
     const area = open * amount * (arts.length > 0 && symbols.length > 0 ? 0.5 : 1);
     const stamps = yield* fitStamps(from.code, { emoji: arts, symbols }, taken, {
@@ -872,7 +878,10 @@ function* finish(
         random
     });
     from.code = stamps.code;
-    addSymbols(from, options.symbols, taken, given, { area, reliability: options.reliability });
+    yield* addSymbols(from, options.symbols, taken, given, {
+        area,
+        reliability: options.reliability
+    });
     const code = yield* lighten(
         from.code,
         module => {
@@ -1015,9 +1024,10 @@ const versionForWord = (word: string, { layout, pen }: Pick<DoodleOptions, 'layo
 
 /** The smallest version that every word fits in whole, leaving out those too long for any. */
 function versionForWords({ text, layout, letterCase, pen }: DoodleOptions): number {
-    const isLarge = letterCase === 'upper' || letterCase === 'mixed';
+    // Mixed letters may all turn out as capitals.
+    const written = letterCase === 'mixed' ? 'upper' : letterCase;
     const versions = wordsOf(text).map(word =>
-        versionForWord(isLarge ? word.toUpperCase() : word, { layout, pen })
+        versionForWord(applyCase(word, written, Math.random), { layout, pen })
     );
     return Math.max(1, ...versions.filter(version => version <= MAX_WORD_VERSION));
 }
@@ -1045,15 +1055,26 @@ export function* doodles(link: string, options: DoodleOptions): Generator<undefi
         versions = Array.from({ length: last - first + 1 }, (_, i) => first + i);
     }
 
+    // Text kept together grows with the code, and so would what its emoji get wrong.
+    let shrink = 1;
     let tried: { version: number; area: Area; mask: number; from: Draft }[] = [];
     const attempt = (version: number, area: Area, mask: number, variant = 0) => {
-        const from = draft(link, options, version, area, mask, variant);
+        const from = draft(
+            link,
+            { ...options, textSize: options.textSize * shrink },
+            version,
+            area,
+            mask,
+            variant
+        );
         // Words that only fit without the inset would be broken for it.
         if (variant > 0 && from.text.filled === undefined) return;
         tried.push({ version, area, mask, from });
     };
+    const neatest = () => tried.toSorted((a, b) => a.from.cost - b.from.cost);
     // A chosen size only gives way for whole words, or if no mask suits the emoji.
     const masks = options.version > 0 && hasEmoji ? MASK_COUNT : 1;
+    let isPossible = false;
     for (;;) {
         for (const version of versions) {
             for (const area of options.layout === 'fill' ? [WHOLE] : AREAS) {
@@ -1066,12 +1087,16 @@ export function* doodles(link: string, options: DoodleOptions): Generator<undefi
         const largest = Math.max(...versions);
         const whole = tried.filter(({ from }) => from.text.dropped.length === 0 && !from.breaks);
         // Too many words for a chosen size are left out instead.
-        const isFull = whole.length === 0 && options.version > 0 && !tried.at(-1)?.from.breaks;
+        isPossible ||= whole.length > 0;
+        const isFull = !isPossible && options.version > 0 && !tried.at(-1)?.from.breaks;
         const fits = (isFull ? tried : whole).some(({ from }) => from.scans);
-        if (fits || largest >= MAX_DOODLE_VERSION) break;
-        versions = [Math.min(MAX_DOODLE_VERSION, largest + (options.version > 0 ? 1 : 2))];
+        const canShrink = options.layout === 'block' && isPossible && shrink > 0.5;
+        if (fits || (largest >= MAX_DOODLE_VERSION && !canShrink)) break;
+        // Each holds a whole code, and these are only in case nothing better turns up.
+        tried = neatest().slice(0, 2);
+        if (canShrink) shrink *= 0.75;
+        else versions = [Math.min(MAX_DOODLE_VERSION, largest + (options.version > 0 ? 1 : 2))];
     }
-    const neatest = () => tried.toSorted((a, b) => a.from.cost - b.from.cost);
     const places = neatest().filter(
         ({ version, area }, i, all) =>
             all.findIndex(other => other.version === version && other.area === area) === i

@@ -68,6 +68,8 @@ const SOLID_BELOW = 2.2;
 /** Ways to size, turn and shift each emoji that are looked at, and how many get tried. */
 const VARIANTS = 90;
 const TRIED = 12;
+/** Lighter than `LIGHT`: a thin line through a square's middle can fool a scanner, and many small emoji add up. */
+const FAINT = 0.15;
 const FREE = 2;
 const EITHER = 3;
 
@@ -245,15 +247,14 @@ export function* fitStamps(
     let code = start;
     let room = area;
 
-    /** Places a template matches, best first. `misses` is how many squares may be wrong. */
-    const search = (tries: Template[], misses: (cells: number) => number): Found[] => {
+    /** Places a template matches with up to `allowed` squares wrong, best first. */
+    const search = (tries: Template[], allowed: number, light: number): Found[] => {
         const state = code.value.map((value, module) =>
             given.has(module) ? EITHER : code.isFree(module) ? FREE : value
         );
         const found: Found[] = [];
         for (const template of tries) {
             const { cells, stamp } = template;
-            const allowed = misses(cells.length);
             const luck = (0.7 + random() * 0.6) * 0.55 ** (uses.get(stamp.art) ?? 0);
             for (let y = 0; y < size; y++) {
                 for (let x = 0; x < size; x++) {
@@ -270,8 +271,8 @@ export function* fitStamps(
                         else if (value === EITHER) continue;
                         else if (value === 1) {
                             dark++;
-                            if (ink <= DARK) wrong += ink < LIGHT ? 1 : 0.6;
-                        } else if (ink >= LIGHT) wrong += ink > DARK ? 1 : 0.6;
+                            if (ink <= DARK) wrong += ink < light ? 1 : 0.6;
+                        } else if (ink >= light) wrong += ink > DARK ? 1 : 0.6;
                         if (wrong > allowed) break;
                     }
                     if (wrong > allowed) continue;
@@ -311,7 +312,7 @@ export function* fitStamps(
         const tries = emoji.flatMap(art => templatesOf(art, side, reliability));
         for (let turn = 0; turn < 2; turn++) {
             yield;
-            const found = search(tries, () => 0.6);
+            const found = search(tries, 0.6, LIGHT);
             let best: { trial: OpenCode; wrong: number; place: Found } | null = null;
             const affordable = found.filter(({ template }) => template.cells.length <= room);
             for (const place of affordable.slice(0, size > 45 ? 6 : 16)) {
@@ -337,7 +338,7 @@ export function* fitStamps(
             yield;
             const tries = arts.flatMap(art => templatesOf(art, side, reliability));
             const counts = new Map<Art, number>();
-            for (const place of search(tries, () => 0)) {
+            for (const place of search(tries, 0, FAINT)) {
                 const { cells, stamp } = place.template;
                 const count = counts.get(stamp.art) ?? 0;
                 if (count >= repeats) continue;
