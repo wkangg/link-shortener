@@ -1112,6 +1112,9 @@ export function* doodles(link: string, options: DoodleOptions): Generator<undefi
     const measured: { attempted: (typeof tried)[number]; cost: number }[] = [];
     const isFilled = neat[0]?.from.text.filled !== undefined;
     for (const attempted of neat.slice(0, isFilled ? BENT_TRIED : 1)) {
+        // Bending only adds to the cost, so neither this one nor any after it can be finished.
+        const last = measured.map(({ cost }) => cost).toSorted((a, b) => a - b)[FINISHED - 1];
+        if (last !== undefined && attempted.from.cost >= last) break;
         const cost = attempted.from.cost + bentCost(attempted.from, options);
         measured.push({ attempted, cost });
         yield;
