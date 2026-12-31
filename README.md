@@ -38,7 +38,7 @@ The short domain returns `404` at `/` until you create a link with the slug `/`.
 
 ## Features
 
-- **Short links and QR codes.** Choose a slug and expiration date. Download a custom QR code as PNG or SVG and see scans as a separate traffic source.
+- **Short links and QR codes.** Choose a slug and expiration date. Download a custom QR code as PNG or SVG, plain or handwritten from your own words, and see scans as a separate traffic source.
 - **[Analytics](./docs/analytics.md).** Explore clicks and unique visitors by source, location, device or campaign. Search click history, filter bot traffic and export results to CSV.
 - **[Site tracking](./docs/site-tracking.md).** Add a script tag to track page views, sessions, searches and abandoned checkouts. Use an image pixel for email opens.
 - **[Webhooks](./docs/webhooks.md).** Send clicks and site events to Discord or deliver them as signed JSON to your own endpoint. Filter by link, tag or visitor.

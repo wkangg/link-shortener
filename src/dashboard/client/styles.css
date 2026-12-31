@@ -333,12 +333,14 @@ h3 {
 
 input,
 select,
+textarea,
 button {
     font: inherit;
     color: inherit;
 }
 
 input:not([type='checkbox'], [type='range'], [type='color']),
+textarea,
 select {
     width: 100%;
     padding: 0.5rem 0.75rem;
@@ -349,6 +351,7 @@ select {
 }
 
 input:not([type='checkbox'], [type='range'], [type='color']):hover,
+textarea:hover,
 select:hover {
     border-color: var(--muted);
 }
@@ -2029,13 +2032,91 @@ button.badge {
     gap: 1.25rem;
 }
 
-.qr-preview {
+.qr-preview img {
     display: block;
     image-rendering: pixelated;
     width: 100%;
     height: auto;
     border-radius: var(--radius-s);
     border: 1px solid var(--line);
+}
+
+.qr-handwritten {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.qr-side > .button {
+    justify-content: center;
+}
+
+/* Stays in view while its many options scroll. */
+.qr-handwritten .qr-side {
+    position: sticky;
+    top: 1.4rem;
+    align-self: start;
+    display: grid;
+    gap: 1rem;
+}
+
+.qr-handwritten .qr-preview {
+    /* Holds the place of the first drawing until it's ready. */
+    aspect-ratio: 1;
+}
+
+.qr-handwritten .qr-preview img {
+    image-rendering: auto;
+    transition: opacity 0.15s;
+}
+
+.qr-preview[aria-busy='true'] img {
+    opacity: 0.5;
+}
+
+.qr-options textarea {
+    resize: vertical;
+}
+
+.doodle-note {
+    margin: 0;
+    font-size: 0.85rem;
+}
+
+.doodle-symbols {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(2.1rem, 1fr));
+    gap: 0.25rem;
+    max-height: 11rem;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+}
+
+.doodle-symbols button {
+    width: 100%;
+    padding: 0.2rem 0;
+    border: 1px solid transparent;
+    border-radius: 0.4rem;
+    background: none;
+    color: var(--text-secondary);
+    line-height: 0;
+    cursor: pointer;
+}
+
+.doodle-symbols svg {
+    width: 1.35rem;
+    height: 1.35rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.doodle-symbols button[aria-pressed='true'] {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--text);
 }
 
 .qr-options {
@@ -2444,6 +2525,27 @@ input[type='color'] {
 
     .qr-preview {
         max-width: 14rem;
+    }
+
+    /* Only the drawing stays in view here, on a backing so the options pass behind it. */
+    .qr-handwritten .qr-side {
+        display: contents;
+    }
+
+    .qr-handwritten .qr-preview {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        max-width: none;
+        aspect-ratio: auto;
+        min-height: 13rem;
+        padding: 0.5rem 0;
+        background: var(--surface);
+    }
+
+    .qr-handwritten .qr-preview img {
+        width: 12rem;
+        margin: 0 auto;
     }
 
     .totals {

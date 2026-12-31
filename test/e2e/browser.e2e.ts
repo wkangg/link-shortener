@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
+import jsQR from 'jsqr';
 import {
     type Browser,
     type BrowserContextOptions,
@@ -178,6 +179,56 @@ describe('dashboard', () => {
             await edited.waitFor({ state: 'detached' });
             const deleted = await t.click('/smoke');
             expect(deleted.status).toBe(404);
+        }));
+
+    test('draws a handwritten QR code that scans, and remembers its options', () =>
+        withPage('qr-handwritten', async page => {
+            await createLink({ slug: 'doodle', url: siteOrigin });
+            await page.goto(`${dashOrigin}/links`);
+            await page.getByRole('button', { name: 'QR', exact: true }).click();
+            const dialog = page.getByRole('dialog');
+            await dialog.getByLabel('Style').selectOption('handwritten');
+            const target = await dialog.getByText('Opens').locator('code').textContent();
+            await dialog.getByLabel('Your words').fill('try 🍕 漢 ❤️');
+            // Exact, so the pizza isn't among what it can't write.
+            await dialog.getByText('Can’t draw 漢, so it’s left out.', { exact: true }).waitFor();
+            const save = dialog.getByRole('button', { name: 'Download PNG' });
+            const downloading = page.waitForEvent('download');
+            // Waits for the drawing: the button is off until it matches the words.
+            await save.click();
+            const file = await downloading;
+            const bytes = await Bun.file(await file.path()).bytes();
+            const png = `data:image/png;base64,${bytes.toBase64()}`;
+            // Still not listed after the drawing, when the font has had its say.
+            await dialog.getByText('Can’t draw 漢, so it’s left out.', { exact: true }).waitFor();
+            const { side, pixels } = await page.evaluate(async src => {
+                const img = new Image();
+                img.src = src;
+                await img.decode();
+                const canvas = document.createElement('canvas');
+                canvas.width = canvas.height = img.width;
+                const ctx = canvas.getContext('2d');
+                ctx?.drawImage(img, 0, 0);
+                const data = ctx?.getImageData(0, 0, img.width, img.width).data ?? [];
+                return { side: img.width, pixels: [...data] };
+            }, png);
+            expect(jsQR(new Uint8ClampedArray(pixels), side, side)?.data).toBe(target ?? '');
+
+            const preview = dialog.getByRole('img', { name: /^QR code that opens/ });
+            const before = await preview.getAttribute('src');
+            await dialog.getByRole('button', { name: 'Redraw' }).click();
+            // A trial click waits for the button to be on again, when the new drawing is ready.
+            await dialog.locator('.qr-preview[aria-busy="true"]').waitFor();
+            await save.click({ trial: true });
+            expect(await preview.getAttribute('src')).not.toBe(before);
+
+            await dialog.getByLabel('Detail').selectOption({ label: '21 × 21 squares' });
+            await dialog.getByText('need more detail, so the code is').waitFor();
+
+            await page.reload();
+            await page.getByRole('button', { name: 'QR', exact: true }).click();
+            await dialog.getByLabel('Style').selectOption('handwritten');
+            expect(await dialog.getByLabel('Your words').inputValue()).toBe('try 🍕 漢 ❤️');
         }));
 
     test('searches click history and removes the filter', () =>

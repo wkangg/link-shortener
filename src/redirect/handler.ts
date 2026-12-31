@@ -240,7 +240,9 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
 
         if (path.startsWith('/_/')) return siteAsset(req, path, server) ?? notFound();
         // `/` is the root link (empty slug): 404 until one is created in the dashboard.
-        const slug = path.slice(1);
+        // Handwritten QR codes end in `+`, which takes less space in one than `?qr`.
+        const marked = path.endsWith('+');
+        const slug = path.slice(1, marked ? -1 : undefined);
         if (slug !== ROOT_SLUG && !SLUG_RE.test(slug)) return notFound();
 
         const t = now();
@@ -261,7 +263,7 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         if (!isHead) {
             const click = capture(req, server, link, t);
             click.referrer = req.headers.get('referer') ?? '';
-            click.qr = qr;
+            click.qr = qr || marked;
             click.query = query;
             if (link.track && !isBot(click.ua)) click.token = crypto.randomUUID();
             clicks.push(click);
