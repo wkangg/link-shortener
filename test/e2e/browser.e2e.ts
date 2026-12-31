@@ -222,6 +222,12 @@ describe('dashboard', () => {
             await save.click({ trial: true });
             expect(await preview.getAttribute('src')).not.toBe(before);
 
+            const unmarked = await preview.getAttribute('src');
+            await dialog.getByRole('button', { name: 'Show squares' }).click();
+            expect(await preview.getAttribute('src')).not.toBe(unmarked);
+            await dialog.getByRole('button', { name: 'Hide squares' }).click();
+            expect(await preview.getAttribute('src')).toBe(unmarked);
+
             await dialog.getByLabel('Detail').selectOption({ label: '21 × 21 squares' });
             await dialog.getByText('need more detail, so the code is').waitFor();
 

@@ -41,6 +41,8 @@ export interface Doodle {
     dots: Point[];
     gaps: Point[];
     squares: { x: number; y: number; size: number }[];
+    /** What each square outside those should read as, by its middle. */
+    modules: { middle: Point; dark: boolean }[];
     /** Largest share of any block's error correction the drawing uses, 0 to 1. */
     used: number;
     dropped: string[];
@@ -63,6 +65,8 @@ const DOT = 0.36;
 /** Thinner than all but the thinnest words, so those stand out, but wide enough to read as dark. */
 export const squiggleWidth = (pen: number) => Math.min(pen * 1.15, Math.max(0.58, pen * 0.75));
 const GAP = 0.26;
+const MARK = 0.3;
+const MARK_COLOR = '#e5252a';
 const SETTLINGS = 10;
 const CLUTTER = 0.4;
 /** Cost of a word left out: more than anything else could be worth. */
@@ -1002,6 +1006,14 @@ function* finish(
             Math.floor(module / size) + 0.5
         ]),
         squares: squaresOf(code),
+        modules: [...code.value].flatMap((value, module) =>
+            types[module] === 2 || types[module] === 4
+                ? []
+                : {
+                      middle: [(module % size) + 0.5, Math.floor(module / size) + 0.5],
+                      dark: value === 1
+                  }
+        ),
         used,
         dropped
     };
@@ -1195,10 +1207,10 @@ export function* doodles(link: string, options: DoodleOptions): Generator<undefi
 
 const round = (value: number) => String(Math.round(value * 100) / 100);
 
-/** SVG in the same units as uqr's: 10 per module. */
+/** SVG in the same units as uqr's: 10 per module. `marks` fades the ink and shows what scanners should read. */
 export function doodleSvg(
     doodle: Doodle,
-    look: { border: number; color: string; background: string }
+    look: { border: number; color: string; background: string; marks?: boolean }
 ): string {
     const total = (doodle.size + look.border * 2) * 10;
     const px = (value: number) => round((value + look.border) * 10);
@@ -1214,6 +1226,15 @@ export function doodleSvg(
         middles.map(
             ([x, y]) => `<circle cx="${px(x)}" cy="${px(y)}" r="${radius * 10}" fill="${fill}"/>`
         );
+    const marks = (dark: boolean) => {
+        const corners = doodle.modules
+            .filter(module => module.dark === dark)
+            .map(
+                ({ middle: [x, y] }) =>
+                    `M${px(x - MARK / 2)} ${px(y - MARK / 2)}h${MARK * 10}v${MARK * 10}h-${MARK * 10}z`
+            );
+        return `<path d="${corners.join('')}" fill="${dark ? look.color : look.background}" stroke="${MARK_COLOR}" stroke-width="0.6"/>`;
+    };
     const parts = [
         `<rect width="${total}" height="${total}" fill="${look.background}"/>`,
         ...doodle.squares.flatMap(({ x, y, size }) => [
@@ -1221,6 +1242,7 @@ export function doodleSvg(
             rect(x + 1, y + 1, size - 2, 5, look.background),
             rect(x + 2, y + 2, size - 4, size > 5 ? 5 : 3, look.color)
         ]),
+        `<g opacity="${look.marks ? 0.35 : 1}">`,
         ...doodle.stamps.map(
             stamp =>
                 `<path d="${path(stampOutlines(stamp), 'Z')}" fill="${look.color}" fill-rule="evenodd"/>`
@@ -1228,7 +1250,9 @@ export function doodleSvg(
         pen(doodle.squiggles, squiggleWidth(doodle.pen)),
         pen(doodle.lines, doodle.pen),
         ...circles(doodle.gaps, GAP, look.background),
-        ...circles(doodle.dots, DOT, look.color)
+        ...circles(doodle.dots, DOT, look.color),
+        '</g>',
+        ...(look.marks ? [marks(false), marks(true)] : [])
     ];
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${total} ${total}">${parts.join('')}</svg>`;
 }

@@ -414,6 +414,19 @@ describe('handwritten QR code', () => {
         expect(svg).toContain('fill="#ffeedd"');
         expect(svg).not.toContain('NaN');
     });
+
+    test('marks the squares scanners read, only when asked', () => {
+        const doodle = draw({ version: 6 });
+        const dots = doodle.modules.filter(({ dark }) => dark).map(({ middle }) => middle);
+        const bare = { ...doodle, lines: [], squiggles: [], stamps: [], gaps: [], dots };
+        expect(read(bare)).toBe(LINK);
+
+        const look = { border: 2, color: '#112233', background: '#ffeedd' };
+        const marks = doodleSvg(doodle, { ...look, marks: true }).match(/h3v3h-3z/g);
+        // All but three finders with their separators, and the alignment square.
+        expect(marks).toHaveLength(doodle.size ** 2 - 3 * 64 - 25);
+        expect(doodleSvg(doodle, look)).not.toContain('h3v3h-3z');
+    });
 });
 
 const paint = (isInk: (x: number, y: number) => boolean) => ({

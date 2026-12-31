@@ -2055,7 +2055,12 @@ button.badge {
     top: 1.4rem;
     align-self: start;
     display: grid;
+    grid-template-columns: 1fr 1fr;
     gap: 1rem;
+}
+
+.qr-handwritten .qr-side > :not(.button) {
+    grid-column: 1 / -1;
 }
 
 .qr-handwritten .qr-preview {
