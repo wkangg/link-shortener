@@ -1,17 +1,14 @@
 import type { Page } from './page.ts';
 import type { Point } from './trace.ts';
 
-/** What a letter may be drawn as, next to how it's written: where, how large, how slanted. */
 const SHIFTS_X = [0, -0.3, 0.3, -0.6, 0.6, -0.9, 0.9];
 const SHIFTS_Y = [0, -0.25, 0.25, -0.5, 0.5];
 /** Letters this tall may move that far, in modules. Smaller ones less, or lines fall apart. */
 const FREE_HEIGHT = 3;
-/** Distance between the points a letter is judged by. */
 const SPACING = 0.3;
 const WIDTHS = [1, 0.75, 1.25, 1.5];
 const HEIGHTS = [1, 0.85, 1.2];
 const SLANTS = [0, -0.25, 0.25];
-/** Cells of the grid that keeps letters apart, per module. */
 const FINE = 4;
 /** How far ink may reach into the quiet zone, in modules. */
 const OVERHANG = 0.3;
@@ -21,7 +18,6 @@ interface Shape {
     make: (point: Point) => Point;
 }
 
-/** Fewer points along a stroke, always with its ends. */
 function thinned(stroke: Point[]): Point[] {
     let [lx, ly] = [Infinity, Infinity];
     return stroke.filter(([x, y], i) => {
@@ -31,10 +27,7 @@ function thinned(stroke: Point[]): Point[] {
     });
 }
 
-/**
- * Finds a place and shape for each letter that suits the squares already decided, as someone
- * drawing over a printed code would. `known` has 1 for dark, 0 for light and -1 for either.
- */
+/** `known` has 1 for dark, 0 for light and -1 for either. */
 export function fitLetters(
     letters: Point[][][],
     known: Int8Array,

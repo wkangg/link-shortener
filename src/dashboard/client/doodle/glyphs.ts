@@ -147,7 +147,6 @@ export const SYMBOL_NAMES = Object.keys(SYMBOLS).filter((name): name is SymbolNa
     Object.hasOwn(SYMBOLS, name)
 );
 
-/** Catmull-Rom through the points, in steps of about `step`. */
 export function smooth(points: Point[], corners: boolean[], step: number): Point[] {
     const first = points[0];
     if (!first) return [];
@@ -198,7 +197,6 @@ export const symbolStrokes = (name: SymbolName): Point[][] => strokesOf(SYMBOLS[
 
 const right = (strokes: Point[][]) => Math.max(0, ...strokes.flat().map(([x]) => x));
 
-/** Width of an emoji in a word. */
 export const EMOJI_WIDTH = CAP * 1.15;
 
 interface Glyph {
@@ -206,7 +204,6 @@ interface Glyph {
     width: number;
 }
 
-/** A letter with its accents, or null when it can't be drawn. */
 function glyph(char: string): Glyph | null {
     const [base = '', ...marks] = char.normalize('NFD');
     const source = Object.hasOwn(LETTERS, base) ? LETTERS[base] : undefined;
@@ -236,7 +233,6 @@ export const isEmoji = (char: string) =>
 const segments = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 export const charsOf = (text: string) => [...segments.segment(text)].map(s => s.segment);
 
-/** Characters of `text` that can't be drawn, each once. */
 export function undrawable(text: string): string[] {
     return [...new Set(charsOf(text))].filter(char => {
         if (char.trim() === '') return false;
@@ -247,7 +243,6 @@ export function undrawable(text: string): string[] {
 
 export interface Word {
     strokes: Point[][];
-    /** Emoji in the word, by where their left edges are. */
     emoji: { char: string; x: number }[];
     width: number;
 }
@@ -276,13 +271,12 @@ export function widthOfWord(word: string, gap: number): number {
     return known.width + gap * Math.max(0, known.letters - 1);
 }
 
-/** Letters with nothing above the middle, and those of them with a tail. */
 const LOW = /^[acemnorsuvwxz]$/;
 const LOW_TAILED = /^[gpqy]$/;
 
 /**
- * Handwrites one word, with letters `gap` apart. Skips what can't be drawn. `isTall` draws small
- * letters nearly as high as capitals, for text so small that they would fill in.
+ * Skips what can't be drawn. `isTall` draws small letters nearly as high as capitals, for text so
+ * small that they would fill in.
  */
 export function writeWord(word: string, gap: number, isTall = false): Word {
     const strokes: Point[][] = [];

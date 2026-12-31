@@ -14,11 +14,9 @@ import type { Ecc } from './matrix.ts';
 import { capOf, letterGap, type Page, widestRun } from './page.ts';
 import type { Point } from './trace.ts';
 
-/** What covers dark squares that no word or larger symbol reaches. */
 export const LEFTOVERS = ['squiggles', 'drawings', 'dots', 'both'] as const;
 export type Leftovers = (typeof LEFTOVERS)[number];
 
-/** Lines sized to fill the whole code, or one block of words of the same size. */
 export const LAYOUTS = ['fill', 'block'] as const;
 export type Layout = (typeof LAYOUTS)[number];
 
@@ -28,7 +26,6 @@ export type LetterCase = (typeof LETTER_CASES)[number];
 export interface DoodleOptions {
     text: string;
     layout: Layout;
-    /** Whether words may be broken over two lines, which lets them be larger. */
     splitWords: boolean;
     /** Percent of the largest size that fits. */
     textSize: number;
@@ -36,7 +33,6 @@ export interface DoodleOptions {
     underline: boolean;
     /** Percent of the space left by `text` that symbols, small words and larger emoji may fill. */
     symbolAmount: number;
-    /** Drawn with the pen, like the letters. */
     symbols: SymbolName[];
     /** Emoji to draw from, and words to write small, such as "🍕 :3 wow". */
     typedSymbols: string;
@@ -75,7 +71,6 @@ export function randomFrom(seed: number): Random {
 export const pick = <T>(items: readonly T[], random: Random): T | undefined =>
     items[Math.floor(random() * items.length)];
 export const spread = (random: Random) => random() * 2 - 1;
-/** Words with at least one character there's handwriting for. */
 export const wordsOf = (text: string) => text.split(/\s+/).filter(word => widthOfWord(word, 0) > 0);
 
 export interface Placement {
@@ -83,15 +78,12 @@ export interface Placement {
     y: number;
     scale: number;
     angle: number;
-    /** How much wider than usual to draw the letters. */
     stretch?: number;
     /** Extra room between letters, in modules. */
     spacing?: number;
-    /** Whether to draw small letters nearly as high as capitals. */
     isTall?: boolean;
 }
 
-/** Writes a word on the page, turned around its middle. */
 export function placeWord(
     word: string,
     pen: number,
@@ -144,18 +136,15 @@ interface TextLine {
     words: string[];
     y: number;
     left: number;
-    /** Room left over once the words are written with ordinary spaces. */
     spare: number;
 }
 
-/** The smallest page a word fits on without being broken, in modules. */
 export function pageForWord(word: string, pen: number, layout: Layout = 'block'): number {
     const cap = layout === 'fill' ? capOf(smallestRows(pen), pen) : MIN_CAP;
     const scale = cap / CAP;
     return widthOfWord(word, letterGap(pen, scale)) * scale + 1;
 }
 
-/** Writes words along lines of one height, or null when they don't all fit. */
 function flow(
     page: Page,
     words: string[],
@@ -226,7 +215,6 @@ function flow(
     return lines;
 }
 
-/** Largest value in [low, high] that `fits`, or null when even `low` doesn't. */
 function largest(low: number, high: number, fits: (value: number) => boolean): number | null {
     if (!fits(low)) return null;
     let [good, bad] = [low, high];
@@ -255,11 +243,8 @@ export interface Writing {
     strokes: Point[][];
     stamps: Stamp[];
     dropped: string[];
-    /** Height of a capital, in modules. */
     cap: number;
-    /** Share of the page the words fill, when they're laid out to fill it. */
     filled?: number;
-    /** Rows left free below lines, for waves. */
     waves: number[];
 }
 
@@ -270,7 +255,6 @@ export const SMALLEST_SIZE = 21;
 const smallestRows = (pen: number) => Math.max(3, Math.round(pen * 5.2));
 const smallestLine = ({ size, pen }: Page) => (size === SMALLEST_SIZE ? 2 : smallestRows(pen));
 
-/** Writes the words over the whole page, or null when they don't all fit. */
 export function writeFilling(
     page: Page,
     words: string[],

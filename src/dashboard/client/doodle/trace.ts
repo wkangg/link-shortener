@@ -9,7 +9,6 @@ export interface Picture {
 
 const EDGE = 127.5;
 
-/** How far a point is from the line between two others. */
 function offLine([x, y]: Point, [ax, ay]: Point, [bx, by]: Point): number {
     const [dx, dy] = [bx - ax, by - ay];
     const length = dx * dx + dy * dy;
@@ -17,7 +16,6 @@ function offLine([x, y]: Point, [ax, ay]: Point, [bx, by]: Point): number {
     return Math.hypot(x - ax - t * dx, y - ay - t * dy);
 }
 
-/** Drops points that are within `tolerance` of a straight line between those kept. */
 export function simplify(points: Point[], tolerance: number): Point[] {
     const keep = new Set([0, points.length - 1]);
     const spans: [number, number][] = [[0, points.length - 1]];
@@ -37,7 +35,6 @@ export function simplify(points: Point[], tolerance: number): Point[] {
     return points.filter((_, i) => keep.has(i));
 }
 
-/** Closed outlines around the ink and around the holes in it, by marching squares. */
 export function outlines({ width, height, ink }: Picture): Point[][] {
     const at = (x: number, y: number) =>
         x < 0 || y < 0 || x >= width || y >= height ? 0 : (ink[y * width + x] ?? 0);
@@ -94,7 +91,6 @@ export function outlines({ width, height, ink }: Picture): Point[][] {
     return found;
 }
 
-/** Whether a point is inside a closed outline. */
 export function isInside([x, y]: Point, outline: Point[]): boolean {
     let inside = false;
     let [px, py] = outline.at(-1) ?? [0, 0];

@@ -44,7 +44,6 @@ const oneOf = <T>(all: readonly T[], value: T, other: T) => (all.includes(value)
 const within = (value: number, least: number, most: number) =>
     Math.min(most, Math.max(least, value));
 
-/** Remembered per browser; anything missing, or saved by another version, is the default. */
 export function savedDoodle(): DoodleOptions {
     try {
         const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, unknown>;

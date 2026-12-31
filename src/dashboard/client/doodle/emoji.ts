@@ -5,7 +5,6 @@ import { charsOf, isEmoji } from './glyphs.ts';
 import { outlines } from './trace.ts';
 
 const FAMILY = 'Noto Emoji Variable';
-/** Pixels each emoji is traced at. */
 const SIDE = 160;
 const FONT_SIZE = 120;
 

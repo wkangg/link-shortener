@@ -2,19 +2,15 @@ import { CAP, charsOf, isEmoji, widthOfWord } from './glyphs.ts';
 import { capOf, letterGap, type Page, widestRun } from './page.ts';
 
 interface Line {
-    /** Which letters are on it. */
     from: number;
     to: number;
-    /** Top of the capitals. */
     y: number;
     left: number;
     room: number;
     cap: number;
-    /** Width of the words with ordinary letters and spaces. */
     width: number;
 }
 
-/** Widest that letters are stretched to fill a line. */
 export const MAX_STRETCH = 1.25;
 /** What breaking a word has to win back, in squares filled. */
 const SPLIT_COST = 8;
@@ -30,19 +26,16 @@ interface Plan {
     rows: number;
 }
 
-/** Whether any letter has a tail below the line, accented or not. */
 export const hangs = (text: string) => /[gjpqy,;Q]/.test(text.normalize('NFD'));
-/** Whether any capital has an accent, which goes above the line. */
 export const rises = (text: string) => /\p{Lu}\p{M}/u.test(text.normalize('NFD'));
-/** How far up those accents reach, in capitals. */
+/** How far accents reach above a capital, in capital heights. */
 export const RISE = 0.3;
-/** How far down those reach, in capitals. */
+/** How far down tails reach from the top of a capital, in capital heights. */
 export const TAIL = 1.38;
 
 /**
- * Fits words to the whole page, each line as large as its words allow. Lines are a whole number
- * of rows tall with a row left free below each, where a wave can cover what's dark.
- * Null when they don't all fit.
+ * Lines are a whole number of rows tall with a row left free below each, where a wave can cover
+ * what's dark. Null when they don't all fit.
  */
 export function fillPage(
     page: Page,
@@ -86,7 +79,6 @@ export function fillPage(
         const consider = (option: Plan) => {
             if (!best || option.score > best.score) best = option;
         };
-        // Below what's in the way, such as a corner square.
         const lower = top + 1 < size ? plan(from, top + 1) : null;
         if (lower) consider({ ...lower });
         for (let rows = smallest; rows <= tallest && top + rows * depth <= size; rows++) {

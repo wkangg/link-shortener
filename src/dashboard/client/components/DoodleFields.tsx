@@ -5,7 +5,6 @@ import { MAX_TEXT, MAX_TYPED } from '../doodle/saved.ts';
 interface DoodleFieldsProps {
     options: DoodleOptions;
     dropped: string[];
-    /** Whether emoji are left out because their font didn't load. */
     lacksEmoji: boolean;
     /** Squares along each side of the code as drawn, 0 until it is. */
     size: number;

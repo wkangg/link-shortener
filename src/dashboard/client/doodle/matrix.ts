@@ -57,7 +57,6 @@ const COMPACT = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:';
 
 export const isCompact = (text: string) => [...text].every(char => COMPACT.includes(char));
 
-/** Bits a scanner reads: mode, length, the text, then the terminator that ends it. */
 function messageBits(text: string, version: number): number[] {
     const bits: number[] = [];
     const push = (value: number, length: number) => {
@@ -82,11 +81,9 @@ function messageBits(text: string, version: number): number[] {
     return bits;
 }
 
-/** How many choices are tried together with each other one. */
 const PAIRED = 40;
 
 interface Block {
-    /** Module index of each row. */
     modules: number[];
     /** One row per module: which free bits it's the XOR of. */
     rows: Uint32Array;
@@ -107,7 +104,6 @@ export class OpenCode {
     /** Codeword of each module, or -1 outside the data. */
     readonly codeword: Int16Array;
     readonly codewordBlock: number[] = [];
-    /** Wrong codewords a scanner can repair in each block. */
     readonly repairable: number;
     /** How many modules can still be chosen. The rest of the free ones follow from those. */
     choices = 0;
@@ -175,7 +171,6 @@ export class OpenCode {
         }
     }
 
-    /** A copy to try something on. */
     clone(): OpenCode {
         const copy = Object.create(OpenCode.prototype) as {
             -readonly [K in keyof OpenCode]: OpenCode[K];
@@ -255,7 +250,6 @@ export class OpenCode {
             choices.push({ row: start / words, word, bit });
         }
 
-        // The modules each choice flips, and what flipping each of those would add.
         const flips = choices.map(({ word, bit }) =>
             modules.flatMap((_, row) => ((rows[row * words + word] ?? 0) & bit ? [row] : []))
         );
@@ -269,7 +263,6 @@ export class OpenCode {
                 adds[row] = -(adds[row] ?? 0);
             }
         };
-        // All as wanted, which leaves only the squares that follow from them to improve.
         for (const [choice, { row }] of choices.entries()) if ((adds[row] ?? 0) < 0) flip(choice);
         const total = (choice: number) =>
             (flips[choice] ?? []).reduce((sum, row) => sum + (adds[row] ?? 0), 0);
@@ -308,7 +301,6 @@ export class OpenCode {
         return this.blocks[this.codewordBlock[this.codeword[module] ?? -1] ?? -1];
     }
 
-    /** Data modules in the zigzag order their bits are drawn in. */
     private dataPath(): number[] {
         const { size } = this;
         const path: number[] = [];
@@ -355,7 +347,6 @@ export class OpenCode {
         });
         const rows = new Uint32Array(modules.length * words);
 
-        // Adds data bit `bit` to a row: as itself while free, or as its value when known.
         const add = (row: number, bit: number) => {
             const module = modules[row] ?? 0;
             const word = row * words + (bit >>> 5);
@@ -382,7 +373,6 @@ export class OpenCode {
     }
 }
 
-/** The smallest version that holds the text, or null when even the largest doesn't. */
 export function smallestVersion(text: string, ecc: Ecc): number | null {
     try {
         return encode(text, { ecc, boostEcc: false, maxVersion: MAX_DOODLE_VERSION }).version;

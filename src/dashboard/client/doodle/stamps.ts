@@ -4,7 +4,6 @@ import { pick, type Random, randomFrom } from './layout.ts';
 import type { OpenCode } from './matrix.ts';
 import { outlines, type Point } from './trace.ts';
 
-/** Pixels each symbol is traced at. */
 const SIDE = 100;
 const UNIT = SIDE / (CAP + 4);
 /** Half the pen's width, in the units symbols are drawn in: thick enough to print small. */
@@ -25,7 +24,6 @@ const TINY = new Set<string>([...FILLED, 'cat', 'house', 'flower']);
 
 const symbolArts = new Map<SymbolName, Art | null>();
 
-/** A symbol as art, to stamp small instead of drawing it with the pen. */
 export function symbolArt(name: SymbolName): Art | null {
     let art = symbolArts.get(name);
     if (art !== undefined) return art;
@@ -50,30 +48,25 @@ interface Cell {
     ink: number;
 }
 
-/** An emoji at one size, turn and offset within a square, to try all over the page. */
 interface Template {
     stamp: Stamp;
     cells: Cell[];
-    /** About how many cells a scanner will get wrong. */
     risk: number;
 }
 
 // Sizes in modules. The first ones may use up free squares; the rest have to match the code.
 const LARGE = [7.6, 6.6, 5.6, 4.8];
 const MATCHED = [6.4, 5.4, 4.6, 3.9, 3.3, 2.9, 2.6, 2.3, 2, 1.8, 1.6];
-/** The largest that may replace dots when there's no room for more emoji. */
 const SMALL = 3.9;
 /** Below this, an emoji's details are too fine to print, and its outer shape works better. */
 const SOLID_BELOW = 2.2;
-/** Ways to size, turn and shift each emoji that are looked at, and how many get tried. */
 const VARIANTS = 90;
 const TRIED = 12;
-/** Lighter than `LIGHT`: a thin line through a square's middle can fool a scanner, and many small emoji add up. */
+/** Below `LIGHT`, as a thin line through a square's middle can fool scanners, and small emoji add up. */
 const FAINT = 0.15;
 const FREE = 2;
 const EITHER = 3;
 
-/** How likely a scanner is to get a square wrong that's meant to be what its ink is closest to. */
 const riskOf = (ink: number) => (ink >= LIGHT && ink <= DARK ? 0.6 - Math.abs(ink - 0.5) : 0);
 const totalRisk = (cells: { ink: number }[]) =>
     cells.reduce((sum, { ink }) => sum + riskOf(ink), 0);
@@ -92,7 +85,6 @@ function cellsOf(stamp: Stamp, reliability: number): Cell[] {
     return cells.toSorted((a, b) => b.ink - a.ink);
 }
 
-/** The modules some stamps cover, and how dark each comes out. */
 export function placeStamps(
     stamps: Stamp[],
     size: number,
@@ -108,7 +100,6 @@ export function placeStamps(
 /** Of the mistakes a block can correct, the share emoji may make. The rest is for the camera's. */
 export const MOST_RISK = 0.5;
 
-/** How much of any block's error correction the squares stamps get wrong will need, 1 for all. */
 export function correctionFor(stamps: Stamp[], code: OpenCode, reliability: number): number {
     const inks = new Map<number, number>();
     for (const { module, ink } of placeStamps(stamps, code.size, reliability)) {
@@ -131,7 +122,6 @@ export function correctionFor(stamps: Stamp[], code: OpenCode, reliability: numb
     return Math.max(0, ...wrong.values()) / code.repairable;
 }
 
-/** Symbols that can cover just one square, each placed so it does that best at 0.5,0.5. */
 export function tinyStamps(arts: Art[], reliability: number): Stamp[] {
     const clear = arts.filter(({ char }) => TINY.has(char) || isEmoji(char));
     return (clear.length > 0 ? clear : arts).flatMap(art => {
@@ -156,7 +146,6 @@ export function tinyStamp(tiny: Stamp[], [x, y]: Point, random: Random): Stamp |
 
 const templates = new WeakMap<Art, Map<string, Template[]>>();
 
-/** The ways to draw an emoji that a scanner gets the fewest squares wrong of. */
 function templatesOf(art: Art, side: number, reliability: number): Template[] {
     const known = templates.get(art) ?? new Map<string, Template[]>();
     templates.set(art, known);
@@ -184,10 +173,8 @@ function templatesOf(art: Art, side: number, reliability: number): Template[] {
     return best;
 }
 
-/** The closest to `value` that's this far into a square. */
 const nearest = (value: number, fraction: number) => Math.round(value - fraction) + fraction;
 
-/** Shifts a stamp a little, to where a scanner gets the fewest squares wrong. */
 export function steady(stamp: Stamp, reliability: number, random: Random): Stamp {
     const side = Math.round(stamp.size * 4) / 4;
     const found = pick(templatesOf(stamp.art, side, reliability).slice(0, 2), random)?.stamp;
@@ -209,8 +196,8 @@ const stampAt = ({ template: { stamp }, x, y }: Found): Stamp => ({
 });
 
 /**
- * Covers the squares around the words with emoji. Large ones come first and use up free bits
- * of the returned `code`. Call `fill` with it once no bits are free, for the ones that happen to match.
+ * Large ones use up free bits of the returned `code`. Call `fill` with it once no bits are free,
+ * for the small ones that happen to match.
  */
 export function* fitStamps(
     start: OpenCode,
@@ -228,12 +215,9 @@ export function* fitStamps(
         /** Squares that may come out either way. */
         given: Set<number>;
         area: number;
-        /** Emoji already on the page, which use up error correction too. */
         written: Stamp[];
         reliability: number;
-        /** Whether small ones may go beyond `area`, in place of dots. */
         replaceDots: boolean;
-        /** Smallest to use, in modules. */
         smallest: number;
         random: Random;
     }
@@ -247,7 +231,6 @@ export function* fitStamps(
     let code = start;
     let room = area;
 
-    /** Places a template matches with up to `allowed` squares wrong, best first. */
     const search = (tries: Template[], allowed: number, light: number): Found[] => {
         const state = code.value.map((value, module) =>
             given.has(module) ? EITHER : code.isFree(module) ? FREE : value
@@ -296,7 +279,6 @@ export function* fitStamps(
         room -= cells.length;
     };
 
-    /** Sets the squares under a symbol, and counts those that turn out the wrong way. */
     const claim = ({ template: { cells }, x, y }: Found) => {
         const trial = code.clone();
         let wrong = 0;

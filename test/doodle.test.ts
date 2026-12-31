@@ -43,7 +43,6 @@ function draw(options: Partial<DoodleOptions> = {}, link = LINK): Doodle {
 
 const BORDER = 4;
 
-/** A black and white bitmap of a code, quiet zone included, for a real decoder to read. */
 class Bitmap {
     private readonly side: number;
     private readonly pixels: Uint8ClampedArray;
@@ -56,7 +55,6 @@ class Bitmap {
         this.pixels = new Uint8ClampedArray(this.side ** 2 * 4).fill(255);
     }
 
-    /** Fills the pixels whose middles are within `reach` of a point, all in modules. */
     fill(
         x: number,
         y: number,
@@ -74,7 +72,6 @@ class Bitmap {
         }
     }
 
-    /** Fills outlines even-odd, so one inside another is a hole. */
     fillInside(shapes: Point[][]) {
         const { side, scale, pixels } = this;
         const [xs, ys] = [shapes.flat().map(([x]) => x), shapes.flat().map(([, y]) => y)];
@@ -120,7 +117,6 @@ function read(doodle: Doodle): string | undefined {
     return bitmap.decode();
 }
 
-/** Counts drawn letters, given that an l is one stroke. */
 function countLetters(options: Partial<DoodleOptions>): number {
     return draw({ symbolAmount: 0, ...options }).lines.length;
 }
@@ -373,7 +369,6 @@ describe('handwritten QR code', () => {
             const middles = lines.map(
                 line => line.reduce((sum, [, y]) => sum + y, 0) / line.length
             );
-            // Letters on one line differ by less than the height of one.
             expect(Math.max(...middles) - Math.min(...middles)).toBeLessThan(6);
         }
     );

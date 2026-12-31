@@ -35,20 +35,14 @@ export interface Doodle {
     size: number;
     version: number;
     pen: number;
-    /** Middles of the pen strokes that make up the words. */
     lines: Point[][];
-    /** Middles of thinner strokes, each joining a few dark squares. */
     squiggles: Point[][];
     stamps: Stamp[];
-    /** Middles of dark squares covered with a dot. */
     dots: Point[];
-    /** Where ink has to be rubbed out for a square to read as light. */
     gaps: Point[];
-    /** Top left corners of the finder and alignment squares, with their sizes. */
     squares: { x: number; y: number; size: number }[];
     /** Largest share of any block's error correction the drawing uses, 0 to 1. */
     used: number;
-    /** Words there was no room for, the small ones and emoji included. */
     dropped: string[];
 }
 
@@ -70,29 +64,22 @@ const DOT = 0.36;
 /** Thinner than all but the thinnest words, so those stand out, but wide enough to read as dark. */
 export const squiggleWidth = (pen: number) => Math.min(pen * 1.15, Math.max(0.58, pen * 0.75));
 const GAP = 0.26;
-/** Orders of the free squares to settle a code from. */
 const SETTLINGS = 10;
-/** Cost of each square among the words that can't be kept clear. */
 const CLUTTER = 0.4;
 /** Cost of a word left out: more than anything else could be worth. */
 const DROPPED = 1000;
 /** Cost of emoji that need all of the error correction: it wouldn't scan, which is worst of all. */
 const UNREADABLE = 1_000_000;
-/** Drawings to finish in search of one without holes. */
 const FINISHED = 3;
 /** Cost of each row, when the words fill the page: they only stand out on a small one. */
 const ROW = 3;
-/** Drawings to measure for how bent their letters are. */
 const BENT_TRIED = 16;
 /** A letter bent by less than this share of its height still looks right. */
 const BENT_FINE = 0.03;
 const BENT_COST = 20_000;
-/** Cost of a hole that has to be cut in a letter. */
 const HOLE = 25;
-/** How much filling the page counts, next to the size of the letters. */
 const FILLED = 0.3;
 
-/** Calls back for every module whose middle is within `reach` of a point. */
 function eachNear(
     x: number,
     y: number,
@@ -141,7 +128,6 @@ const boxOf = (stroke: Point[]) => {
     return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] as const;
 };
 
-/** Groups consecutive strokes whose boxes overlap: the parts of one letter. */
 function groupStrokes(strokes: Point[][]): Point[][][] {
     const groups: Point[][][] = [];
     for (const stroke of strokes) {
@@ -162,7 +148,6 @@ function groupStrokes(strokes: Point[][]): Point[][][] {
     return groups;
 }
 
-/** Moves each letter a little, to where it needs the least bending. */
 function nudgeLetters(letters: Point[][][], code: OpenCode, page: Page): Point[][][] {
     return letters.map(letter => {
         const points = letter.flat();
@@ -193,7 +178,6 @@ function nudgeLetters(letters: Point[][][], code: OpenCode, page: Page): Point[]
     });
 }
 
-/** Bends the strokes through dark squares and around light ones, keeping them smooth. */
 function bend(strokes: Point[][], code: OpenCode, page: Page, given: Set<number>): Point[][] {
     const { size } = code;
     const home = strokes.flat();
@@ -248,7 +232,6 @@ function bend(strokes: Point[][], code: OpenCode, page: Page, given: Set<number>
             });
         }
     }
-    // Evens out what the last round left jagged.
     for (let i = 0; i < 2; i++) {
         const before = new Float32Array(move);
         for (let j = 1; j + 1 < n; j++) {
@@ -273,10 +256,8 @@ function bend(strokes: Point[][], code: OpenCode, page: Page, given: Set<number>
 const clearOf = (pen: number) => pen / 2 + 0.06;
 /** The widest pen that fits between light squares two apart, with room to curve. */
 const PASSING = 0.7;
-/** Points on each side that follow along when a stroke moves aside. */
 const FOLLOWING = 5;
 
-/** Curves strokes around the light squares they still cross, so that no hole has to be cut. */
 function dodge(strokes: Point[][], code: OpenCode, page: Page, given: Set<number>): Point[][] {
     const { size } = code;
     const target = clearOf(page.pen) + 0.04;
@@ -344,7 +325,6 @@ function squaresOf(code: OpenCode): Doodle['squares'] {
     return squares;
 }
 
-/** Part of the code to keep the words in: how far from its left, right and top edges. */
 interface Area {
     left: number;
     right: number;
@@ -362,15 +342,11 @@ const AREAS: Area[] = [
     { left: 5, right: 5, top: 8 }
 ];
 
-/** Cost of letters that suit the decided squares badly, on the smallest code. */
 const MISFIT = 4;
-/** How much thinner the pen is on the smallest code. */
 const THIN = 0.6;
 
-/** The words fill the page, instead of keeping to one block. */
 const WHOLE: Area = { left: 0, right: 0, top: 0 };
 
-/** A pen, and how close to dark and light squares it should pass. */
 const reachOf = (pen: number, reliability: number) => ({
     pen,
     inside: Math.max(0.05, pen / 2 - 0.2),
@@ -396,7 +372,6 @@ function pageFor(code: OpenCode, options: DoodleOptions, area?: Area): Page {
     };
 }
 
-/** Marks the squares between letters, words and lines, and those right beside them. */
 function blockOf(text: Writing, size: number): Uint8Array {
     const points = text.strokes.flat();
     for (const { x, y, size: side } of text.stamps) {
@@ -416,7 +391,6 @@ function blockOf(text: Writing, size: number): Uint8Array {
     return block;
 }
 
-/** Free squares to keep for each emoji or word typed for the gaps. */
 const EXTRA_ROOM = 45;
 
 interface Draft {
@@ -424,18 +398,14 @@ interface Draft {
     page: Page;
     text: Writing;
     ink: InkMap;
-    /** Squares among the words, which look best clear. */
     block: Uint8Array;
     random: Random;
-    /** Lower is neater. */
     cost: number;
-    /** Whether error correction can make up for its emoji. */
     scans: boolean;
     /** Whether it breaks a word that a larger code has room for, though splitting is off. */
     breaks: boolean;
 }
 
-/** Writes the words, and spends free bits on the squares under and right beside them. */
 function draft(
     link: string,
     options: DoodleOptions,
@@ -537,7 +507,6 @@ interface Drawing {
     stamps: Stamp[];
 }
 
-/** Sizes of symbols, in modules. */
 const SYMBOL_SIZES = [6.5, 5.5, 4.8];
 
 function placeSymbol(name: SymbolName, { x, y, scale, angle }: Placement): Drawing {
@@ -553,10 +522,7 @@ function placeSymbol(name: SymbolName, { x, y, scale, angle }: Placement): Drawi
     };
 }
 
-/**
- * Draws something with the pen where it needs the fewest squares changed, and spends free bits
- * on it. Returns how many squares it took, 0 when it fits nowhere.
- */
+/** Returns how many squares it took, 0 when it fits nowhere. */
 function addDrawing(
     from: Draft,
     taken: Uint8Array,
@@ -570,7 +536,6 @@ function addDrawing(
     }: {
         cap: number;
         room: number;
-        /** Largest share of its squares that may be the wrong way round. */
         misfit: number;
         reliability: number;
         make: (at: Placement) => Drawing;
@@ -641,7 +606,6 @@ function addDrawing(
     return best.cells.length;
 }
 
-/** Draws the chosen symbols, each once before any repeats. */
 function* addSymbols(
     from: Draft,
     names: SymbolName[],
@@ -744,7 +708,6 @@ function giveUp(
     );
 }
 
-/** Share of the error correction to draw with. */
 function slackOf(text: Writing, options: DoodleOptions): number {
     // Emoji need all of it for their own mistakes.
     const hasEmoji =
@@ -770,7 +733,6 @@ function givenIn({ code, page, text, ink }: Draft, options: DoodleOptions): Set<
     );
 }
 
-/** How far each letter is bent out of shape, as a share of its height. */
 export function bentLetters(letters: Point[][][], bent: Point[][], height: number): number[] {
     let index = 0;
     return letters.map(letter => {
@@ -790,7 +752,6 @@ export function bentLetters(letters: Point[][][], bent: Point[][], height: numbe
     });
 }
 
-/** How many light squares the ink covers, which would each need a hole cut in a letter. */
 const holesIn = (ink: InkMap, code: OpenCode, page: Page, ignored: Set<number>) =>
     code.value.reduce(
         (sum, dark, module) =>
@@ -805,7 +766,6 @@ const holesIn = (ink: InkMap, code: OpenCode, page: Page, ignored: Set<number>) 
         0
     );
 
-/** What a drawing's letters would cost for being out of shape, the worst ones above all. */
 function bentCost(from: Draft, options: DoodleOptions): number {
     const { code, page, text } = from;
     const letters = nudgeLetters(groupStrokes(text.strokes), code, page);
@@ -833,7 +793,6 @@ function* finish(
     const { size } = page;
     const { types } = from.code;
     const near = page.pen / 2 + 0.42;
-    // Squares that no symbol may use: corner squares, words, and in time other symbols.
     const taken = Uint8Array.from(types, (type, module) =>
         Number(type === 2 || type === 4 || (ink.distance[module] ?? 9) < near)
     );
@@ -1035,10 +994,7 @@ function versionForWords({ text, layout, letterCase, pen }: DoodleOptions): numb
     return Math.max(1, ...versions.filter(version => version <= MAX_WORD_VERSION));
 }
 
-/**
- * Tries out sizes, places for the words and masks, then finishes the neatest. It's a
- * generator so the page can respond, or give up, in between.
- */
+/** A generator, so the page can respond or give up in between. */
 export function* doodles(link: string, options: DoodleOptions): Generator<undefined, Doodle> {
     const hasEmoji =
         isEmoji(options.text) || (options.symbolAmount > 0 && isEmoji(options.typedSymbols));

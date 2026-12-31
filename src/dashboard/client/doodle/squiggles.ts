@@ -6,10 +6,6 @@ const STEPS = [-1, 0, 1].flatMap(dy => [-1, 0, 1].map(dx => ({ dx, dy })));
 /** Longer ones look like a maze. */
 const LONGEST = 7;
 
-/**
- * Joins squares that touch into short strokes, which looks calmer than a mark on each.
- * Returns the strokes, and the squares that touch no other.
- */
 export function squiggles(
     squares: Iterable<number>,
     size: number,
@@ -55,10 +51,6 @@ export function squiggles(
 /** Light squares in a row that a wave goes around. More, and it stops. */
 const DODGED = 2;
 
-/**
- * Joins the dark squares along some rows into waves, which swerve around the light ones between
- * them. Returns those and the squares they cover.
- */
 export function waves(
     squares: number[],
     rows: number[],

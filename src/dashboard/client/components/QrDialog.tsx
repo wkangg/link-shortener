@@ -54,19 +54,16 @@ const PNG_SIZES = [256, 512, 1024, 2048];
 /** Smaller than this, a scanner can't tell the squares under handwriting apart. */
 const PIXELS_PER_SQUARE = 6;
 
-/** How long typing or dragging has to pause before a redraw starts. */
 const REDRAW_DELAY_MS = 150;
 
 interface Drawn {
     doodle: Doodle | null;
     error: string | null;
     lacksEmoji: boolean;
-    /** What it was drawn from, to tell when it's out of date. */
     link: string;
     options: DoodleOptions;
 }
 
-/** Draws in the background, a step at a time. Keeps the last drawing until the next is ready. */
 function useDoodle(link: string, options: DoodleOptions, enabled: boolean) {
     const [drawn, setDrawn] = useState<Drawn | null>(null);
     useEffect(() => {

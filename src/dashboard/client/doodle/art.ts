@@ -3,7 +3,6 @@ import { isInside, type Point, simplify } from './trace.ts';
 /** Drawn filled in at any size: the font only outlines them. */
 const FILLED = /[❤♥♡🖤🤍🤎💙💚💛🧡💜🩷🩵🩶⭐🌟✨⚡☁🌙🎵]/u;
 
-/** Squares a side of the grids that ink is looked up in. */
 const GRID = 64;
 
 interface Shape {
@@ -15,7 +14,6 @@ interface Shape {
 export interface Art {
     char: string;
     full: Shape;
-    /** Only its outer edge, filled: what's left to recognize at the size of one square. */
     solid: Shape;
 }
 
@@ -38,7 +36,6 @@ const range = (values: number[]) => {
     return { middle: (low + high) / 2, length: high - low };
 };
 
-/** Makes art of outlines at any scale, or null when there are none. */
 export function artOf(char: string, outlines: Point[][]): Art | null {
     const points = outlines.flat();
     if (points.length === 0) return null;
@@ -64,7 +61,6 @@ const known = new Map<string, Art | null>();
 export const plain = (char: string) => char.replaceAll(/\p{Emoji_Modifier}|\uFE0F/gu, '');
 
 export const keepArt = (char: string, art: Art | null) => known.set(plain(char), art);
-/** Undefined until it has been looked for. */
 export const getArt = (char: string) => known.get(plain(char));
 
 /** Where and how an emoji is drawn: its middle, longer side in modules, and turn in radians. */
