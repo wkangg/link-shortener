@@ -125,6 +125,10 @@ export function QrDialog({ shortUrl, slug, onClose }: QrDialogProps) {
     };
     const copyPng = async () => {
         if (!svg) return;
+        // Browsers leave the clipboard out on plain http.
+        if (!isSecureContext) {
+            throw new Error('Copying only works over https. Download the PNG instead.');
+        }
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob(svg, size) })]);
         toast.show('QR code copied');
     };
