@@ -102,7 +102,10 @@ class InkMap {
     readonly distance: Float32Array;
     readonly nearest: Int32Array;
 
-    constructor(readonly size: number) {
+    constructor(
+        readonly size: number,
+        private readonly reach = REACH
+    ) {
         this.distance = new Float32Array(size * size).fill(Infinity);
         this.nearest = new Int32Array(size * size).fill(-1);
     }
@@ -114,11 +117,28 @@ class InkMap {
     }
 
     add(x: number, y: number, id = -1) {
-        eachNear(x, y, this.size, REACH, (module, distance) => {
-            if (distance >= (this.distance[module] ?? 0)) return;
-            this.distance[module] = distance;
-            this.nearest[module] = id;
-        });
+        // eachNear without the callback, which takes most of the time here.
+        const { size, reach, distance, nearest } = this;
+        const right = Math.min(size - 1, x - 0.5 + reach);
+        const bottom = Math.min(size - 1, y - 0.5 + reach);
+        const left = Math.max(0, Math.ceil(x - 0.5 - reach));
+        for (let my = Math.max(0, Math.ceil(y - 0.5 - reach)); my <= bottom; my++) {
+            const down = (my + 0.5 - y) ** 2;
+            for (let mx = left; mx <= right; mx++) {
+                const square = (mx + 0.5 - x) ** 2 + down;
+                if (square > reach * reach) continue;
+                const module = my * size + mx;
+                const away = Math.sqrt(square);
+                if (away >= (distance[module] ?? 0)) continue;
+                distance[module] = away;
+                nearest[module] = id;
+            }
+        }
+    }
+
+    clear() {
+        this.distance.fill(Infinity);
+        this.nearest.fill(-1);
     }
 }
 
@@ -148,20 +168,25 @@ function groupStrokes(strokes: Point[][]): Point[][][] {
 }
 
 function nudgeLetters(letters: Point[][][], code: OpenCode, page: Page): Point[][][] {
+    const nearest = new Float64Array(page.size ** 2).fill(Infinity);
     return letters.map(letter => {
         const points = letter.flat();
         let best: Point = [0, 0];
         let least = Infinity;
         for (let dy = -0.45; dy < 0.5; dy += 0.15) {
             for (let dx = -0.45; dx < 0.5; dx += 0.15) {
-                const near = new Map<number, number>();
+                const near: number[] = [];
                 for (const [x, y] of points) {
                     eachNear(x + dx, y + dy, page.size, 1, (module, distance) => {
-                        if (distance < (near.get(module) ?? Infinity)) near.set(module, distance);
+                        const least = nearest[module] ?? 0;
+                        if (least === Infinity) near.push(module);
+                        if (distance < least) nearest[module] = distance;
                     });
                 }
                 let cost = Math.hypot(dx, dy) * 0.12;
-                for (const [module, distance] of near) {
+                for (const module of near) {
+                    const distance = nearest[module] ?? 0;
+                    nearest[module] = Infinity;
                     if (page.blocked[module] && distance < page.pen / 2 + 0.4) cost += 1;
                     else if (code.value[module] === 0) {
                         cost += Math.max(0, page.outside - distance) ** 2;
@@ -179,23 +204,35 @@ function nudgeLetters(letters: Point[][][], code: OpenCode, page: Page): Point[]
 
 function bend(strokes: Point[][], code: OpenCode, page: Page, given: Set<number>): Point[][] {
     const { size } = code;
-    const home = strokes.flat();
-    const n = home.length;
+    const points = strokes.flat();
+    const n = points.length;
+    const home = Float64Array.from({ length: n * 2 }, (_, i) => points[i >> 1]?.[i & 1] ?? 0);
     let move = new Float32Array(n * 2);
-    const at = (i: number, axis: 0 | 1) => (home[i]?.[axis] ?? 0) + limit(move[i * 2 + axis] ?? 0);
+    let next = new Float32Array(n * 2);
+    const at = (i: number, axis: 0 | 1) =>
+        (home[i * 2 + axis] ?? 0) + limit(move[i * 2 + axis] ?? 0);
     const nudge = (i: number, dx: number, dy: number) => {
         move[i * 2] = (move[i * 2] ?? 0) + dx;
         move[i * 2 + 1] = (move[i * 2 + 1] ?? 0) + dy;
     };
-    const strokeAt = strokes.flatMap((stroke, s) => stroke.map(() => s));
+    const strokeAt = Int32Array.from(strokes.flatMap((stroke, s) => stroke.map(() => s)));
+    const pulls: number[] = [];
+    const isLight = new Uint8Array(size * size);
+    code.value.forEach((value, module) => {
+        if (given.has(module)) return;
+        if (value !== 1) isLight[module] = 1;
+        else if (!page.blocked[module]) pulls.push(module);
+    });
+    // A little past PULL, as distances are rounded.
+    const ink = new InkMap(size, PULL + 0.01);
+    const { outside } = page;
 
     for (let round = 0; round < 45; round++) {
         // Neighbours share each push, which keeps a bend round instead of a spike.
-        const next = new Float32Array(move);
         for (let i = 0; i < n; i++) {
             const before = strokeAt[i - 1] === strokeAt[i] ? i - 1 : i;
             const after = strokeAt[i + 1] === strokeAt[i] ? i + 1 : i;
-            for (const axis of [0, 1]) {
+            for (let axis = 0; axis < 2; axis++) {
                 const sum =
                     (move[before * 2 + axis] ?? 0) +
                     (move[i * 2 + axis] ?? 0) +
@@ -203,14 +240,13 @@ function bend(strokes: Point[][], code: OpenCode, page: Page, given: Set<number>
                 next[i * 2 + axis] = (sum / 3) * 0.985;
             }
         }
-        move = next;
+        [move, next] = [next, move];
 
-        const ink = new InkMap(size);
+        ink.clear();
         for (let i = 0; i < n; i++) ink.add(at(i, 0), at(i, 1), i);
-        for (let module = 0; module < size * size; module++) {
+        for (const module of pulls) {
             const distance = ink.distance[module] ?? Infinity;
             const i = ink.nearest[module] ?? -1;
-            if (code.value[module] !== 1 || page.blocked[module] || given.has(module)) continue;
             if (i < 0 || distance <= page.inside || distance > PULL) continue;
             const pull = ((distance - page.inside) / distance) * 0.8;
             const dx = ((module % size) + 0.5 - at(i, 0)) * pull;
@@ -223,12 +259,19 @@ function bend(strokes: Point[][], code: OpenCode, page: Page, given: Set<number>
         }
         for (let i = 0; i < n; i++) {
             const [x, y] = [at(i, 0), at(i, 1)];
-            eachNear(x, y, size, page.outside, (module, distance) => {
-                if (code.value[module] === 1 || given.has(module)) return;
-                const push = ((page.outside - distance) / Math.max(0.01, distance)) * 0.5;
-                const [mx, my] = [(module % size) + 0.5, Math.floor(module / size) + 0.5];
-                nudge(i, (x - mx) * push, (y - my) * push);
-            });
+            const right = Math.min(size - 1, x - 0.5 + outside);
+            const bottom = Math.min(size - 1, y - 0.5 + outside);
+            for (let my = Math.max(0, Math.ceil(y - 0.5 - outside)); my <= bottom; my++) {
+                for (let mx = Math.max(0, Math.ceil(x - 0.5 - outside)); mx <= right; mx++) {
+                    if (!isLight[my * size + mx]) continue;
+                    const [dx, dy] = [x - (mx + 0.5), y - (my + 0.5)];
+                    const square = dx * dx + dy * dy;
+                    if (square > outside * outside) continue;
+                    const distance = Math.sqrt(square);
+                    const push = ((outside - distance) / Math.max(0.01, distance)) * 0.5;
+                    nudge(i, dx * push, dy * push);
+                }
+            }
         }
     }
     for (let i = 0; i < 2; i++) {
@@ -576,6 +619,8 @@ function addDrawing(
     );
     let best: { drawing: Drawing; cells: { module: number; dark: boolean }[] } | null = null;
     let least = Infinity;
+    const inked = new InkMap(size);
+    const near = page.outside + 0.3;
     for (let attempt = 0; attempt < 200; attempt++) {
         const drawing = make({
             x: random() * size,
@@ -590,27 +635,46 @@ function addDrawing(
         if (points.some(([x, y]) => x < 0.4 || y < 0.4 || x > size - 0.4 || y > size - 0.4)) {
             continue;
         }
+        // Most land on something: a look at the squares they pass through is enough to tell.
+        const isHit = drawing.strokes.some(stroke =>
+            stroke.some(([x, y]) => {
+                const [mx, my] = [Math.floor(x), Math.floor(y)];
+                const module = my * size + mx;
+                if (!taken[module] && !page.blocked[module]) return false;
+                return (mx + 0.5 - x) ** 2 + (my + 0.5 - y) ** 2 < (near - 0.01) ** 2;
+            })
+        );
+        if (isHit) continue;
         const [left, top, right, bottom] = boxOf(points);
         const stamped = new Map(
             placeStamps(drawing.stamps, size, reliability).map(({ module, ink }) => [module, ink])
         );
         const cells: { module: number; dark: boolean }[] = [];
         let cost = 0;
-        InkMap.of(drawing.strokes, size).distance.forEach((distance, module) => {
-            const [x, y] = [(module % size) + 0.5, Math.floor(module / size) + 0.5];
-            // Everything within its box is kept clear, so no dots end up in a heart.
-            const within = x > left && x < right && y > top && y < bottom;
-            const ink = stamped.get(module);
-            if (distance > page.outside + 0.3 && !within && ink === undefined) return;
-            const dark = distance < 0.45 || (ink ?? 0) > 0.5;
-            cells.push({ module, dark });
-            if (taken[module] || page.blocked[module]) cost = Infinity;
-            else if (given.has(module)) cost += 0.05;
-            else if (code.isFree(module)) cost += 0.05;
-            else if ((code.value[module] === 1) !== dark) cost++;
-            // One that would need a mark of its own otherwise.
-            else if (dark) cost -= 0.3;
-        });
+        inked.clear();
+        for (const stroke of drawing.strokes) for (const [x, y] of stroke) inked.add(x, y);
+        // No ink reaches farther than this from the points.
+        const [first, last] = [Math.max(0, Math.floor(left - 2)), Math.min(size, right + 2)];
+        for (let my = Math.max(0, Math.floor(top - 2)); my < Math.min(size, bottom + 2); my++) {
+            for (let mx = first; mx < last; mx++) {
+                const module = my * size + mx;
+                const distance = inked.distance[module] ?? Infinity;
+                const [x, y] = [mx + 0.5, my + 0.5];
+                // Everything within its box is kept clear, so no dots end up in a heart.
+                const within = x > left && x < right && y > top && y < bottom;
+                const ink = stamped.get(module);
+                if (distance > near && !within && ink === undefined) continue;
+                const dark = distance < 0.45 || (ink ?? 0) > 0.5;
+                cells.push({ module, dark });
+                if (taken[module] || page.blocked[module]) cost = Infinity;
+                else if (given.has(module)) cost += 0.05;
+                else if (code.isFree(module)) cost += 0.05;
+                else if ((code.value[module] === 1) !== dark) cost++;
+                // One that would need a mark of its own otherwise.
+                else if (dark) cost -= 0.3;
+            }
+        }
+        if (cost === Infinity) continue;
         const chosen = cells.filter(({ module }) => code.isFree(module)).length;
         if (chosen > code.choices - reserve) continue;
         if (cells.length > 0 && cells.length <= room && cost / cells.length < least) {
