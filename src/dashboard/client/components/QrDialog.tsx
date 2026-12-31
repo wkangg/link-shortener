@@ -222,12 +222,6 @@ export function QrDialog({ shortUrl, slug, onClose }: QrDialogProps) {
                             >
                                 {showSquares ? 'Hide squares' : 'Show squares'}
                             </button>
-                            {showSquares && drawn?.doodle && (
-                                <p className="doodle-note">
-                                    Filled marks should be inked, empty ones blank. Scanners cope
-                                    with a few misses. Downloads leave the marks out.
-                                </p>
-                            )}
                         </>
                     )}
                 </div>
