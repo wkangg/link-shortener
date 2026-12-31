@@ -447,7 +447,7 @@ function draft(
     const random = randomFrom(options.seed * 31 + version + variant * 7919);
     const code = new OpenCode(link, version, options.ecc, mask);
     const opened = code.clone();
-    const words = wordsOf(options.text).map(word => applyCase(word, options.letterCase, random));
+    const words = wordsOf(applyCase(options.text, options.letterCase, random));
     const text =
         (options.layout === 'fill' &&
             writeFilling(pageFor(code, options, area), words, options, random)) ||
@@ -1029,8 +1029,8 @@ const versionForWord = (word: string, { layout, pen }: Pick<DoodleOptions, 'layo
 function versionForWords({ text, layout, letterCase, pen }: DoodleOptions): number {
     // Mixed letters may all turn out as capitals.
     const written = letterCase === 'mixed' ? 'upper' : letterCase;
-    const versions = wordsOf(text).map(word =>
-        versionForWord(applyCase(word, written, Math.random), { layout, pen })
+    const versions = wordsOf(applyCase(text, written, Math.random)).map(word =>
+        versionForWord(word, { layout, pen })
     );
     return Math.max(1, ...versions.filter(version => version <= MAX_WORD_VERSION));
 }

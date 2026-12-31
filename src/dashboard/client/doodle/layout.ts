@@ -1,5 +1,5 @@
 import { getArt, type Stamp } from './art.ts';
-import { fillPage, HANGING, MAX_STRETCH, TAIL } from './fill.ts';
+import { fillPage, hangs, MAX_STRETCH, RISE, rises, TAIL } from './fill.ts';
 import {
     CAP,
     charsOf,
@@ -205,12 +205,17 @@ function flow(
             }
             break;
         }
-        const hangs = HANGING.test(line.words.join(''));
-        const tail = y + spec.cap * TAIL + page.pen / 2;
-        if (hangs && tail > page.size) return null;
+        const text = line.words.join('');
+        const top = rises(text) ? y - spec.cap * RISE - page.pen / 2 : y;
+        const bottom = y + (hangs(text) ? spec.cap * TAIL + page.pen / 2 : depth);
+        if (bottom > page.size) return null;
         // A tail that touches a corner square can keep the code from being found.
-        const [low, high] = hangs ? widestRun(page, y - 0.2, tail - 1) : [start, end];
-        if (low > start || high < end) {
+        const [low, high] = widestRun(
+            page,
+            Math.min(y - 0.2, top + 1),
+            Math.max(y + depth + 0.2, bottom - 1)
+        );
+        if (top < 0 || low > start || high < end) {
             queue.unshift(...line.words);
             y += 0.5;
         } else if (line.words.length > 0) {

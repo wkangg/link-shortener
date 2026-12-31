@@ -30,8 +30,12 @@ interface Plan {
     rows: number;
 }
 
-/** Letters with a tail below the line. */
-export const HANGING = /[gjpqy,;Q]/;
+/** Whether any letter has a tail below the line, accented or not. */
+export const hangs = (text: string) => /[gjpqy,;Q]/.test(text.normalize('NFD'));
+/** Whether any capital has an accent, which goes above the line. */
+export const rises = (text: string) => /\p{Lu}\p{M}/u.test(text.normalize('NFD'));
+/** How far up those accents reach, in capitals. */
+export const RISE = 0.3;
 /** How far down those reach, in capitals. */
 export const TAIL = 1.38;
 
@@ -100,10 +104,12 @@ export function fillPage(
                     width += letterGap(pen, scale) * scale;
                     if (startsWord(to - 1)) width += 2.4 * scale;
                 }
-                if (HANGING.test(letter.char)) {
-                    if (top + pen + cap * TAIL > size) break;
+                const above = rises(letter.char) ? Math.ceil(cap * RISE) : 0;
+                const below = hangs(letter.char) ? Math.ceil(rows * (TAIL - 1)) : 0;
+                if (above > 0 || below > 0) {
+                    if (top < above || (below > 0 && top + pen + cap * TAIL > size)) break;
                     // A tail that touches a corner square can keep the code from being found.
-                    const [low, high] = runAt(top, rows + Math.ceil(rows * (TAIL - 1)));
+                    const [low, high] = runAt(top - above, above + rows + below);
                     [start, end] = [Math.max(start, low), Math.min(end, high)];
                     left = start + 0.5;
                     room = end - 0.5 - left;

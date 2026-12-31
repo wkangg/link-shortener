@@ -63,7 +63,9 @@ export function DoodleFields({
         value: options[key],
         onChange: (value: number) => set({ [key]: value })
     });
-    const missing = undrawable(`${options.text}${options.typedSymbols}`);
+    // Capitals can be drawn for some letters that can't: ß becomes SS.
+    const written = options.letterCase === 'upper' ? options.text.toUpperCase() : options.text;
+    const missing = undrawable(`${written}${options.typedSymbols}`);
 
     return (
         <>
