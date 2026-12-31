@@ -1,89 +1,5 @@
 import { isInside, type Point, simplify } from './trace.ts';
 
-/** Emoji offered to choose from. Any other can be typed. */
-export const SYMBOLS = [
-    '❤',
-    '⭐',
-    '✨',
-    '🔥',
-    '⚡',
-    '🌈',
-    '☀',
-    '🌙',
-    '☁',
-    '❄',
-    '🌸',
-    '🌻',
-    '🍄',
-    '🌲',
-    '🍀',
-    '🌵',
-    '🙂',
-    '😂',
-    '😎',
-    '😍',
-    '🥳',
-    '👻',
-    '💀',
-    '👽',
-    '🤖',
-    '💩',
-    '👍',
-    '👀',
-    '👑',
-    '💎',
-    '🎩',
-    '👓',
-    '🐱',
-    '🐶',
-    '🐻',
-    '🐼',
-    '🐸',
-    '🦊',
-    '🐰',
-    '🐧',
-    '🐟',
-    '🐙',
-    '🦋',
-    '🐝',
-    '🦖',
-    '🦄',
-    '🦉',
-    '🐾',
-    '🍕',
-    '🍔',
-    '🍩',
-    '🍪',
-    '🍎',
-    '🍒',
-    '🍓',
-    '🍉',
-    '🥑',
-    '☕',
-    '🍺',
-    '🎂',
-    '🎁',
-    '🎈',
-    '🎉',
-    '🎵',
-    '🎮',
-    '🎲',
-    '🎧',
-    '🎸',
-    '🏆',
-    '⚽',
-    '🎱',
-    '🚀',
-    '⛵',
-    '🚗',
-    '🏠',
-    '💡',
-    '🔑',
-    '🔔',
-    '💻',
-    '📷'
-] as const;
-
 /** Drawn filled in at any size: the font only outlines them. */
 const FILLED = /[❤♥♡🖤🤍🤎💙💚💛🧡💜🩷🩵🩶⭐🌟✨⚡☁🌙🎵]/u;
 
@@ -145,7 +61,7 @@ export function artOf(char: string, outlines: Point[][]): Art | null {
 const known = new Map<string, Art | null>();
 
 /** Without what the drawing can't show: skin tone, and the mark that asks for color. */
-const plain = (char: string) => char.replaceAll(/\p{Emoji_Modifier}|\uFE0F/gu, '');
+export const plain = (char: string) => char.replaceAll(/\p{Emoji_Modifier}|\uFE0F/gu, '');
 
 export const keepArt = (char: string, art: Art | null) => known.set(plain(char), art);
 /** Undefined until it has been looked for. */

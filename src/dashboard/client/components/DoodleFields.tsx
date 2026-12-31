@@ -1,5 +1,4 @@
-import { SYMBOLS } from '../doodle/art.ts';
-import { undrawable } from '../doodle/glyphs.ts';
+import { CAP, SYMBOL_NAMES, symbolStrokes, undrawable } from '../doodle/glyphs.ts';
 import type { DoodleOptions, Leftovers, LetterCase } from '../doodle/layout.ts';
 
 interface DoodleFieldsProps {
@@ -15,6 +14,13 @@ const VERSIONS = [4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20];
 
 const toggled = <T,>(items: T[], item: T) =>
     items.includes(item) ? items.filter(other => other !== item) : [...items, item];
+
+const symbolPaths = SYMBOL_NAMES.map(name => ({
+    name,
+    path: symbolStrokes(name)
+        .map(stroke => `M${stroke.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L')}`)
+        .join('')
+}));
 
 function Slider(props: {
     label: string;
@@ -92,16 +98,20 @@ export function DoodleFields({ options, dropped, onChange, onReset }: DoodleFiel
                 <span>Underline</span>
             </label>
             <div className="field">
-                <span id="doodle-symbols">Emoji to use</span>
+                <span id="doodle-symbols">Symbols to use</span>
                 <ul className="doodle-symbols" aria-labelledby="doodle-symbols">
-                    {SYMBOLS.map(char => (
-                        <li key={char}>
+                    {symbolPaths.map(({ name, path }) => (
+                        <li key={name}>
                             <button
                                 type="button"
-                                aria-pressed={options.symbols.includes(char)}
-                                onClick={() => set({ symbols: toggled(options.symbols, char) })}
+                                aria-label={name}
+                                title={name}
+                                aria-pressed={options.symbols.includes(name)}
+                                onClick={() => set({ symbols: toggled(options.symbols, name) })}
                             >
-                                {char}
+                                <svg viewBox={`-1 -1 ${CAP + 2} ${CAP + 2}`} aria-hidden="true">
+                                    <path d={path} />
+                                </svg>
                             </button>
                         </li>
                     ))}
@@ -110,7 +120,7 @@ export function DoodleFields({ options, dropped, onChange, onReset }: DoodleFiel
                     <button
                         type="button"
                         className="button small"
-                        onClick={() => set({ symbols: [...SYMBOLS] })}
+                        onClick={() => set({ symbols: [...SYMBOL_NAMES] })}
                     >
                         All
                     </button>
@@ -134,16 +144,17 @@ export function DoodleFields({ options, dropped, onChange, onReset }: DoodleFiel
                 />
             </label>
             <div className="field-row">
-                <Slider label="Amount of emoji" {...slider('symbolAmount')} />
+                <Slider label="Large drawings" {...slider('symbolAmount')} />
                 <label className="field">
                     <span>Leftover squares</span>
                     <select
                         value={options.leftovers}
                         onChange={e => set({ leftovers: e.target.value as Leftovers })}
                     >
+                        <option value="squiggles">Squiggles</option>
+                        <option value="drawings">Small drawings</option>
                         <option value="dots">Dots</option>
-                        <option value="symbols">Tiny emoji</option>
-                        <option value="both">Both</option>
+                        <option value="both">Drawings and dots</option>
                     </select>
                 </label>
             </div>

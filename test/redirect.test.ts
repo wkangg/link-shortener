@@ -490,6 +490,8 @@ describe('redirect handler', () => {
         expect(res.headers.get('location')).toBe('https://example.com/page?a=1&ref=x');
         expect(recorded).toHaveLength(1);
         expect(recorded[0]).toMatchObject({ linkId: 9, qr: true, query: 'ref=x' });
+        expect(get('/+').headers.get('location')).toBe(LINK.url);
+        expect(recorded[1]).toMatchObject({ linkId: 9, qr: true, query: '' });
     });
 
     test('known slug redirects, no-store, and records one click', () => {
@@ -606,10 +608,13 @@ describe('redirect handler', () => {
         get('/x').headers.set('Location', 'https://other.example/');
         expect(get('/x?visitor=one').headers.get('location')).toBe(`${LINK.url}&visitor=one`);
         expect(get('/x?qr').headers.get('location')).toBe(LINK.url);
+        expect(get('/X+').headers.get('location')).toBe(LINK.url);
+        expect(get('/x++').status).toBe(404);
         expect(get('/x', { method: 'HEAD' }).headers.get('location')).toBe(LINK.url);
         expect(recorded.map(c => [c.query, c.qr])).toEqual([
             ['', false],
             ['visitor=one', false],
+            ['', true],
             ['', true]
         ]);
     });

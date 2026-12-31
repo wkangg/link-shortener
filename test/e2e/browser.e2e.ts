@@ -187,9 +187,9 @@ describe('dashboard', () => {
             await page.goto(`${dashOrigin}/links`);
             await page.getByRole('button', { name: 'QR', exact: true }).click();
             const dialog = page.getByRole('dialog');
-            const target = await dialog.getByText('Opens').locator('code').textContent();
             await dialog.getByLabel('Style').selectOption('handwritten');
-            await dialog.getByLabel('Your words').fill('try 🍕 漢');
+            const target = await dialog.getByText('Opens').locator('code').textContent();
+            await dialog.getByLabel('Your words').fill('try 🍕 漢 ❤️');
             // Exact, so the pizza isn't among what it can't write.
             await dialog.getByText('Can’t draw 漢, so it’s left out.', { exact: true }).waitFor();
             const save = dialog.getByRole('button', { name: 'Download PNG' });
@@ -217,7 +217,7 @@ describe('dashboard', () => {
             await page.reload();
             await page.getByRole('button', { name: 'QR', exact: true }).click();
             await dialog.getByLabel('Style').selectOption('handwritten');
-            expect(await dialog.getByLabel('Your words').inputValue()).toBe('try 🍕 漢');
+            expect(await dialog.getByLabel('Your words').inputValue()).toBe('try 🍕 漢 ❤️');
         }));
 
     test('searches click history and removes the filter', () =>

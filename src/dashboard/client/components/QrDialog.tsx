@@ -4,6 +4,7 @@ import { renderSVG } from 'uqr';
 import { type Doodle, doodles, doodleSvg } from '../doodle/draw.ts';
 import { loadEmoji } from '../doodle/emoji.ts';
 import type { DoodleOptions } from '../doodle/layout.ts';
+import { drawnLink } from '../doodle/link.ts';
 import type { Ecc } from '../doodle/matrix.ts';
 import { DEFAULT_DOODLE, savedDoodle, saveDoodle } from '../doodle/saved.ts';
 import { Dialog } from './Dialog.tsx';
@@ -77,11 +78,9 @@ function useDoodle(link: string, options: DoodleOptions, enabled: boolean) {
         };
         let stopped = false;
         let timer = setTimeout(() => {
-            void loadEmoji([options.text, options.typedSymbols, ...options.symbols].join(' ')).then(
-                () => {
-                    if (!stopped) step();
-                }
-            );
+            void loadEmoji(`${options.text} ${options.typedSymbols}`).then(() => {
+                if (!stopped) step();
+            });
         }, REDRAW_DELAY_MS);
         return () => {
             stopped = true;
@@ -101,8 +100,8 @@ export function QrDialog({ shortUrl, slug, onClose }: QrDialogProps) {
     const [handwritten, setHandwritten] = useState(false);
     const [doodleOptions, setDoodleOptions] = useState(savedDoodle);
 
-    // `?qr` makes scans show up as their own source in analytics.
-    const target = `${shortUrl}?qr`;
+    // `?qr`, or a `+` at the end, makes scans show up as their own source in analytics.
+    const target = handwritten ? drawnLink(shortUrl, slug) : `${shortUrl}?qr`;
     const { drawn, pending } = useDoodle(target, doodleOptions, handwritten);
     const plainSvg = () =>
         renderSVG(target, {

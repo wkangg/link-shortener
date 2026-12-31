@@ -1,9 +1,11 @@
 import { DARK, getArt, LIGHT, type Stamp, stampOutlines } from './art.ts';
-import { CAP, charsOf, isEmoji } from './glyphs.ts';
+import { CAP, charsOf, isEmoji, type SymbolName, symbolStrokes } from './glyphs.ts';
 import {
     applyCase,
     type DoodleOptions,
     type Page,
+    pageForWord,
+    type Placement,
     placeWord,
     type Random,
     randomFrom,
@@ -13,7 +15,8 @@ import {
     type Writing
 } from './layout.ts';
 import { MAX_DOODLE_VERSION, OpenCode, smallestVersion } from './matrix.ts';
-import { fitStamps, placeStamps, steady, tinyStamp, tinyStamps } from './stamps.ts';
+import { squiggles } from './squiggles.ts';
+import { fitStamps, placeStamps, steady, symbolArt, tinyStamp, tinyStamps } from './stamps.ts';
 import type { Point } from './trace.ts';
 
 export interface Doodle {
@@ -22,6 +25,8 @@ export interface Doodle {
     pen: number;
     /** Middles of the pen strokes that make up the words. */
     lines: Point[][];
+    /** Middles of thinner strokes, each joining a few dark squares. */
+    squiggles: Point[][];
     stamps: Stamp[];
     /** Middles of dark squares covered with a dot. */
     dots: Point[];
@@ -40,7 +45,13 @@ const REACH = 1.6;
 const PULL = 0.75;
 const MASK_COUNT = 8;
 const DOT = 0.36;
+/** Thinner than the words, so those stand out, but wide enough to read as dark. */
+export const squiggleWidth = (pen: number) => Math.max(0.6, pen * 0.85);
 const GAP = 0.26;
+/** Orders of the free squares to settle a code from. */
+const SETTLINGS = 10;
+/** Cost of each square among the words that can't be kept clear. */
+const CLUTTER = 0.4;
 
 /** Calls back for every module whose middle is within `reach` of a point. */
 function eachNear(
@@ -231,6 +242,7 @@ interface Area {
 // cover them. The corner squares are 8 wide with their margins.
 const AREAS: Area[] = [
     { left: 8, right: 8, top: 0 },
+    { left: 8, right: 8, top: 8 },
     { left: 8, right: 0, top: 0 },
     { left: 0, right: 0, top: 0 },
     { left: 0, right: 0, top: 8 },
@@ -255,11 +267,35 @@ function pageFor(code: OpenCode, options: DoodleOptions, area?: Area): Page {
     };
 }
 
+/** Marks the squares between letters, words and lines, and those right beside them. */
+function blockOf(text: Writing, size: number): Uint8Array {
+    const points = text.strokes.flat();
+    for (const { x, y, size: side } of text.stamps) {
+        for (const dy of [-0.5, 0, 0.5]) {
+            points.push([x - side / 2, y + dy * side], [x + side / 2, y + dy * side]);
+        }
+    }
+    const block = new Uint8Array(size * size);
+    for (let row = 0; row < size; row++) {
+        const xs = points.filter(([, y]) => Math.abs(y - row - 0.5) < 1.8).map(([x]) => x);
+        if (xs.length === 0) continue;
+        const from = Math.max(0, Math.floor(Math.min(...xs) - 1));
+        const to = Math.min(size, Math.ceil(Math.max(...xs) + 1));
+        block.fill(1, row * size + from, row * size + to);
+    }
+    return block;
+}
+
+/** Free squares to keep for each emoji or word typed for the gaps. */
+const EXTRA_ROOM = 45;
+
 interface Draft {
     code: OpenCode;
     page: Page;
     text: Writing;
     ink: InkMap;
+    /** Squares among the words, which look best clear. */
+    block: Uint8Array;
     random: Random;
     /** Lower is neater. */
     cost: number;
@@ -275,6 +311,7 @@ function draft(
 ): Draft {
     const random = randomFrom(options.seed * 31 + version);
     const code = new OpenCode(link, version, options.ecc, mask);
+    const opened = code.clone();
     const words = wordsOf(options.text).map(word => applyCase(word, options.letterCase, random));
     const text = writeText(pageFor(code, options, area), words, options, random);
     text.stamps = text.stamps.map(stamp => steady(stamp, options.reliability, random));
@@ -292,55 +329,221 @@ function draft(
     });
     for (const stamp of text.stamps) {
         for (const { module, ink } of placeStamps([stamp], size, options.reliability)) {
-            wanted.push({ module, want: Number(ink > 0.5), weight: 0.3 + Math.abs(ink - 0.5) });
+            // Ahead of the letters, which can bend.
+            wanted.push({ module, want: Number(ink > 0.5), weight: 3 + Math.abs(ink - 0.5) });
         }
     }
     wanted.sort((a, b) => b.weight - a.weight);
-    let cost = text.dropped.length * 100 - Math.min(0.16, text.cap / size) * 500 + size;
+    // Those that follow from the link and its error correction: the dark ones need a mark.
+    const fixed = opened.value.reduce(
+        (sum, dark, module) => sum + (opened.isFree(module) ? 0 : dark * 2),
+        0
+    );
+    let cost = text.dropped.length * 100 - Math.min(0.16, text.cap / size) * 500 + 0.4 * fixed;
     for (const { module, want, weight } of wanted) {
         if (!page.blocked[module] && !code.set(module, want)) cost += weight * (want ? 0.8 : 1);
     }
-    return { code, page, text, ink, random, cost };
+    // Whatever can't be chosen among the words may need a mark there.
+    const block = blockOf(text, size);
+    const open = block.reduce(
+        (sum, within, module) => sum + Number(within && code.isFree(module)),
+        0
+    );
+    cost += Math.max(0, open - code.choices) * CLUTTER;
+    // What was typed for the gaps needs free squares too, so a larger code may be neater.
+    const extras = options.symbolAmount > 0 ? wordsOf(options.typedSymbols).length : 0;
+    const spare = code.value.reduce((sum, _, module) => sum + Number(code.isFree(module)), 0);
+    cost += Math.max(0, Math.min(extras, 4) * EXTRA_ROOM - spare) * 0.5;
+    return { code, page, text, ink, block, random, cost };
 }
 
-/** Writes typed words such as ":3" small, wherever they need the fewest squares changed. */
-function addSmallWords(from: Draft, words: string[], taken: Uint8Array): void {
+interface Drawing {
+    strokes: Point[][];
+    stamps: Stamp[];
+}
+
+/** Sizes of symbols, in modules. */
+const SYMBOL_SIZES = [6.5, 5.5, 4.8];
+
+function placeSymbol(name: SymbolName, { x, y, scale, angle }: Placement): Drawing {
+    const [cos, sin] = [Math.cos(angle) * scale, Math.sin(angle) * scale];
+    const middle = CAP / 2;
+    const move = ([px, py]: Point): Point => {
+        const [dx, dy] = [px - middle, py - middle];
+        return [x + middle * scale + dx * cos - dy * sin, y + middle * scale + dx * sin + dy * cos];
+    };
+    return {
+        strokes: symbolStrokes(name).map(stroke => stroke.map(point => move(point))),
+        stamps: []
+    };
+}
+
+/**
+ * Draws something with the pen where it needs the fewest squares changed, and spends free bits
+ * on it. Returns how many squares it took, 0 when it fits nowhere.
+ */
+function addDrawing(
+    from: Draft,
+    taken: Uint8Array,
+    given: Set<number>,
+    {
+        cap,
+        room,
+        misfit,
+        make
+    }: {
+        cap: number;
+        room: number;
+        /** Largest share of its squares that may be the wrong way round. */
+        misfit: number;
+        make: (at: Placement) => Drawing;
+    }
+): number {
     const { page, random, code } = from;
     const { size } = page;
-    for (const word of words) {
-        let best: { strokes: Point[][]; stamps: Stamp[]; ink: InkMap } | null = null;
-        let least = Infinity;
-        for (let attempt = 0; attempt < 60; attempt++) {
-            const at = {
-                x: random() * size,
-                y: 0.5 + random() * (size - 5),
-                scale: (3.6 + random()) / CAP,
-                angle: spread(random) * 0.12
-            };
-            const { strokes, stamps } = placeWord(word, page.pen, at);
-            const points = strokes.flat();
-            if (points.some(([x, y]) => x < 0.4 || y < 0.4 || x > size - 0.4 || y > size - 0.4)) {
-                continue;
-            }
-            const ink = InkMap.of(strokes, size);
-            let cost = 0;
-            ink.distance.forEach((distance, module) => {
-                if (distance > page.outside + 0.3) return;
-                if (taken[module] || page.blocked[module]) cost = Infinity;
-                if (code.isFree(module)) cost += 0.3;
-                else if ((code.value[module] === 1) !== distance < 0.45) cost++;
-            });
-            if (cost < least) [best, least] = [{ strokes, stamps, ink }, cost];
-        }
-        if (!best) continue;
-        best.ink.distance.forEach((distance, module) => {
-            if (distance > page.outside + 0.3) return;
-            code.set(module, Number(distance < 0.45));
-            taken[module] = 1;
+    const reserve = from.block.reduce(
+        (sum, within, module) => sum + Number(within && !taken[module] && code.isFree(module)),
+        0
+    );
+    let best: { drawing: Drawing; cells: { module: number; dark: boolean }[] } | null = null;
+    let least = Infinity;
+    for (let attempt = 0; attempt < 200; attempt++) {
+        const drawing = make({
+            x: random() * size,
+            y: 0.5 + random() * (size - cap),
+            scale: (cap * (0.95 + random() * 0.15)) / CAP,
+            angle: spread(random) * 0.15
         });
-        from.text.strokes.push(...best.strokes);
-        from.text.stamps.push(...best.stamps);
+        const points = drawing.strokes.flat();
+        if (points.some(([x, y]) => x < 0.4 || y < 0.4 || x > size - 0.4 || y > size - 0.4)) {
+            continue;
+        }
+        const [left, top, right, bottom] = boxOf(points);
+        const cells: { module: number; dark: boolean }[] = [];
+        let cost = 0;
+        InkMap.of(drawing.strokes, size).distance.forEach((distance, module) => {
+            const [x, y] = [(module % size) + 0.5, Math.floor(module / size) + 0.5];
+            // Everything within its box is kept clear, so no dots end up in a heart.
+            const within = x > left && x < right && y > top && y < bottom;
+            if (distance > page.outside + 0.3 && !within) return;
+            const dark = distance < 0.45;
+            cells.push({ module, dark });
+            if (taken[module] || page.blocked[module]) cost = Infinity;
+            else if (given.has(module)) cost += 0.05;
+            else if (code.isFree(module)) cost += 0.05;
+            else if ((code.value[module] === 1) !== dark) cost++;
+            // One that would need a mark of its own otherwise.
+            else if (dark) cost -= 0.3;
+        });
+        const chosen = cells.filter(({ module }) => code.isFree(module)).length;
+        if (chosen > code.choices - reserve) continue;
+        if (cells.length > 0 && cells.length <= room && cost / cells.length < least) {
+            [best, least] = [{ drawing, cells }, cost / cells.length];
+        }
     }
+    if (!best || least > misfit) return 0;
+    for (const { module, dark } of best.cells.toSorted((a, b) => Number(b.dark) - Number(a.dark))) {
+        code.set(module, Number(dark));
+        taken[module] = 1;
+    }
+    from.text.strokes.push(...best.drawing.strokes);
+    from.text.stamps.push(...best.drawing.stamps);
+    return best.cells.length;
+}
+
+/** Draws the chosen symbols, each once before any repeats. */
+function addSymbols(
+    from: Draft,
+    names: SymbolName[],
+    taken: Uint8Array,
+    given: Set<number>,
+    area: number
+): void {
+    const order = names
+        .map(name => ({ name, order: from.random() }))
+        .toSorted((a, b) => a.order - b.order);
+    let room = area;
+    for (const cap of SYMBOL_SIZES) {
+        let misses = 0;
+        for (let i = 0; order.length > 0 && misses < 3; i++) {
+            const next = order.shift();
+            if (!next) break;
+            const took = addDrawing(from, taken, given, {
+                cap,
+                room,
+                misfit: 0.09,
+                make: at => placeSymbol(next.name, at)
+            });
+            room -= took;
+            if (took === 0) {
+                misses++;
+                order.unshift(next);
+                order.push(...order.splice(0, 1));
+            } else order.push(next);
+        }
+    }
+}
+
+/**
+ * Decides the squares that are still free: light ones, other than under a letter. That settles
+ * the rest of the code too, so this looks for what leaves the least to draw.
+ */
+function lighten(
+    start: OpenCode,
+    at: (module: number) => { within: boolean; dark: boolean },
+    random: Random
+): OpenCode {
+    const modules = [...start.value.keys()];
+    const free = modules.filter(module => start.isFree(module));
+    const cost = Float32Array.from(modules, module => {
+        const { within, dark } = at(module);
+        if (dark) return -4;
+        return within ? 3 : 1;
+    });
+    let best = start;
+    let least = Infinity;
+    for (let i = 0; i < SETTLINGS; i++) {
+        const code = start.clone();
+        const order = free
+            .map(module => ({
+                module,
+                order: random() * (0.5 + i * 0.3) - Math.abs(cost[module] ?? 0)
+            }))
+            .toSorted((a, b) => a.order - b.order);
+        const total = code.settle(
+            cost,
+            order.map(({ module }) => module)
+        );
+        if (total < least) [best, least] = [code, total];
+    }
+    return best;
+}
+
+/**
+ * Codewords to leave wrong if need be, as many as error correction may be used for. Those of
+ * the link can't be chosen, so half their squares would need a mark, all along one side.
+ */
+function giveUp(code: OpenCode, taken: Uint8Array, slack: number): Set<number> {
+    const budget = Math.floor(code.repairable * slack);
+    const dark = new Map<number, number[]>();
+    code.codeword.forEach((codeword, module) => {
+        if (codeword < 0 || code.isFree(module)) return;
+        const modules = dark.get(codeword) ?? [];
+        dark.set(codeword, modules);
+        if (code.value[module] === 1 && !taken[module]) modules.push(module);
+    });
+    const spent = new Map<number, number>();
+    const chosen = new Set<number>();
+    for (const [codeword, modules] of [...dark].toSorted((a, b) => b[1].length - a[1].length)) {
+        const block = code.codewordBlock[codeword] ?? 0;
+        const soFar = spent.get(block) ?? 0;
+        if (soFar >= budget || modules.length < 3) continue;
+        spent.set(block, soFar + 1);
+        chosen.add(codeword);
+    }
+    return new Set(
+        [...code.codeword.keys()].filter(module => chosen.has(code.codeword[module] ?? -1))
+    );
 }
 
 function* finish(
@@ -360,30 +563,47 @@ function* finish(
     const open = taken.filter(value => value === 0).length;
 
     const typed = wordsOf(options.typedSymbols);
-    const chars = [
-        ...options.symbols,
-        ...typed.flatMap(word => charsOf(word)).filter(char => isEmoji(char))
-    ];
+    const chars = typed.flatMap(word => charsOf(word)).filter(char => isEmoji(char));
     const arts = [...new Set(chars)].flatMap(char => getArt(char) ?? []);
+    const symbols = options.symbols.flatMap(name => symbolArt(name) ?? []);
     const amount = options.symbolAmount / 100;
+    // Emoji need all of it for their own mistakes.
+    const hasEmoji = arts.length > 0 || text.stamps.length > 0;
+    const slack = hasEmoji ? 0 : Math.min(0.3, 0.8 * (1 - options.reliability / 100));
+    const given = giveUp(from.code, taken, slack);
     if (amount > 0) {
         const written = typed.filter(word => !charsOf(word).every(char => isEmoji(char)));
-        addSmallWords(from, written, taken);
+        for (const word of written) {
+            addDrawing(from, taken, given, {
+                cap: 4,
+                room: Infinity,
+                misfit: 0.3,
+                make: at => placeWord(word, page.pen, at)
+            });
+        }
     }
-    const stamps = yield* fitStamps(from.code, arts, taken, {
-        area: open * amount,
+    const area = open * amount * (arts.length > 0 && symbols.length > 0 ? 0.5 : 1);
+    const stamps = yield* fitStamps(from.code, { emoji: arts, symbols }, taken, {
+        given,
+        area,
         reliability: options.reliability,
+        replaceDots: options.leftovers !== 'dots',
+        // Squiggles do better at what smaller ones would cover.
+        smallest: options.leftovers === 'squiggles' ? 2.9 : 0,
         random
     });
-    const { code } = stamps;
-
-    // Whatever is still undecided stays white, first where it shows most: near the words.
-    const rest = [...code.value.keys()].filter(module => code.isFree(module));
-    const away = (module: number) => ink.distance[module] ?? Infinity;
-    for (const module of rest.toSorted((a, b) => away(a) - away(b))) {
-        code.set(module, Number(away(module) < (page.inside + page.outside) / 2));
-    }
-    const filled = yield* stamps.fill();
+    from.code = stamps.code;
+    addSymbols(from, options.symbols, taken, given, area);
+    const code = lighten(
+        from.code,
+        module => {
+            const distance = ink.distance[module] ?? Infinity;
+            const dark = distance < (page.inside + page.outside) / 2;
+            return { within: from.block[module] === 1, dark };
+        },
+        random
+    );
+    const filled = yield* stamps.fill(code);
 
     const lines = bend(nudgeLetters(groupStrokes(text.strokes), code, page).flat(), code, page);
     const drawn = [...text.stamps, ...filled];
@@ -398,18 +618,32 @@ function* finish(
         if (types[module] === 2 || types[module] === 4) continue;
         const distance = written.distance[module] ?? Infinity;
         const ink = stamped.get(module) ?? 0;
+        if (stamped.has(module) && distance > page.pen / 2 + 0.06) {
+            // Dots and gaps would spoil an emoji, so what it gets wrong is left to error correction.
+            continue;
+        }
+        // Scanners get by without the timing squares, and a row of them gives a QR code away.
+        if (types[module] === 3) continue;
         if (code.value[module] === 1) {
             if (distance > page.pen / 2 - 0.08 && ink <= DARK) bare.add(module);
         } else if (distance < page.pen / 2 + 0.06 || ink >= LIGHT) smudged.add(module);
     }
-    const used = spendCorrection(code, bare, smudged, 0.2 * (1 - options.reliability / 100));
-    const tiny = tinyStamps(arts, options.reliability);
+    const used = spendCorrection(code, { bare, smudged, given }, slack);
+    const tiny = tinyStamps([...arts, ...symbols], options.reliability);
     const dots: Point[] = [];
+    // Beside other ink there's only room for a dot.
+    const isCrowded = (module: number) =>
+        (written.distance[module] ?? 9) < page.pen / 2 + 0.42 || stamped.has(module);
+    const joined = squiggles(
+        options.leftovers === 'squiggles' ? [...bare].filter(module => !isCrowded(module)) : [],
+        size,
+        random
+    );
+    const alone = new Set(joined.single);
     for (const module of bare) {
         const middle: Point = [(module % size) + 0.5, Math.floor(module / size) + 0.5];
-        // Beside other ink there's only room for a dot.
-        const crowded =
-            (written.distance[module] ?? 9) < page.pen / 2 + 0.42 || stamped.has(module);
+        const crowded = isCrowded(module);
+        if (options.leftovers === 'squiggles' && !crowded && !alone.has(module)) continue;
         const small =
             options.leftovers === 'dots' || (options.leftovers === 'both' && random() < 0.5)
                 ? null
@@ -422,6 +656,7 @@ function* finish(
         version,
         pen: page.pen,
         lines,
+        squiggles: joined.strokes,
         stamps: drawn,
         dots,
         gaps: [...smudged].map((module): Point => [
@@ -440,11 +675,11 @@ function* finish(
  */
 function spendCorrection(
     code: OpenCode,
-    bare: Set<number>,
-    smudged: Set<number>,
+    { bare, smudged, given }: Record<'bare' | 'smudged' | 'given', Set<number>>,
     slack: number
 ): number {
     const wrong = new Map<number, number[]>();
+    const givenWords = new Set([...given].map(module => code.codeword[module] ?? -1));
     for (const module of [...bare, ...smudged]) {
         const codeword = code.codeword[module] ?? -1;
         if (codeword < 0) continue;
@@ -452,10 +687,20 @@ function spendCorrection(
         if (modules) modules.push(module);
         else wrong.set(codeword, [module]);
     }
-    const cost = (modules: number[]) => modules.length + modules.filter(m => smudged.has(m)).length;
+    // Those given up already come first: stamps may have changed squares that aren't listed.
+    for (const module of given) {
+        const codeword = code.codeword[module] ?? -1;
+        if (!wrong.has(codeword)) wrong.set(codeword, []);
+    }
+    const cost = (modules: number[], codeword: number) =>
+        givenWords.has(codeword)
+            ? Infinity
+            : modules.length + modules.filter(m => smudged.has(m)).length;
     const budget = Math.floor(code.repairable * slack);
     const spent = new Map<number, number>();
-    for (const [codeword, modules] of [...wrong].toSorted((a, b) => cost(b[1]) - cost(a[1]))) {
+    for (const { codeword, modules } of [...wrong]
+        .map(([codeword, modules]) => ({ codeword, modules, cost: cost(modules, codeword) }))
+        .toSorted((a, b) => (a.cost === b.cost ? 0 : b.cost - a.cost))) {
         const block = code.codewordBlock[codeword] ?? 0;
         const soFar = spent.get(block) ?? 0;
         if (soFar >= budget) continue;
@@ -468,18 +713,33 @@ function spendCorrection(
     return Math.max(0, ...spent.values()) / code.repairable;
 }
 
+/** Breaking a word looks better than a code larger than this for its sake. */
+const MAX_WORD_VERSION = 12;
+
+/** The smallest version that every word fits in whole, leaving out those too long for any. */
+function versionForWords({ text, letterCase, pen }: DoodleOptions): number {
+    const isLarge = letterCase === 'upper' || letterCase === 'mixed';
+    const versions = wordsOf(text)
+        .map(word => pageForWord(isLarge ? word.toUpperCase() : word, pen))
+        .map(size => Math.ceil((size - 17) / 4));
+    return Math.max(1, ...versions.filter(version => version <= MAX_WORD_VERSION));
+}
+
 /**
  * Tries out sizes, places for the words and masks, then finishes the neatest. It's a
  * generator so the page can respond, or give up, in between.
  */
 export function* doodles(link: string, options: DoodleOptions): Generator<undefined, Doodle> {
+    const hasEmoji =
+        isEmoji(options.text) || (options.symbolAmount > 0 && isEmoji(options.typedSymbols));
     const smallest = smallestVersion(link, options.ecc);
     if (smallest === null) throw new Error('This link is too long to handwrite');
-    const last = Math.min(MAX_DOODLE_VERSION, Math.max(6, smallest + 3));
     let versions = [Math.max(options.version, smallest)];
     if (options.version === 0) {
         // One size up at least, or there are no free squares to draw with.
-        const first = Math.min(MAX_DOODLE_VERSION, Math.max(3, smallest + 1));
+        const least = Math.max(3, smallest + 1, versionForWords(options), hasEmoji ? 4 : 1);
+        const first = Math.min(MAX_DOODLE_VERSION, least);
+        const last = Math.min(MAX_DOODLE_VERSION, Math.max(6, smallest + 3, first + 1));
         versions = Array.from({ length: last - first + 1 }, (_, i) => first + i);
     }
 
@@ -528,6 +788,8 @@ export function doodleSvg(
         outlines
             .map(points => `M${points.map(([x, y]) => `${px(x)} ${px(y)}`).join('L')}${end}`)
             .join('');
+    const pen = (strokes: Point[][], width: number) =>
+        `<path d="${path(strokes)}" fill="none" stroke="${look.color}" stroke-width="${round(width * 10)}" stroke-linecap="round" stroke-linejoin="round"/>`;
     const circles = (middles: Point[], radius: number, fill: string) =>
         middles.map(
             ([x, y]) => `<circle cx="${px(x)}" cy="${px(y)}" r="${radius * 10}" fill="${fill}"/>`
@@ -543,7 +805,8 @@ export function doodleSvg(
             stamp =>
                 `<path d="${path(stampOutlines(stamp), 'Z')}" fill="${look.color}" fill-rule="evenodd"/>`
         ),
-        `<path d="${path(doodle.lines)}" fill="none" stroke="${look.color}" stroke-width="${round(doodle.pen * 10)}" stroke-linecap="round" stroke-linejoin="round"/>`,
+        pen(doodle.squiggles, squiggleWidth(doodle.pen)),
+        pen(doodle.lines, doodle.pen),
         ...circles(doodle.gaps, GAP, look.background),
         ...circles(doodle.dots, DOT, look.color)
     ];

@@ -1,10 +1,18 @@
 import { getArt, type Stamp } from './art.ts';
-import { CAP, charsOf, EMOJI_WIDTH, isEmoji, smooth, writeWord } from './glyphs.ts';
+import {
+    CAP,
+    charsOf,
+    EMOJI_WIDTH,
+    isEmoji,
+    smooth,
+    type SymbolName,
+    writeWord
+} from './glyphs.ts';
 import type { Ecc } from './matrix.ts';
 import type { Point } from './trace.ts';
 
 /** What covers dark squares that no word or larger symbol reaches. */
-export const LEFTOVERS = ['dots', 'symbols', 'both'] as const;
+export const LEFTOVERS = ['squiggles', 'drawings', 'dots', 'both'] as const;
 export type Leftovers = (typeof LEFTOVERS)[number];
 
 export type LetterCase = 'typed' | 'mixed' | 'upper' | 'lower';
@@ -15,11 +23,11 @@ export interface DoodleOptions {
     textSize: number;
     letterCase: LetterCase;
     underline: boolean;
-    /** Percent of the space left by `text` that larger symbols may fill. */
+    /** Percent of the space left by `text` that symbols, small words and larger emoji may fill. */
     symbolAmount: number;
-    /** Emoji to draw from. */
-    symbols: string[];
-    /** More of them, or words to write small, such as "🍕 :3 wow". */
+    /** Drawn with the pen, like the letters. */
+    symbols: SymbolName[];
+    /** Emoji to draw from, and words to write small, such as "🍕 :3 wow". */
     typedSymbols: string;
     leftovers: Leftovers;
     /** Pen width in modules. */
@@ -141,6 +149,12 @@ function widestRun(page: Page, top: number, bottom: number): [left: number, righ
     return best;
 }
 
+/** The smallest page a word fits on without being broken, in modules. */
+export function pageForWord(word: string, pen: number): number {
+    const scale = MIN_CAP / CAP;
+    return writeWord(word, letterGap(pen, scale)).width * scale + 0.9;
+}
+
 /** Writes words along lines of one height, or null when they don't all fit. */
 function flow(
     page: Page,
@@ -172,11 +186,14 @@ function flow(
                 continue;
             }
             // Only a word too wide for any line is broken, and only at the start of one.
-            if (spec.split && line.words.length === 0 && widthOf(word) > page.size - 1) {
+            if (spec.split && line.words.length === 0 && pageForWord(word, page.pen) > page.size) {
                 const chars = charsOf(word);
                 let count = chars.length - 1;
                 while (count > 1 && widthOf(chars.slice(0, count).join('')) > room) count--;
                 if (count < 2) break;
+                // Addresses read best broken after a dot or slash.
+                const joint = chars.slice(0, count).findLastIndex(char => './-_@'.includes(char));
+                if (joint > 0) count = joint + 1;
                 queue.splice(0, 1, chars.slice(0, count).join(''), chars.slice(count).join(''));
                 continue;
             }

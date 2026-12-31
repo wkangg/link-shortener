@@ -1,7 +1,48 @@
-import { type Art, DARK, inkAt, LIGHT, type Stamp } from './art.ts';
+import { type Art, artOf, DARK, inkAt, LIGHT, type Stamp } from './art.ts';
+import { CAP, isEmoji, type SymbolName, symbolStrokes } from './glyphs.ts';
 import { pick, type Random, randomFrom } from './layout.ts';
 import type { OpenCode } from './matrix.ts';
-import type { Point } from './trace.ts';
+import { outlines, type Point } from './trace.ts';
+
+/** Pixels each symbol is traced at. */
+const SIDE = 100;
+const UNIT = SIDE / (CAP + 4);
+/** Half the pen's width, in the units symbols are drawn in: thick enough to print small. */
+const HALF_PEN = 0.8;
+/** Drawn filled in, which covers dark squares best. The rest would be blots. */
+const FILLED = new Set<SymbolName>([
+    'heart',
+    'star',
+    'sparkle',
+    'moon',
+    'bolt',
+    'cloud',
+    'diamond',
+    'crown'
+]);
+/** Still clear when only one square large. */
+const TINY = new Set<string>([...FILLED, 'cat', 'house', 'flower']);
+
+const symbolArts = new Map<SymbolName, Art | null>();
+
+/** A symbol as art, to stamp small instead of drawing it with the pen. */
+export function symbolArt(name: SymbolName): Art | null {
+    let art = symbolArts.get(name);
+    if (art !== undefined) return art;
+    const ink = new Uint8Array(SIDE * SIDE);
+    for (const [px, py] of symbolStrokes(name).flat()) {
+        const [cx, cy, reach] = [(px + 2) * UNIT, (py + 2) * UNIT, HALF_PEN * UNIT];
+        for (let y = Math.max(0, Math.floor(cy - reach)); y < Math.min(SIDE, cy + reach); y++) {
+            for (let x = Math.max(0, Math.floor(cx - reach)); x < Math.min(SIDE, cx + reach); x++) {
+                if (Math.hypot(x + 0.5 - cx, y + 0.5 - cy) < reach) ink[y * SIDE + x] = 255;
+            }
+        }
+    }
+    art = artOf(name, outlines({ width: SIDE, height: SIDE, ink }));
+    if (art && FILLED.has(name)) art = { ...art, full: art.solid };
+    symbolArts.set(name, art);
+    return art;
+}
 
 interface Cell {
     dx: number;
@@ -13,19 +54,27 @@ interface Cell {
 interface Template {
     stamp: Stamp;
     cells: Cell[];
-    /** Share of the cells that could be read either way. */
-    unclear: number;
+    /** About how many cells a scanner will get wrong. */
+    risk: number;
 }
 
 // Sizes in modules. The first ones may use up free squares; the rest have to match the code.
 const LARGE = [7.6, 6.6, 5.6, 4.8];
 const MATCHED = [6.4, 5.4, 4.6, 3.9, 3.3, 2.9, 2.6, 2.3, 2, 1.8, 1.6];
+/** The largest that may replace dots when there's no room for more emoji. */
+const SMALL = 3.9;
 /** Below this, an emoji's details are too fine to print, and its outer shape works better. */
 const SOLID_BELOW = 2.2;
 /** Ways to size, turn and shift each emoji that are looked at, and how many get tried. */
-const VARIANTS = 16;
-const TRIED = 5;
+const VARIANTS = 90;
+const TRIED = 12;
 const FREE = 2;
+const EITHER = 3;
+
+/** How likely a scanner is to get a square wrong that's meant to be what its ink is closest to. */
+const riskOf = (ink: number) => (ink >= LIGHT && ink <= DARK ? 0.6 - Math.abs(ink - 0.5) : 0);
+const totalRisk = (cells: { ink: number }[]) =>
+    cells.reduce((sum, { ink }) => sum + riskOf(ink), 0);
 
 function cellsOf(stamp: Stamp, reliability: number): Cell[] {
     const cells: Cell[] = [];
@@ -54,32 +103,13 @@ export function placeStamps(
     );
 }
 
-/** Shifts a stamp a little, to where the fewest squares could be read either way. */
-export function steady(stamp: Stamp, reliability: number, random: Random): Stamp {
-    let best = stamp;
-    let least = Infinity;
-    for (let i = 0; i < VARIANTS * 2; i++) {
-        const tried = {
-            ...stamp,
-            x: stamp.x + (random() - 0.5) * 0.9,
-            y: stamp.y + (random() - 0.5) * 0.9,
-            size: stamp.size * (0.92 + random() * 0.1),
-            turn: stamp.turn + (random() - 0.5) * 0.3
-        };
-        const unclear = cellsOf(tried, reliability).filter(
-            ({ ink }) => ink >= LIGHT && ink <= DARK
-        ).length;
-        if (unclear < least) [best, least] = [tried, unclear];
-    }
-    return best;
-}
-
 /** Symbols that can cover just one square, each placed so it does that best at 0.5,0.5. */
 export function tinyStamps(arts: Art[], reliability: number): Stamp[] {
-    return arts.flatMap(art => {
+    const clear = arts.filter(({ char }) => TINY.has(char) || isEmoji(char));
+    return (clear.length > 0 ? clear : arts).flatMap(art => {
         let best: Stamp | null = null;
         let most = DARK;
-        for (const size of [1.1, 1.25]) {
+        for (const size of [0.95, 1.05]) {
             for (const dy of [0, -0.1, -0.2, 0.1, 0.2]) {
                 const stamp = { art, solid: true, x: 0.5, y: 0.5 + dy, size, turn: 0 };
                 const { ink } = inkAt(stamp, 0, 0, reliability);
@@ -93,13 +123,12 @@ export function tinyStamps(arts: Art[], reliability: number): Stamp[] {
 export function tinyStamp(tiny: Stamp[], [x, y]: Point, random: Random): Stamp | null {
     const stamp = pick(tiny, random);
     if (!stamp) return null;
-    const turn = (random() - 0.5) * 0.3;
-    return { ...stamp, x: stamp.x + x - 0.5, y: stamp.y + y - 0.5, turn };
+    return { ...stamp, x: stamp.x + x - 0.5, y: stamp.y + y - 0.5 };
 }
 
 const templates = new WeakMap<Art, Map<string, Template[]>>();
 
-/** The ways to draw an emoji with the fewest squares that could be read either way. */
+/** The ways to draw an emoji that a scanner gets the fewest squares wrong of. */
 function templatesOf(art: Art, side: number, reliability: number): Template[] {
     const known = templates.get(art) ?? new Map<string, Template[]>();
     templates.set(art, known);
@@ -114,18 +143,28 @@ function templatesOf(art: Art, side: number, reliability: number): Template[] {
                 solid: side < SOLID_BELOW,
                 x: random(),
                 y: random(),
-                size: side * (0.93 + random() * 0.14),
+                size: side * (0.92 + random() * 0.12),
                 turn: (random() - 0.5) * 0.5
             };
             const cells = cellsOf(stamp, reliability);
-            const unclear = cells.filter(({ ink }) => ink >= LIGHT && ink <= DARK).length;
-            return { stamp, cells, unclear: unclear / cells.length };
+            return { stamp, cells, risk: totalRisk(cells) };
         })
-            .toSorted((a, b) => a.unclear - b.unclear)
+            .toSorted((a, b) => a.risk - b.risk)
             .slice(0, TRIED);
         known.set(key, best);
     }
     return best;
+}
+
+/** The closest to `value` that's this far into a square. */
+const nearest = (value: number, fraction: number) => Math.round(value - fraction) + fraction;
+
+/** Shifts a stamp a little, to where a scanner gets the fewest squares wrong. */
+export function steady(stamp: Stamp, reliability: number, random: Random): Stamp {
+    const side = Math.round(stamp.size * 4) / 4;
+    const found = pick(templatesOf(stamp.art, side, reliability).slice(0, 2), random)?.stamp;
+    if (!found) return stamp;
+    return { ...found, x: nearest(stamp.x, found.x), y: nearest(stamp.y, found.y) };
 }
 
 interface Found {
@@ -137,14 +176,34 @@ interface Found {
 
 /**
  * Covers the squares around the words with emoji. Large ones come first and use up free bits
- * of the returned `code`. Call `fill` once no bits are free, for the ones that happen to match.
+ * of the returned `code`. Call `fill` with it once no bits are free, for the ones that happen to match.
  */
 export function* fitStamps(
     start: OpenCode,
-    arts: Art[],
+    { emoji, symbols }: { emoji: Art[]; symbols: Art[] },
     taken: Uint8Array,
-    { area, reliability, random }: { area: number; reliability: number; random: Random }
-): Generator<undefined, { code: OpenCode; fill: () => Generator<undefined, Stamp[]> }> {
+    {
+        given,
+        area,
+        reliability,
+        replaceDots,
+        smallest,
+        random
+    }: {
+        /** Squares that may come out either way. */
+        given: Set<number>;
+        area: number;
+        reliability: number;
+        /** Whether small ones may go beyond `area`, in place of dots. */
+        replaceDots: boolean;
+        /** Smallest to use, in modules. */
+        smallest: number;
+        random: Random;
+    }
+): Generator<
+    undefined,
+    { code: OpenCode; fill: (settled: OpenCode) => Generator<undefined, Stamp[]> }
+> {
     const { size } = start;
     const stamps: Stamp[] = [];
     const uses = new Map<Art, number>();
@@ -153,7 +212,9 @@ export function* fitStamps(
 
     /** Places a template matches, best first. `misses` is how many squares may be wrong. */
     const search = (tries: Template[], misses: (cells: number) => number): Found[] => {
-        const state = code.value.map((value, module) => (code.isFree(module) ? FREE : value));
+        const state = code.value.map((value, module) =>
+            given.has(module) ? EITHER : code.isFree(module) ? FREE : value
+        );
         const found: Found[] = [];
         for (const template of tries) {
             const { cells, stamp } = template;
@@ -171,6 +232,7 @@ export function* fitStamps(
                         }
                         const value = state[module];
                         if (value === FREE) spare++;
+                        else if (value === EITHER) continue;
                         else if (value === 1) {
                             dark++;
                             if (ink <= DARK) wrong += ink < LIGHT ? 1 : 0.6;
@@ -180,7 +242,7 @@ export function* fitStamps(
                     if (wrong > allowed) continue;
                     const score =
                         (dark + spare * 0.35 + cells.length * 0.12 - wrong * 2) *
-                        (1 - template.unclear) *
+                        (1 - template.risk / cells.length) *
                         luck;
                     if (dark > 0 || spare > 0) found.push({ template, x, y, score });
                 }
@@ -209,15 +271,15 @@ export function* fitStamps(
     };
 
     for (const side of LARGE) {
-        const tries = arts.flatMap(art => templatesOf(art, side, reliability));
+        const tries = emoji.flatMap(art => templatesOf(art, side, reliability));
         for (let turn = 0; turn < 2; turn++) {
             yield;
-            const found = search(tries, cells => cells * 0.05);
+            const found = search(tries, () => 0.6);
             let best: { trial: OpenCode; wrong: number; place: Found } | null = null;
             const affordable = found.filter(({ template }) => template.cells.length <= room);
             for (const place of affordable.slice(0, size > 45 ? 6 : 16)) {
                 const claimed = claim(place);
-                if (claimed.wrong > place.template.cells.length * 0.05) continue;
+                if (claimed.wrong > 1) continue;
                 if (!best || claimed.wrong < best.wrong) best = { ...claimed, place };
                 if (best.wrong === 0) break;
             }
@@ -227,10 +289,12 @@ export function* fitStamps(
         }
     }
 
-    // Few to choose from have to repeat, but not all in a row.
-    const repeats = Math.ceil(16 / arts.length);
-    const fill = function* (): Generator<undefined, Stamp[]> {
-        for (const side of MATCHED) {
+    const arts = [...emoji, ...symbols];
+    // Few to choose from have to repeat, and a large one saves several tiny ones.
+    const repeats = Math.ceil(200 / arts.length);
+    const fill = function* (settled: OpenCode): Generator<undefined, Stamp[]> {
+        code = settled;
+        for (const side of MATCHED.filter(value => value >= smallest)) {
             yield;
             const tries = arts.flatMap(art => templatesOf(art, side, reliability));
             const counts = new Map<Art, number>();
@@ -238,7 +302,7 @@ export function* fitStamps(
                 const { cells, stamp } = place.template;
                 const count = counts.get(stamp.art) ?? 0;
                 if (count >= repeats) continue;
-                if (cells.length > room) continue;
+                if (cells.length > room && !(replaceDots && side <= SMALL)) continue;
                 if (cells.some(({ dx, dy }) => taken[(place.y + dy) * size + place.x + dx]))
                     continue;
                 // Mostly white ones are pretty, but only the dark squares need covering.

@@ -1,22 +1,37 @@
-import { SYMBOLS } from './art.ts';
+import { SYMBOL_NAMES } from './glyphs.ts';
 import { type DoodleOptions, LEFTOVERS } from './layout.ts';
 
-const KEY = 'qr.handwriting';
+const KEY = 'qr.handwritten';
 
 export const DEFAULT_DOODLE: DoodleOptions = {
     text: 'Hi! You should scan this code',
     textSize: 100,
     letterCase: 'typed',
     underline: false,
-    symbolAmount: 10,
-    symbols: [...SYMBOLS],
+    symbolAmount: 30,
+    symbols: [
+        'heart',
+        'star',
+        'sparkle',
+        'moon',
+        'bolt',
+        'cloud',
+        'cat',
+        'house',
+        'crown',
+        'diamond',
+        'flower',
+        'smile',
+        'arrow',
+        'note'
+    ],
     typedSymbols: '',
-    leftovers: 'dots',
+    leftovers: 'squiggles',
     pen: 0.85,
     messiness: 40,
     version: 0,
     ecc: 'L',
-    reliability: 65,
+    reliability: 75,
     seed: 1
 };
 
@@ -33,8 +48,10 @@ export function savedDoodle(): DoodleOptions {
         const options: DoodleOptions = { ...DEFAULT_DOODLE, ...Object.fromEntries(known) };
         return {
             ...options,
-            symbols: SYMBOLS.filter(char => options.symbols.includes(char)),
-            leftovers: LEFTOVERS.includes(options.leftovers) ? options.leftovers : 'dots'
+            symbols: SYMBOL_NAMES.filter(name => options.symbols.includes(name)),
+            leftovers: LEFTOVERS.includes(options.leftovers)
+                ? options.leftovers
+                : DEFAULT_DOODLE.leftovers
         };
     } catch {
         return DEFAULT_DOODLE;

@@ -51,19 +51,38 @@ function generator(degree: number): number[] {
     return result;
 }
 
-/** Bits a scanner reads: byte mode, length, the text, then the terminator that ends it. */
+// Characters that take 5.5 bits instead of 8, in the order of their values. No small letters.
+const COMPACT = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:';
+
+export const isCompact = (text: string) => [...text].every(char => COMPACT.includes(char));
+
+/** Bits a scanner reads: mode, length, the text, then the terminator that ends it. */
 function messageBits(text: string, version: number): number[] {
-    const bytes = new TextEncoder().encode(text);
     const bits: number[] = [];
     const push = (value: number, length: number) => {
         for (let i = length - 1; i >= 0; i--) bits.push((value >>> i) & 1);
     };
-    push(4, 4);
-    push(bytes.length, version < 10 ? 8 : 16);
-    for (const byte of bytes) push(byte, 8);
+    if (isCompact(text)) {
+        push(2, 4);
+        push(text.length, version < 10 ? 9 : 11);
+        for (let i = 0; i < text.length; i += 2) {
+            const [first = '', second] = text.slice(i, i + 2);
+            const value = COMPACT.indexOf(first);
+            if (second === undefined) push(value, 6);
+            else push(value * COMPACT.length + COMPACT.indexOf(second), 11);
+        }
+    } else {
+        const bytes = new TextEncoder().encode(text);
+        push(4, 4);
+        push(bytes.length, version < 10 ? 8 : 16);
+        for (const byte of bytes) push(byte, 8);
+    }
     push(0, 4);
     return bits;
 }
+
+/** How many choices are tried together with each other one. */
+const PAIRED = 40;
 
 interface Block {
     /** Module index of each row. */
@@ -89,6 +108,8 @@ export class OpenCode {
     readonly codewordBlock: number[] = [];
     /** Wrong codewords a scanner can repair in each block. */
     readonly repairable: number;
+    /** How many modules can still be chosen. The rest of the free ones follow from those. */
+    choices = 0;
     private readonly blocks: Block[] = [];
     private readonly rowOf: Int32Array;
 
@@ -178,6 +199,7 @@ export class OpenCode {
     set(module: number, want: number): boolean {
         const block = this.blockOf(module);
         if (!block || !this.isFree(module)) return this.value[module] === want;
+        this.choices--;
         const { modules, rows, words } = block;
         const start = (this.rowOf[module] ?? 0) * words;
         const pivot = rows.slice(start, start + words);
@@ -193,6 +215,92 @@ export class OpenCode {
             this.value[other] = (this.value[other] ?? 0) ^ flip;
         });
         return true;
+    }
+
+    /**
+     * Decides every module that's still free so that the dark ones cost the least, by what
+     * each costs dark (below 0 to want it dark). Those early in `order` are the surest to
+     * come out as wanted. Returns what they cost.
+     */
+    settle(cost: Float32Array, order: number[]): number {
+        for (const [index, block] of this.blocks.entries()) {
+            const own = order.filter(
+                module => this.codewordBlock[this.codeword[module] ?? -1] === index
+            );
+            this.settleBlock(block, cost, own);
+        }
+        return this.value.reduce((sum, value, module) => sum + value * (cost[module] ?? 0), 0);
+    }
+
+    private settleBlock({ modules, rows, words }: Block, cost: Float32Array, order: number[]) {
+        // Rewrites the rows so that each choice left is the value of one module.
+        const used = new Uint32Array(words);
+        const choices: { row: number; word: number; bit: number }[] = [];
+        for (const module of order) {
+            const start = (this.rowOf[module] ?? 0) * words;
+            const pivot = rows.slice(start, start + words);
+            const word = pivot.findIndex((bits, w) => (bits & ~(used[w] ?? 0)) !== 0);
+            if (word === -1) continue;
+            const left = (pivot[word] ?? 0) & ~(used[word] ?? 0);
+            const bit = left & -left;
+            for (let row = 0; row < rows.length; row += words) {
+                if (!((rows[row + word] ?? 0) & bit)) continue;
+                for (let w = 0; w < words; w++) {
+                    rows[row + w] = (rows[row + w] ?? 0) ^ (pivot[w] ?? 0);
+                }
+                rows[row + word] = (rows[row + word] ?? 0) | bit;
+            }
+            used[word] = (used[word] ?? 0) | bit;
+            choices.push({ row: start / words, word, bit });
+        }
+
+        // The modules each choice flips, and what flipping each of those would add.
+        const flips = choices.map(({ word, bit }) =>
+            modules.flatMap((_, row) => ((rows[row * words + word] ?? 0) & bit ? [row] : []))
+        );
+        const adds = Float32Array.from(modules, module =>
+            this.value[module] ? -(cost[module] ?? 0) : (cost[module] ?? 0)
+        );
+        const flip = (choice: number) => {
+            for (const row of flips[choice] ?? []) {
+                const module = modules[row] ?? 0;
+                this.value[module] = (this.value[module] ?? 0) ^ 1;
+                adds[row] = -(adds[row] ?? 0);
+            }
+        };
+        // All as wanted, which leaves only the squares that follow from them to improve.
+        for (const [choice, { row }] of choices.entries()) if ((adds[row] ?? 0) < 0) flip(choice);
+        const total = (choice: number) =>
+            (flips[choice] ?? []).reduce((sum, row) => sum + (adds[row] ?? 0), 0);
+        for (;;) {
+            const ranked = flips
+                .map((_, choice) => ({ choice, add: total(choice) }))
+                .toSorted((a, b) => a.add - b.add);
+            const [first] = ranked;
+            if (!first) break;
+            if (first.add < -0.01) {
+                flip(first.choice);
+                continue;
+            }
+            // Two together can still help: what both flip stays as it is.
+            let least = -0.01;
+            let pair: [number, number] | null = null;
+            const both = new Float32Array(modules.length);
+            for (const one of ranked.slice(0, PAIRED)) {
+                both.fill(0);
+                for (const row of flips[one.choice] ?? []) both[row] = adds[row] ?? 0;
+                for (const other of ranked) {
+                    if (other.choice === one.choice) continue;
+                    let add = one.add + other.add;
+                    for (const row of flips[other.choice] ?? []) add -= 2 * (both[row] ?? 0);
+                    if (add < least) [least, pair] = [add, [one.choice, other.choice]];
+                }
+            }
+            if (!pair) break;
+            pair.forEach(choice => flip(choice));
+        }
+        rows.fill(0);
+        this.choices -= choices.length;
     }
 
     private blockOf(module: number): Block | undefined {
@@ -228,6 +336,7 @@ export class OpenCode {
     ) {
         const { size } = this;
         const words = Math.ceil((dataBytes * 8) / 32);
+        this.choices += dataBytes * 8 - known.length;
         const byteRow = new Int32Array(dataBytes + divisor.length).fill(-1);
         const modules: number[] = [];
         layout.order.forEach((entry, codeword) => {

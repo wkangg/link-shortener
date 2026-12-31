@@ -3,16 +3,16 @@ import { describe, expect, test } from 'bun:test';
 import jsQR from 'jsqr';
 import { encode } from 'uqr';
 
+import { artOf, inkAt, keepArt, stampOutlines } from '../src/dashboard/client/doodle/art.ts';
 import {
-    artOf,
-    inkAt,
-    keepArt,
-    stampOutlines,
-    SYMBOLS
-} from '../src/dashboard/client/doodle/art.ts';
-import { type Doodle, doodles, doodleSvg } from '../src/dashboard/client/doodle/draw.ts';
-import { undrawable } from '../src/dashboard/client/doodle/glyphs.ts';
+    type Doodle,
+    doodles,
+    doodleSvg,
+    squiggleWidth
+} from '../src/dashboard/client/doodle/draw.ts';
+import { isEmoji, SYMBOL_NAMES, undrawable } from '../src/dashboard/client/doodle/glyphs.ts';
 import type { DoodleOptions } from '../src/dashboard/client/doodle/layout.ts';
+import { drawnLink } from '../src/dashboard/client/doodle/link.ts';
 import { type Ecc, OpenCode } from '../src/dashboard/client/doodle/matrix.ts';
 import { DEFAULT_DOODLE } from '../src/dashboard/client/doodle/saved.ts';
 import { isInside, outlines, type Point } from '../src/dashboard/client/doodle/trace.ts';
@@ -25,7 +25,7 @@ const ring = (radius: number, corners = 40) =>
         return [radius * Math.sin(angle), -radius * Math.cos(angle)];
     });
 // The font needs a browser, so these stand in for its emoji: disks, rings and polygons.
-SYMBOLS.forEach((char, i) => {
+['⭐', '🍕', '🔥', '🐱', '🍎', '❤'].forEach((char, i) => {
     const outer = ring(10, [40, 3, 4, 6][i % 4]);
     keepArt(char, artOf(char, i % 3 === 0 ? [outer, ring(6)] : [outer]));
 });
@@ -100,11 +100,15 @@ function read(doodle: Doodle): string | undefined {
         bitmap.fill(x + middle, y + middle, middle - 2);
     }
     for (const stamp of doodle.stamps) bitmap.fillInside(stampOutlines(stamp));
-    for (const points of doodle.lines) {
+    const strokes = [
+        ...doodle.lines.map(points => ({ points, width: doodle.pen })),
+        ...doodle.squiggles.map(points => ({ points, width: squiggleWidth(doodle.pen) }))
+    ];
+    for (const { points, width } of strokes) {
         points.forEach(([x, y], i) => {
             const [nx, ny] = points[i + 1] ?? [x, y];
             for (let t = 0; t < 1; t += 0.2) {
-                bitmap.fill(x + (nx - x) * t, y + (ny - y) * t, doodle.pen / 2, { round: true });
+                bitmap.fill(x + (nx - x) * t, y + (ny - y) * t, width / 2, { round: true });
             }
         });
     }
@@ -117,6 +121,9 @@ function read(doodle: Doodle): string | undefined {
 function countLetters(options: Partial<DoodleOptions>): number {
     return draw({ symbolAmount: 0, ...options }).lines.length;
 }
+
+const drawn = (options: Partial<DoodleOptions>) =>
+    new Set(draw(options).stamps.map(({ art }) => art.char));
 
 describe('open QR code', () => {
     test.each<[number, Ecc]>([
@@ -140,6 +147,22 @@ describe('open QR code', () => {
         }
     });
 
+    test('settles on far fewer dark squares than light, and still reads', () => {
+        const code = new OpenCode('https://a.co/b', 4, 'L', 0);
+        const free = [...code.value.keys()].filter(module => code.isFree(module));
+        const plain = code.clone();
+        for (const module of free) plain.set(module, 0);
+        code.settle(new Float32Array(code.value.length).fill(1), free);
+        const dark = ({ value }: OpenCode) => free.filter(module => value[module]).length;
+        expect(dark(code)).toBeLessThan(dark(plain) * 0.8);
+        expect(free.some(module => code.isFree(module))).toBe(false);
+        const bitmap = new Bitmap(code.size, 4);
+        code.value.forEach((value, i) => {
+            if (value) bitmap.fill((i % code.size) + 0.5, Math.floor(i / code.size) + 0.5, 0.5);
+        });
+        expect(bitmap.decode()).toBe('https://a.co/b');
+    });
+
     test('is a code uqr would make when the padding is the usual one', () => {
         const [version, mask, text] = [3, 2, 'https://a.co/b'];
         const usual = encode(text, {
@@ -157,14 +180,29 @@ describe('open QR code', () => {
     });
 });
 
+describe('link in a handwritten QR code', () => {
+    test.each([
+        ['https://a.co/Hello-1', 'Hello-1', 'HTTPS://A.CO/HELLO-1+'],
+        ['http://localhost:3200/', '', 'HTTP://LOCALHOST:3200/+'],
+        // There's no compact underscore, and a path may tell capitals apart.
+        ['https://a.co/my_link', 'my_link', 'https://a.co/my_link?qr'],
+        ['https://a.co/go/hi', 'hi', 'https://a.co/go/hi?qr']
+    ])('is in capitals if it can be: %s', (shortUrl, slug, link) => {
+        expect(drawnLink(shortUrl, slug)).toBe(link);
+    });
+});
+
 describe('handwritten QR code', () => {
     test.each<[string, Partial<DoodleOptions>]>([
         ['the defaults', {}],
         ['no words or symbols', { text: '', symbols: [] }],
         ['only symbols', { text: '', symbolAmount: 100 }],
-        ['as many symbols as fit', { symbolAmount: 100, leftovers: 'symbols' }],
-        ['a single symbol', { symbols: ['🔥'] }],
-        ['tiny symbols and dots only', { symbolAmount: 0, leftovers: 'both' }],
+        ['as many symbols as fit', { symbols: SYMBOL_NAMES, symbolAmount: 100 }],
+        ['a single symbol', { symbols: ['heart'] }],
+        ['plain dots', { symbols: [], leftovers: 'dots' }],
+        ['emoji in the gaps', { typedSymbols: '🍕 🔥 :3' }],
+        ['small drawings', { leftovers: 'drawings' }],
+        ['small drawings and dots only', { symbolAmount: 0, leftovers: 'both' }],
         ['the thinnest pen, neatest letters', { pen: 0.5, reliability: 0 }],
         ['the thickest pen', { pen: 1, messiness: 100, underline: true }],
         ['high error correction', { ecc: 'H' }],
@@ -176,6 +214,17 @@ describe('handwritten QR code', () => {
 
     test('scans with a long link', () => {
         const link = `https://example.com/${'long-slug-'.repeat(20)}?qr`;
+        for (const seed of [1, 2, 6]) expect(read(draw({ seed }, link))).toBe(link);
+    });
+
+    test('joins leftover squares into squiggles, for far fewer small drawings', () => {
+        const [joined, apart] = [draw(), draw({ leftovers: 'drawings' })];
+        expect(joined.squiggles.length).toBeGreaterThan(10);
+        expect(apart.squiggles).toEqual([]);
+        expect(joined.stamps.length).toBeLessThan(apart.stamps.length / 2);
+    });
+
+    test.each(['HTTPS://A.CO/B+', 'HTTPS://EXAMPLE.COM/HELLO-1+'])('scans with %s', link => {
         expect(read(draw({}, link))).toBe(link);
     });
 
@@ -183,15 +232,29 @@ describe('handwritten QR code', () => {
         expect(() => draw({}, `https://example.com/${'x'.repeat(2000)}`)).toThrow('too long');
     });
 
-    test('uses only the chosen symbols, typed ones included', () => {
+    test('uses only the chosen symbols, and no emoji but those typed', () => {
         keepArt('🦆', artOf('🦆', [ring(5)]));
-        const { stamps } = draw({
-            symbols: ['⭐', '🍕'],
-            typedSymbols: '🦆',
-            symbolAmount: 80
-        });
-        expect(new Set(stamps.map(({ art }) => art.char))).toEqual(new Set(['⭐', '🍕', '🦆']));
-        expect(draw({ leftovers: 'dots', symbolAmount: 0 }).stamps).toEqual([]);
+        expect([...drawn({})].filter(char => isEmoji(char))).toEqual([]);
+        expect(drawn({ symbols: ['star', 'heart'], typedSymbols: '🦆' })).toEqual(
+            new Set(['star', 'heart', '🦆'])
+        );
+        expect(drawn({ leftovers: 'dots', symbolAmount: 0 }).size).toBe(0);
+    });
+
+    test('covers leftover squares with drawings, not dots', () => {
+        for (const seed of [1, 2, 3]) expect(draw({ seed }).dots.length).toBeLessThan(10);
+        expect(draw({ leftovers: 'dots' }).dots.length).toBeGreaterThan(50);
+    });
+
+    test('leaves emoji free of dots and gaps', () => {
+        const { stamps, dots, gaps } = draw({ text: 'hello 🍕 🔥 🐱', typedSymbols: '🍎' });
+        const emoji = stamps.filter(({ art }) => isEmoji(art.char));
+        expect(emoji.length).toBeGreaterThan(3);
+        for (const { x, y, size } of emoji) {
+            for (const [px, py] of [...dots, ...gaps]) {
+                expect(Math.hypot(px - x, py - y)).toBeGreaterThan(size * 0.4);
+            }
+        }
     });
 
     test('puts emoji among the words, each once', () => {
@@ -222,9 +285,21 @@ describe('handwritten QR code', () => {
         expect(countLetters({ text: 'l l l' })).toBe(3);
     });
 
+    test.each(['lll.lll', 'lllllllllllllllllllll', 'congratulations!'])(
+        'keeps %s on one line',
+        text => {
+            const { lines } = draw({ text, symbolAmount: 0, messiness: 0 });
+            const middles = lines.map(
+                line => line.reduce((sum, [, y]) => sum + y, 0) / line.length
+            );
+            // Letters on one line differ by less than the height of one.
+            expect(Math.max(...middles) - Math.min(...middles)).toBeLessThan(6);
+        }
+    );
+
     test('draws more large symbols when asked for more', () => {
         const large = [0, 20, 100].map(
-            symbolAmount => draw({ symbolAmount }).stamps.filter(({ size }) => size > 1.5).length
+            symbolAmount => draw({ text: '', leftovers: 'dots', symbolAmount }).lines.length
         );
         expect(large[0]).toBe(0);
         expect(large[1]).toBeGreaterThan(0);

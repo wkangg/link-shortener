@@ -1,6 +1,6 @@
 import fontUrl from '@fontsource-variable/noto-emoji/files/noto-emoji-emoji-wght-normal.woff2';
 
-import { type Art, artOf, getArt, keepArt } from './art.ts';
+import { type Art, artOf, getArt, keepArt, plain } from './art.ts';
 import { charsOf, isEmoji } from './glyphs.ts';
 import { outlines } from './trace.ts';
 
@@ -54,5 +54,5 @@ export async function loadEmoji(text: string): Promise<void> {
     ctx.font = `500 ${FONT_SIZE}px "${FAMILY}"`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    for (const char of new Set(chars)) keepArt(char, trace(ctx, char));
+    for (const char of new Set(chars)) keepArt(char, trace(ctx, plain(char)));
 }

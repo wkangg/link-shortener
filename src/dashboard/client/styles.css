@@ -2095,10 +2095,18 @@ button.badge {
     border-radius: 0.4rem;
     background: none;
     color: var(--text-secondary);
-    font:
-        1.25rem/1.4 'Noto Emoji Variable',
-        sans-serif;
+    line-height: 0;
     cursor: pointer;
+}
+
+.doodle-symbols svg {
+    width: 1.35rem;
+    height: 1.35rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
 .doodle-symbols button[aria-pressed='true'] {
