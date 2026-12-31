@@ -388,7 +388,7 @@ export function writeText(
         });
         const text = line.words.join('');
         // Not where something hangs below the line.
-        if (options.underline && !/[gjpqy,;]/.test(text) && !isEmoji(text)) {
+        if (options.underline && !/[gjpqy,;]/.test(text.normalize('NFD')) && !isEmoji(text)) {
             const xs = strokes.slice(lineStart).flatMap(points => points.map(([px]) => px));
             const [from, to] = [Math.min(...xs), Math.max(...xs)];
             // Along the middle of a row, so a straight pen covers it.
