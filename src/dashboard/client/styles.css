@@ -2076,6 +2076,37 @@ button.badge {
     resize: vertical;
 }
 
+/* The longest options, such as "Keep words together", need over half the row. */
+.qr-handwritten .field-row > .field {
+    flex: 1 1 auto;
+}
+
+/* Wide enough for all the options beside the drawing, so a laptop doesn't have to scroll. */
+@media (min-width: 1200px) {
+    .dialog:has(.qr-handwritten) {
+        width: 76rem;
+    }
+
+    .qr-handwritten {
+        grid-template-columns: minmax(0, 1fr) 48rem;
+        gap: 1.75rem;
+    }
+
+    .qr-handwritten .qr-options {
+        display: block;
+        columns: 2;
+        column-gap: 1.75rem;
+    }
+
+    .qr-handwritten .qr-options > * {
+        break-inside: avoid;
+    }
+
+    .qr-handwritten .qr-options > :not(:last-child) {
+        margin-bottom: 0.75rem;
+    }
+}
+
 .doodle-note {
     margin: 0;
     font-size: 0.85rem;
