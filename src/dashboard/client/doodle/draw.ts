@@ -117,23 +117,11 @@ class InkMap {
     }
 
     add(x: number, y: number, id = -1) {
-        // eachNear without the callback, which takes most of the time here.
-        const { size, reach, distance, nearest } = this;
-        const right = Math.min(size - 1, x - 0.5 + reach);
-        const bottom = Math.min(size - 1, y - 0.5 + reach);
-        const left = Math.max(0, Math.ceil(x - 0.5 - reach));
-        for (let my = Math.max(0, Math.ceil(y - 0.5 - reach)); my <= bottom; my++) {
-            const down = (my + 0.5 - y) ** 2;
-            for (let mx = left; mx <= right; mx++) {
-                const square = (mx + 0.5 - x) ** 2 + down;
-                if (square > reach * reach) continue;
-                const module = my * size + mx;
-                const away = Math.sqrt(square);
-                if (away >= (distance[module] ?? 0)) continue;
-                distance[module] = away;
-                nearest[module] = id;
-            }
-        }
+        eachNear(x, y, this.size, this.reach, (module, distance) => {
+            if (distance >= (this.distance[module] ?? 0)) return;
+            this.distance[module] = distance;
+            this.nearest[module] = id;
+        });
     }
 
     clear() {
@@ -259,19 +247,12 @@ function bend(strokes: Point[][], code: OpenCode, page: Page, given: Set<number>
         }
         for (let i = 0; i < n; i++) {
             const [x, y] = [at(i, 0), at(i, 1)];
-            const right = Math.min(size - 1, x - 0.5 + outside);
-            const bottom = Math.min(size - 1, y - 0.5 + outside);
-            for (let my = Math.max(0, Math.ceil(y - 0.5 - outside)); my <= bottom; my++) {
-                for (let mx = Math.max(0, Math.ceil(x - 0.5 - outside)); mx <= right; mx++) {
-                    if (!isLight[my * size + mx]) continue;
-                    const [dx, dy] = [x - (mx + 0.5), y - (my + 0.5)];
-                    const square = dx * dx + dy * dy;
-                    if (square > outside * outside) continue;
-                    const distance = Math.sqrt(square);
-                    const push = ((outside - distance) / Math.max(0.01, distance)) * 0.5;
-                    nudge(i, dx * push, dy * push);
-                }
-            }
+            eachNear(x, y, size, outside, (module, distance) => {
+                if (!isLight[module]) return;
+                const push = ((outside - distance) / Math.max(0.01, distance)) * 0.5;
+                const [mx, my] = [(module % size) + 0.5, Math.floor(module / size) + 0.5];
+                nudge(i, (x - mx) * push, (y - my) * push);
+            });
         }
     }
     for (let i = 0; i < 2; i++) {

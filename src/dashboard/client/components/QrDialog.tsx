@@ -56,7 +56,7 @@ const PIXELS_PER_SQUARE = 6;
 
 const REDRAW_DELAY_MS = 150;
 
-/** Browsers wait 4 ms or more between timers, so each does as many steps as fit in a frame. */
+/** Browsers wait 4 ms or more between timers, so each starts steps for this long. */
 const STEPS_MS = 10;
 
 interface Drawn {

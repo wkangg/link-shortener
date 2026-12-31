@@ -98,7 +98,8 @@ interface Block {
  * a module dark or light, until every module left follows from the ones already set.
  *
  * A mask only flips values, never which bits a module depends on. Without a `mask`, `value` holds
- * one bit per mask, so that setting a module once does it for all of them; `withMask` picks one.
+ * one bit per mask, so that setting a module once does it for all of them: 255 is dark in every
+ * one. `withMask` picks one, which `settle` needs.
  */
 export class OpenCode {
     readonly size: number;
@@ -198,7 +199,7 @@ export class OpenCode {
         });
     }
 
-    /** One mask of a code made for all of them. Shares its rows, so `clone` it before a `set`. */
+    /** One mask of a code made for all of them. Shares its rows: `clone` it before `set` or `settle`. */
     withMask(mask: number): OpenCode {
         return this.copy({ value: this.value.map(bits => (bits >>> mask) & 1) });
     }
@@ -321,18 +322,10 @@ export class OpenCode {
             const both = new Float32Array(modules.length);
             for (const one of ranked.slice(0, PAIRED)) {
                 both.fill(0);
-                // The most that what both flip can save, however much of it they share.
-                let most = 0;
-                for (const row of one.flipped) {
-                    const add = adds[row] ?? 0;
-                    both[row] = add;
-                    if (add > 0) most += add;
-                }
+                for (const row of one.flipped) both[row] = adds[row] ?? 0;
                 for (const other of ranked) {
                     if (other.choice === one.choice) continue;
                     let add = one.add + other.add;
-                    // They're in order, so no later one can do better.
-                    if (add - 2 * most >= least) break;
                     for (const row of other.flipped) add -= 2 * (both[row] ?? 0);
                     if (add < least) [least, pair] = [add, [one.choice, other.choice]];
                 }
