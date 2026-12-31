@@ -217,15 +217,15 @@ export function QrDialog({ shortUrl, slug, onClose }: QrDialogProps) {
                             <button
                                 type="button"
                                 className="button"
+                                disabled={!drawn?.doodle}
                                 onClick={() => setShowSquares(!showSquares)}
                             >
                                 {showSquares ? 'Hide squares' : 'Show squares'}
                             </button>
-                            {showSquares && (
+                            {showSquares && drawn?.doodle && (
                                 <p className="doodle-note">
-                                    Scanners read the middle of each square: filled marks should be
-                                    dark, empty ones light. Error correction makes up for a few that
-                                    aren’t. Downloads don’t include the marks.
+                                    Filled marks should be inked, empty ones blank. Scanners cope
+                                    with a few misses. Downloads leave the marks out.
                                 </p>
                             )}
                         </>

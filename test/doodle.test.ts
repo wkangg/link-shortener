@@ -417,19 +417,14 @@ describe('handwritten QR code', () => {
 
     test('marks the squares scanners read, only when asked', () => {
         const doodle = draw();
-        const bitmap = new Bitmap(doodle.size, 8);
-        for (const { x, y, size } of doodle.squares) {
-            const middle = size / 2;
-            bitmap.fill(x + middle, y + middle, middle);
-            bitmap.fill(x + middle, y + middle, middle - 1, { dark: false });
-            bitmap.fill(x + middle, y + middle, middle - 2);
-        }
-        for (const { middle, dark } of doodle.modules) if (dark) bitmap.fill(...middle, 0.5);
-        expect(bitmap.decode()).toBe(LINK);
+        const dots = doodle.modules.filter(({ dark }) => dark).map(({ middle }) => middle);
+        const bare = { ...doodle, lines: [], squiggles: [], stamps: [], gaps: [], dots };
+        expect(read(bare)).toBe(LINK);
 
         const look = { border: 2, color: '#112233', background: '#ffeedd' };
         const marks = doodleSvg(doodle, { ...look, marks: true }).match(/h3v3h-3z/g);
-        expect(marks).toHaveLength(doodle.modules.length);
+        // All but three finders with their separators, and the alignment square.
+        expect(marks).toHaveLength(doodle.size ** 2 - 3 * 64 - 25);
         expect(doodleSvg(doodle, look)).not.toContain('h3v3h-3z');
     });
 });

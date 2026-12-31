@@ -41,7 +41,7 @@ export interface Doodle {
     dots: Point[];
     gaps: Point[];
     squares: { x: number; y: number; size: number }[];
-    /** What each square outside those reads as when scanned, by its middle. */
+    /** What each square outside those should read as, by its middle. */
     modules: { middle: Point; dark: boolean }[];
     /** Largest share of any block's error correction the drawing uses, 0 to 1. */
     used: number;
@@ -1207,7 +1207,7 @@ export function* doodles(link: string, options: DoodleOptions): Generator<undefi
 
 const round = (value: number) => String(Math.round(value * 100) / 100);
 
-/** SVG in the same units as uqr's: 10 per module. `marks` fades the ink and shows what scanners read. */
+/** SVG in the same units as uqr's: 10 per module. `marks` fades the ink and shows what scanners should read. */
 export function doodleSvg(
     doodle: Doodle,
     look: { border: number; color: string; background: string; marks?: boolean }
