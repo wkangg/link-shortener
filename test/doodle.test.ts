@@ -416,7 +416,7 @@ describe('handwritten QR code', () => {
     });
 
     test('marks the squares scanners read, only when asked', () => {
-        const doodle = draw();
+        const doodle = draw({ version: 6 });
         const dots = doodle.modules.filter(({ dark }) => dark).map(({ middle }) => middle);
         const bare = { ...doodle, lines: [], squiggles: [], stamps: [], gaps: [], dots };
         expect(read(bare)).toBe(LINK);
