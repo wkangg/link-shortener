@@ -66,6 +66,7 @@ const TRIED = 12;
 const FAINT = 0.15;
 const FREE = 2;
 const EITHER = 3;
+const TAKEN = 4;
 
 const riskOf = (ink: number) => (ink >= LIGHT && ink <= DARK ? 0.6 - Math.abs(ink - 0.5) : 0);
 const totalRisk = (cells: { ink: number }[]) =>
@@ -233,23 +234,29 @@ export function* fitStamps(
 
     const search = (tries: Template[], allowed: number, light: number): Found[] => {
         const state = code.value.map((value, module) =>
-            given.has(module) ? EITHER : code.isFree(module) ? FREE : value
+            taken[module] ? TAKEN : given.has(module) ? EITHER : code.isFree(module) ? FREE : value
         );
         const found: Found[] = [];
         for (const template of tries) {
             const { cells, stamp } = template;
             const luck = (0.7 + random() * 0.6) * 0.55 ** (uses.get(stamp.art) ?? 0);
-            for (let y = 0; y < size; y++) {
-                for (let x = 0; x < size; x++) {
-                    let [wrong, dark, spare] = [0, 0, 0];
-                    for (const { dx, dy, ink } of cells) {
-                        const [mx, my] = [x + dx, y + dy];
-                        const module = my * size + mx;
-                        if (mx < 0 || my < 0 || mx >= size || my >= size || taken[module]) {
+            const [dxs, dys] = [cells.map(({ dx }) => dx), cells.map(({ dy }) => dy)];
+            const offsets = Int32Array.from(cells, ({ dx, dy }) => dy * size + dx);
+            const inks = Float64Array.from(cells, ({ ink }) => ink);
+            const [right, bottom] = [size - Math.max(0, ...dxs), size - Math.max(0, ...dys)];
+            for (let y = Math.max(0, -Math.min(...dys)); y < bottom; y++) {
+                for (let x = Math.max(0, -Math.min(...dxs)); x < right; x++) {
+                    const at = y * size + x;
+                    let wrong = 0;
+                    let dark = 0;
+                    let spare = 0;
+                    for (let i = 0; i < offsets.length; i++) {
+                        const value = state[at + (offsets[i] ?? 0)];
+                        const ink = inks[i] ?? 0;
+                        if (value === TAKEN) {
                             wrong = Infinity;
                             break;
                         }
-                        const value = state[module];
                         if (value === FREE) spare++;
                         else if (value === EITHER) continue;
                         else if (value === 1) {

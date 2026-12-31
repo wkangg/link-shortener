@@ -20,12 +20,19 @@ export interface Art {
 function shapeOf(outlines: Point[][]): Shape {
     const grid = new Uint8Array(GRID * GRID);
     for (let y = 0; y < GRID; y++) {
-        const py = (y + 0.5) / GRID - 0.5;
-        for (let x = 0; x < GRID; x++) {
-            const point: Point = [(x + 0.5) / GRID - 0.5, py];
-            let inside = false;
-            for (const outline of outlines) if (isInside(point, outline)) inside = !inside;
-            grid[y * GRID + x] = Number(inside);
+        // Even-odd like `isInside`, but a row at a time: each edge flips all that's left of it.
+        const middle = (y + 0.5) / GRID - 0.5;
+        for (const outline of outlines) {
+            let [px, py] = outline.at(-1) ?? [0, 0];
+            for (const [qx, qy] of outline) {
+                if (qy > middle !== py > middle) {
+                    const edge = ((px - qx) * (middle - qy)) / (py - qy) + qx;
+                    for (let x = 0; x < GRID && (x + 0.5) / GRID - 0.5 < edge; x++) {
+                        grid[y * GRID + x] = (grid[y * GRID + x] ?? 0) ^ 1;
+                    }
+                }
+                [px, py] = [qx, qy];
+            }
         }
     }
     return { outlines, grid };
@@ -78,6 +85,9 @@ const SPOTS = [-0.4, -0.27, -0.13, 0, 0.13, 0.27, 0.4].flatMap((dy, _, steps) =>
     steps.map(dx => ({ dx, dy, weight: Math.exp(-(dx * dx + dy * dy) / 0.045) }))
 );
 const TOTAL = SPOTS.reduce((sum, { weight }) => sum + weight, 0);
+const SPOT_X = Float64Array.from(SPOTS, ({ dx }) => dx);
+const SPOT_Y = Float64Array.from(SPOTS, ({ dy }) => dy);
+const SPOT_INK = Float64Array.from(SPOTS, ({ weight }) => weight / TOTAL);
 /** Ink above DARK reads as dark and below LIGHT as light; between, it could be either. */
 export const DARK = 0.72;
 export const LIGHT = 0.25;
@@ -94,18 +104,20 @@ export function inkAt(
     reliability: number
 ): { ink: number; touches: boolean } {
     const [cos, sin] = [Math.cos(turn) / size, Math.sin(turn) / size];
-    const shape = solid ? art.solid : art.full;
+    const outer = art.solid.grid;
+    const { grid } = solid ? art.solid : art.full;
     let [ink, covered] = [0, 0];
     let touches = false;
-    for (const { dx, dy, weight } of SPOTS) {
-        const [px, py] = [mx + 0.5 + dx - x, my + 0.5 + dy - y];
+    for (let i = 0; i < SPOT_INK.length; i++) {
+        const px = mx + 0.5 + (SPOT_X[i] ?? 0) - x;
+        const py = my + 0.5 + (SPOT_Y[i] ?? 0) - y;
         const gx = Math.floor((px * cos + py * sin + 0.5) * GRID);
         const gy = Math.floor((py * cos - px * sin + 0.5) * GRID);
         if (gx < 0 || gy < 0 || gx >= GRID || gy >= GRID) continue;
         const at = gy * GRID + gx;
-        touches ||= art.solid.grid[at] === 1;
-        if (!shape.grid[at]) continue;
-        ink += weight / TOTAL;
+        touches ||= outer[at] === 1;
+        if (!grid[at]) continue;
+        ink += SPOT_INK[i] ?? 0;
         covered += 1 / SPOTS.length;
     }
     if (ink > DARK && covered < reliability * 0.01) ink = DARK;
