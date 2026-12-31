@@ -1154,8 +1154,8 @@ export function* doodles(link: string, options: DoodleOptions): Generator<undefi
             variant < (from.text.filled === undefined ? 1 : insets.length);
             variant++
         ) {
+            if (variant === 0 && masks.length > 1) continue;
             const others = variant > 0 ? allMasks : allMasks.filter(i => !masks.includes(i));
-            if (others.length === 0) continue;
             const inset = { ...area, right: area.right + (insets[variant] ?? 0) };
             for (const batch of batchesOf(version, others)) {
                 attempt(version, opened, inset, batch, variant);

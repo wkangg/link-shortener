@@ -93,13 +93,10 @@ interface Block {
 }
 
 /**
- * A QR code whose padding is still undecided. Scanners stop at the terminator, so every bit
- * after it is free, and each module is the XOR of some free bits. `set` uses one up to make
- * a module dark or light, until every module left follows from the ones already set.
- *
- * A mask only flips values, never which bits a module depends on. Without a `mask`, `value` holds
- * one bit per mask, so that setting a module once does it for all of them: 255 is dark in every
- * one. `withMask` picks one, which `settle` needs.
+ * A QR code whose padding is still undecided: scanners stop at the terminator, so every bit after
+ * it is free, and each module is the XOR of some free bits. `set` uses one up. A mask only flips
+ * values, so without a `mask`, `value` holds one bit per mask and `set` does all of them at once
+ * (255 is dark in every one). `withMask` picks one, which `settle` needs.
  */
 export class OpenCode {
     readonly size: number;
