@@ -1089,16 +1089,20 @@ export function* doodles(link: string, options: DoodleOptions): Generator<undefi
 
     // Text kept together grows with the code, and so would what its emoji get wrong.
     let shrink = 1;
-    let tried: { version: number; area: Area; mask: number; from: Draft }[] = [];
+    let tried: { version: number; opened: OpenCode; area: Area; from: Draft }[] = [];
     const codes = new Map<number, OpenCode>();
-    const attempt = (version: number, area: Area, masks: number[], variant = 0) => {
-        const opened = codes.get(version) ?? new OpenCode(link, version, options.ecc);
-        codes.set(version, opened);
+    const attempt = (
+        version: number,
+        opened: OpenCode,
+        area: Area,
+        masks: number[],
+        variant = 0
+    ) => {
         const sized = { ...options, textSize: options.textSize * shrink };
-        for (const [i, from] of drafts(opened, sized, version, area, masks, variant).entries()) {
+        for (const from of drafts(opened, sized, version, area, masks, variant)) {
             // Words that only fit without the inset would be broken for it.
             if (variant > 0 && from.text.filled === undefined) continue;
-            tried.push({ version, area, mask: masks[i] ?? 0, from });
+            tried.push({ version, opened, area, from });
         }
     };
     const neatest = () => tried.toSorted((a, b) => a.from.cost - b.from.cost);
@@ -1110,9 +1114,15 @@ export function* doodles(link: string, options: DoodleOptions): Generator<undefi
     let isPossible = false;
     for (;;) {
         for (const version of versions) {
+            let opened = codes.get(version);
+            if (!opened) {
+                opened = new OpenCode(link, version, options.ecc);
+                codes.set(version, opened);
+                yield;
+            }
             for (const area of options.layout === 'fill' ? [WHOLE] : AREAS) {
                 for (const batch of batchesOf(version, masks)) {
-                    attempt(version, area, batch);
+                    attempt(version, opened, area, batch);
                     yield;
                 }
             }
@@ -1134,7 +1144,7 @@ export function* doodles(link: string, options: DoodleOptions): Generator<undefi
         ({ version, area }, i, all) =>
             all.findIndex(other => other.version === version && other.area === area) === i
     );
-    for (const { version, area, mask, from } of places.slice(
+    for (const { version, opened, area, from } of places.slice(
         0,
         Math.max(...versions) > 8 ? 1 : 2
     )) {
@@ -1144,12 +1154,11 @@ export function* doodles(link: string, options: DoodleOptions): Generator<undefi
             variant < (from.text.filled === undefined ? 1 : insets.length);
             variant++
         ) {
-            const others =
-                variant > 0 ? allMasks : masks.length > 1 ? [] : allMasks.filter(i => i !== mask);
+            const others = variant > 0 ? allMasks : allMasks.filter(i => !masks.includes(i));
             if (others.length === 0) continue;
             const inset = { ...area, right: area.right + (insets[variant] ?? 0) };
             for (const batch of batchesOf(version, others)) {
-                attempt(version, inset, batch, variant);
+                attempt(version, opened, inset, batch, variant);
                 yield;
             }
         }

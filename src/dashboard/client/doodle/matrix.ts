@@ -103,7 +103,7 @@ interface Block {
  */
 export class OpenCode {
     readonly size: number;
-    /** 1 is dark. Final only once `isFree` is false. */
+    /** 1 is dark, or 255 in a code for all masks. Final only once `isFree` is false. */
     readonly value: Uint8Array;
     /** uqr's module types: 0 is data, 2 a finder (separator included), 4 an alignment square. */
     readonly types: Uint8Array;
@@ -217,7 +217,7 @@ export class OpenCode {
         return false;
     }
 
-    /** Makes a module dark (1) or light (0) if it's still free. Returns whether it is that now. */
+    /** Makes a module dark (1, or 255 for all masks) or light (0) if it's still free. Returns whether it is that now. */
     set(module: number, want: number): boolean {
         const block = this.blockOf(module);
         if (!block || !this.isFree(module)) return this.value[module] === want;
@@ -308,7 +308,6 @@ export class OpenCode {
                 totals[choice] = sum;
                 if (sum < (totals[first] ?? 0)) first = choice;
             }
-            if (flips.length === 0) break;
             if ((totals[first] ?? 0) < -0.01) {
                 flip(first);
                 continue;
