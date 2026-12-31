@@ -169,7 +169,7 @@ function flow(
     const depth = spec.cap * (words.some(word => isEmoji(word)) ? 1.09 : 1);
     const queue = [...words];
     const lines: TextLine[] = [];
-    for (let y = spec.top; queue.length > 0; y += spec.lineHeight) {
+    for (let y = spec.top; queue.length > 0;) {
         if (y + depth > page.size - 0.3) return null;
         const [start, end] = widestRun(page, y - 0.2, y + depth + 0.2);
         const left = start + (start > 0 ? 0.8 : 0.4);
@@ -207,7 +207,10 @@ function flow(
         }
         const hangs = HANGING.test(line.words.join(''));
         if (hangs && y + spec.cap * TAIL + page.pen / 2 > page.size) return null;
-        if (line.words.length > 0) lines.push(line);
+        if (line.words.length > 0) {
+            lines.push(line);
+            y += spec.lineHeight;
+        } else y += 0.5;
     }
     return lines;
 }

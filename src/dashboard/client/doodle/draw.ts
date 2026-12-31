@@ -48,7 +48,7 @@ export interface Doodle {
     squares: { x: number; y: number; size: number }[];
     /** Largest share of any block's error correction the drawing uses, 0 to 1. */
     used: number;
-    /** Words there was no room for, the small ones included. */
+    /** Words there was no room for, the small ones and emoji included. */
     dropped: string[];
 }
 
@@ -953,6 +953,9 @@ function* finish(
                 : tinyStamp(tiny, middle, random);
         if (small && !crowded) drawn.push(small);
         else dots.push(middle);
+    }
+    if (amount > 0 && arts.length > 0 && !drawn.some(({ art }) => arts.includes(art))) {
+        dropped.push(...arts.map(({ char }) => char));
     }
     return {
         size,
