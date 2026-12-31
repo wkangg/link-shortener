@@ -3,7 +3,6 @@ import { CAP, charsOf, isEmoji, type SymbolName, symbolStrokes } from './glyphs.
 import {
     applyCase,
     type DoodleOptions,
-    type Page,
     pageForWord,
     type Placement,
     placeWord,
@@ -11,11 +10,13 @@ import {
     randomFrom,
     spread,
     wordsOf,
+    writeFilling,
     writeText,
     type Writing
 } from './layout.ts';
 import { MAX_DOODLE_VERSION, OpenCode, smallestVersion } from './matrix.ts';
-import { squiggles } from './squiggles.ts';
+import type { Page } from './page.ts';
+import { squiggles, waves } from './squiggles.ts';
 import { fitStamps, placeStamps, steady, symbolArt, tinyStamp, tinyStamps } from './stamps.ts';
 import type { Point } from './trace.ts';
 
@@ -43,15 +44,24 @@ export interface Doodle {
 const REACH = 1.6;
 /** Farther than this, a dark square gets its own mark instead of bending a letter. */
 const PULL = 0.75;
+/** How far any point of a letter may move, in modules, for it to stay readable. */
+const MOST_BENT = 0.5;
+const limit = (move: number) => Math.max(-MOST_BENT, Math.min(MOST_BENT, move));
 const MASK_COUNT = 8;
+/** Ways to space the letters that are tried with each mask, when they fill the page. */
+const VARIANTS = 4;
 const DOT = 0.36;
 /** Thinner than the words, so those stand out, but wide enough to read as dark. */
-export const squiggleWidth = (pen: number) => Math.max(0.6, pen * 0.85);
+export const squiggleWidth = (pen: number) => Math.max(0.58, pen * 0.75);
 const GAP = 0.26;
 /** Orders of the free squares to settle a code from. */
 const SETTLINGS = 10;
 /** Cost of each square among the words that can't be kept clear. */
 const CLUTTER = 0.4;
+/** Cost of each row, when the words fill the page: they only stand out on a small one. */
+const ROW = 3;
+/** How much filling the page counts, next to the size of the letters. */
+const FILLED = 0.3;
 
 /** Calls back for every module whose middle is within `reach` of a point. */
 function eachNear(
@@ -149,12 +159,12 @@ function nudgeLetters(letters: Point[][][], code: OpenCode, page: Page): Point[]
 }
 
 /** Bends the strokes through dark squares and around light ones, keeping them smooth. */
-function bend(strokes: Point[][], code: OpenCode, page: Page): Point[][] {
+function bend(strokes: Point[][], code: OpenCode, page: Page, given: Set<number>): Point[][] {
     const { size } = code;
     const home = strokes.flat();
     const n = home.length;
     let move = new Float32Array(n * 2);
-    const at = (i: number, axis: 0 | 1) => (home[i]?.[axis] ?? 0) + (move[i * 2 + axis] ?? 0);
+    const at = (i: number, axis: 0 | 1) => (home[i]?.[axis] ?? 0) + limit(move[i * 2 + axis] ?? 0);
     const nudge = (i: number, dx: number, dy: number) => {
         move[i * 2] = (move[i * 2] ?? 0) + dx;
         move[i * 2 + 1] = (move[i * 2 + 1] ?? 0) + dy;
@@ -182,7 +192,7 @@ function bend(strokes: Point[][], code: OpenCode, page: Page): Point[][] {
         for (let module = 0; module < size * size; module++) {
             const distance = ink.distance[module] ?? Infinity;
             const i = ink.nearest[module] ?? -1;
-            if (code.value[module] !== 1 || page.blocked[module]) continue;
+            if (code.value[module] !== 1 || page.blocked[module] || given.has(module)) continue;
             if (i < 0 || distance <= page.inside || distance > PULL) continue;
             const pull = ((distance - page.inside) / distance) * 0.8;
             const dx = ((module % size) + 0.5 - at(i, 0)) * pull;
@@ -196,11 +206,22 @@ function bend(strokes: Point[][], code: OpenCode, page: Page): Point[][] {
         for (let i = 0; i < n; i++) {
             const [x, y] = [at(i, 0), at(i, 1)];
             eachNear(x, y, size, page.outside, (module, distance) => {
-                if (code.value[module] === 1) return;
+                if (code.value[module] === 1 || given.has(module)) return;
                 const push = ((page.outside - distance) / Math.max(0.01, distance)) * 0.5;
                 const [mx, my] = [(module % size) + 0.5, Math.floor(module / size) + 0.5];
                 nudge(i, (x - mx) * push, (y - my) * push);
             });
+        }
+    }
+    // Evens out what the last round left jagged.
+    for (let i = 0; i < 2; i++) {
+        const before = new Float32Array(move);
+        for (let j = 1; j + 1 < n; j++) {
+            if (strokeAt[j - 1] !== strokeAt[j + 1]) continue;
+            for (const axis of [0, 1]) {
+                const near = (k: number) => limit(before[(j + k) * 2 + axis] ?? 0);
+                move[j * 2 + axis] = (near(-1) + 2 * near(0) + near(1)) / 4;
+            }
         }
     }
     let index = 0;
@@ -249,6 +270,9 @@ const AREAS: Area[] = [
     { left: 5, right: 5, top: 8 }
 ];
 
+/** The words fill the page, instead of keeping to one block. */
+const WHOLE: Area = { left: 0, right: 0, top: 0 };
+
 function pageFor(code: OpenCode, options: DoodleOptions, area?: Area): Page {
     const { pen, reliability } = options;
     const { size } = code;
@@ -283,6 +307,7 @@ function blockOf(text: Writing, size: number): Uint8Array {
         const to = Math.min(size, Math.ceil(Math.max(...xs) + 1));
         block.fill(1, row * size + from, row * size + to);
     }
+    for (const row of text.waves) block.fill(0, row * size, (row + 1) * size);
     return block;
 }
 
@@ -307,13 +332,16 @@ function draft(
     options: DoodleOptions,
     version: number,
     area: Area,
-    mask: number
+    mask: number,
+    variant: number
 ): Draft {
-    const random = randomFrom(options.seed * 31 + version);
+    const random = randomFrom(options.seed * 31 + version + variant * 7919);
     const code = new OpenCode(link, version, options.ecc, mask);
     const opened = code.clone();
     const words = wordsOf(options.text).map(word => applyCase(word, options.letterCase, random));
-    const text = writeText(pageFor(code, options, area), words, options, random);
+    const text =
+        (area === WHOLE && writeFilling(pageFor(code, options), words, options, random)) ||
+        writeText(pageFor(code, options, area), words, options, random);
     text.stamps = text.stamps.map(stamp => steady(stamp, options.reliability, random));
     const page = pageFor(code, options);
     const { size } = code;
@@ -339,9 +367,18 @@ function draft(
         (sum, dark, module) => sum + (opened.isFree(module) ? 0 : dark * 2),
         0
     );
-    let cost = text.dropped.length * 100 - Math.min(0.16, text.cap / size) * 500 + 0.4 * fixed;
+    const scale =
+        text.filled === undefined ? Math.min(0.16, text.cap / size) : text.filled * FILLED;
+    let cost =
+        text.dropped.length * 100 -
+        scale * 500 +
+        0.4 * fixed +
+        (text.filled === undefined ? 0 : size * ROW);
+    // Letters that fill the page run into the link's squares, and can only bend so far.
+    const clash = text.filled === undefined ? 1 : 1.8;
     for (const { module, want, weight } of wanted) {
-        if (!page.blocked[module] && !code.set(module, want)) cost += weight * (want ? 0.8 : 1);
+        if (!page.blocked[module] && !code.set(module, want))
+            cost += weight * (want ? 0.8 : 1) * clash;
     }
     // Whatever can't be chosen among the words may need a mark there.
     const block = blockOf(text, size);
@@ -490,15 +527,15 @@ function addSymbols(
  */
 function lighten(
     start: OpenCode,
-    at: (module: number) => { within: boolean; dark: boolean },
+    at: (module: number) => { within: boolean; isWave: boolean; dark: boolean },
     random: Random
 ): OpenCode {
     const modules = [...start.value.keys()];
     const free = modules.filter(module => start.isFree(module));
     const cost = Float32Array.from(modules, module => {
-        const { within, dark } = at(module);
+        const { within, isWave, dark } = at(module);
         if (dark) return -4;
-        return within ? 3 : 1;
+        return within ? 3 : isWave ? 0.3 : 1;
     });
     let best = start;
     let least = Infinity;
@@ -523,14 +560,18 @@ function lighten(
  * Codewords to leave wrong if need be, as many as error correction may be used for. Those of
  * the link can't be chosen, so half their squares would need a mark, all along one side.
  */
-function giveUp(code: OpenCode, taken: Uint8Array, slack: number): Set<number> {
+function giveUp(
+    code: OpenCode,
+    needsWork: (module: number, isDark: boolean) => boolean,
+    slack: number
+): Set<number> {
     const budget = Math.floor(code.repairable * slack);
     const dark = new Map<number, number[]>();
     code.codeword.forEach((codeword, module) => {
         if (codeword < 0 || code.isFree(module)) return;
         const modules = dark.get(codeword) ?? [];
         dark.set(codeword, modules);
-        if (code.value[module] === 1 && !taken[module]) modules.push(module);
+        if (needsWork(module, code.value[module] === 1)) modules.push(module);
     });
     const spent = new Map<number, number>();
     const chosen = new Set<number>();
@@ -561,6 +602,9 @@ function* finish(
     );
     for (const { module } of placeStamps(text.stamps, size, options.reliability)) taken[module] = 1;
     const open = taken.filter(value => value === 0).length;
+    const isStamped = new Set(
+        placeStamps(text.stamps, size, options.reliability).map(({ module }) => module)
+    );
 
     const typed = wordsOf(options.typedSymbols);
     const chars = typed.flatMap(word => charsOf(word)).filter(char => isEmoji(char));
@@ -569,8 +613,18 @@ function* finish(
     const amount = options.symbolAmount / 100;
     // Emoji need all of it for their own mistakes.
     const hasEmoji = arts.length > 0 || text.stamps.length > 0;
-    const slack = hasEmoji ? 0 : Math.min(0.3, 0.8 * (1 - options.reliability / 100));
-    const given = giveUp(from.code, taken, slack);
+    const slack = hasEmoji ? 0 : Math.min(0.3, 1.2 * (1 - options.reliability / 100));
+    const given = giveUp(
+        from.code,
+        (module, isDark) => {
+            const distance = ink.distance[module] ?? Infinity;
+            // A letter that has to bend is worse than a mark of its own.
+            return isDark
+                ? distance > page.inside && !isStamped.has(module)
+                : distance < page.outside;
+        },
+        slack
+    );
     if (amount > 0) {
         const written = typed.filter(word => !charsOf(word).every(char => isEmoji(char)));
         for (const word of written) {
@@ -599,13 +653,19 @@ function* finish(
         module => {
             const distance = ink.distance[module] ?? Infinity;
             const dark = distance < (page.inside + page.outside) / 2;
-            return { within: from.block[module] === 1, dark };
+            const isWave = text.waves.includes(Math.floor(module / size));
+            return { within: from.block[module] === 1, isWave, dark };
         },
         random
     );
     const filled = yield* stamps.fill(code);
 
-    const lines = bend(nudgeLetters(groupStrokes(text.strokes), code, page).flat(), code, page);
+    const lines = bend(
+        nudgeLetters(groupStrokes(text.strokes), code, page).flat(),
+        code,
+        page,
+        given
+    );
     const drawn = [...text.stamps, ...filled];
     const written = InkMap.of(lines, size);
     const stamped = new Map<number, number>();
@@ -634,8 +694,16 @@ function* finish(
     // Beside other ink there's only room for a dot.
     const isCrowded = (module: number) =>
         (written.distance[module] ?? 9) < page.pen / 2 + 0.42 || stamped.has(module);
+    const loose =
+        options.leftovers === 'squiggles' ? [...bare].filter(module => !isCrowded(module)) : [];
+    const waved = waves(
+        loose,
+        text.waves,
+        size,
+        module => isCrowded(module) || types[module] === 2 || types[module] === 4
+    );
     const joined = squiggles(
-        options.leftovers === 'squiggles' ? [...bare].filter(module => !isCrowded(module)) : [],
+        loose.filter(module => !waved.covered.has(module)),
         size,
         random
     );
@@ -656,7 +724,7 @@ function* finish(
         version,
         pen: page.pen,
         lines,
-        squiggles: joined.strokes,
+        squiggles: [...waved.strokes, ...joined.strokes],
         stamps: drawn,
         dots,
         gaps: [...smudged].map((module): Point => [
@@ -737,19 +805,29 @@ export function* doodles(link: string, options: DoodleOptions): Generator<undefi
     let versions = [Math.max(options.version, smallest)];
     if (options.version === 0) {
         // One size up at least, or there are no free squares to draw with.
-        const least = Math.max(3, smallest + 1, versionForWords(options), hasEmoji ? 4 : 1);
+        const least = Math.max(
+            options.layout === 'fill' ? 2 : 3,
+            smallest + 1,
+            options.layout === 'fill' && options.splitWords ? 1 : versionForWords(options),
+            hasEmoji ? 4 : 1
+        );
         const first = Math.min(MAX_DOODLE_VERSION, least);
         const last = Math.min(MAX_DOODLE_VERSION, Math.max(6, smallest + 3, first + 1));
         versions = Array.from({ length: last - first + 1 }, (_, i) => first + i);
     }
 
     let tried: { version: number; area: Area; mask: number; from: Draft }[] = [];
-    const attempt = (version: number, area: Area, mask: number) => {
-        tried.push({ version, area, mask, from: draft(link, options, version, area, mask) });
+    const attempt = (version: number, area: Area, mask: number, variant = 0) => {
+        tried.push({
+            version,
+            area,
+            mask,
+            from: draft(link, options, version, area, mask, variant)
+        });
     };
     for (;;) {
         for (const version of versions) {
-            for (const area of AREAS) {
+            for (const area of options.layout === 'fill' ? [WHOLE] : AREAS) {
                 attempt(version, area, options.seed % MASK_COUNT);
                 yield;
             }
@@ -760,11 +838,20 @@ export function* doodles(link: string, options: DoodleOptions): Generator<undefi
         versions = [Math.min(MAX_DOODLE_VERSION, largest + 2)];
     }
     const neatest = () => tried.toSorted((a, b) => a.from.cost - b.from.cost);
-    for (const { version, area, mask } of neatest().slice(0, Math.max(...versions) > 8 ? 1 : 2)) {
-        for (let other = 0; other < MASK_COUNT; other++) {
-            if (other === mask) continue;
-            attempt(version, area, other);
-            yield;
+    for (const { version, area, mask, from } of neatest().slice(
+        0,
+        Math.max(...versions) > 8 ? 1 : 2
+    )) {
+        for (
+            let variant = 0;
+            variant < (from.text.filled === undefined ? 1 : VARIANTS);
+            variant++
+        ) {
+            for (let other = 0; other < MASK_COUNT; other++) {
+                if (other === mask && variant === 0) continue;
+                attempt(version, area, other, variant);
+                yield;
+            }
         }
     }
     const [best] = neatest();

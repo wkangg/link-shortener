@@ -15,6 +15,7 @@ import type { DoodleOptions } from '../src/dashboard/client/doodle/layout.ts';
 import { drawnLink } from '../src/dashboard/client/doodle/link.ts';
 import { type Ecc, OpenCode } from '../src/dashboard/client/doodle/matrix.ts';
 import { DEFAULT_DOODLE } from '../src/dashboard/client/doodle/saved.ts';
+import { waves } from '../src/dashboard/client/doodle/squiggles.ts';
 import { isInside, outlines, type Point } from '../src/dashboard/client/doodle/trace.ts';
 
 const LINK = 'https://example.com/hello?qr';
@@ -217,6 +218,37 @@ describe('handwritten QR code', () => {
         for (const seed of [1, 2, 6]) expect(read(draw({ seed }, link))).toBe(link);
     });
 
+    test.each(['Hi! You should check out my epic website', 'scan me!', 'PIZZA 🍕'])(
+        'scans when "%s" fills the code, whole words or split',
+        text => {
+            const link = 'HTTPS://A.CO/+';
+            for (const splitWords of [false, true]) {
+                for (const seed of [1, 2]) {
+                    expect(read(draw({ text, splitWords, seed }, link))).toBe(link);
+                }
+            }
+        }
+    );
+
+    test('fills the code from edge to edge, unless words are kept together', () => {
+        const text = 'Hi! You should check out my epic website';
+        const share = (layout: DoodleOptions['layout']) => {
+            const { lines, size } = draw({ text, layout, symbolAmount: 0 });
+            const xs = lines.flat().map(([x]) => x);
+            return (Math.max(...xs) - Math.min(...xs)) / size;
+        };
+        expect(share('fill')).toBeGreaterThan(0.9);
+        expect(share('block')).toBeLessThan(0.75);
+    });
+
+    test('splitting a long word gives a smaller code', () => {
+        const [whole, split] = [false, true].map(splitWords =>
+            draw({ text: 'congratulations', splitWords })
+        );
+        expect(split?.size).toBeLessThan(whole?.size ?? 0);
+        expect(split?.dropped).toEqual([]);
+    });
+
     test('joins leftover squares into squiggles, for far fewer small drawings', () => {
         const [joined, apart] = [draw(), draw({ leftovers: 'drawings' })];
         expect(joined.squiggles.length).toBeGreaterThan(10);
@@ -346,6 +378,28 @@ const paint = (isInk: (x: number, y: number) => boolean) => ({
     ink: Uint8Array.from({ length: 3600 }, (_, i) => (isInk(i % 60, Math.floor(i / 60)) ? 255 : 0))
 });
 const fromMiddle = (x: number, y: number) => Math.hypot(x - 29.5, y - 29.5);
+
+describe('waves', () => {
+    const row = 5;
+    const at = (...xs: number[]) => xs.map(x => row * 20 + x);
+
+    test('swerve around one or two light squares, and stop at more', () => {
+        const { strokes, covered } = waves(at(1, 3, 6, 10), [row], 20, () => false);
+        expect(strokes).toHaveLength(1);
+        expect([...covered]).toEqual(at(1, 3, 6));
+        for (const light of [2, 4, 5]) {
+            const nearest = Math.min(
+                ...(strokes[0] ?? []).map(([x, y]) => Math.hypot(x - light - 0.5, y - row - 0.5))
+            );
+            expect(nearest).toBeGreaterThan(0.35);
+        }
+    });
+
+    test('do not cross what is already drawn', () => {
+        const { strokes } = waves(at(1, 3), [row], 20, module => module % 20 === 2);
+        expect(strokes).toEqual([]);
+    });
+});
 
 describe('emoji outlines', () => {
     test('follow both edges of a ring', () => {

@@ -1,5 +1,5 @@
 import { CAP, SYMBOL_NAMES, symbolStrokes, undrawable } from '../doodle/glyphs.ts';
-import type { DoodleOptions, Leftovers, LetterCase } from '../doodle/layout.ts';
+import type { DoodleOptions, Layout, Leftovers, LetterCase } from '../doodle/layout.ts';
 
 interface DoodleFieldsProps {
     options: DoodleOptions;
@@ -10,7 +10,7 @@ interface DoodleFieldsProps {
 
 type SliderKey = 'textSize' | 'symbolAmount' | 'pen' | 'messiness' | 'reliability';
 
-const VERSIONS = [4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20];
+const VERSIONS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20];
 
 const toggled = <T,>(items: T[], item: T) =>
     items.includes(item) ? items.filter(other => other !== item) : [...items, item];
@@ -75,7 +75,16 @@ export function DoodleFields({ options, dropped, onChange, onReset }: DoodleFiel
                 </p>
             )}
             <div className="field-row">
-                <Slider label="Text size" min={40} {...slider('textSize')} />
+                <label className="field">
+                    <span>Layout</span>
+                    <select
+                        value={options.layout}
+                        onChange={e => set({ layout: e.target.value as Layout })}
+                    >
+                        <option value="fill">Fill the code</option>
+                        <option value="block">Keep words together</option>
+                    </select>
+                </label>
                 <label className="field">
                     <span>Letters</span>
                     <select
@@ -89,14 +98,28 @@ export function DoodleFields({ options, dropped, onChange, onReset }: DoodleFiel
                     </select>
                 </label>
             </div>
-            <label className="checkbox">
-                <input
-                    type="checkbox"
-                    checked={options.underline}
-                    onChange={e => set({ underline: e.target.checked })}
-                />
-                <span>Underline</span>
-            </label>
+            {options.layout === 'fill' ? (
+                <label className="checkbox">
+                    <input
+                        type="checkbox"
+                        checked={options.splitWords}
+                        onChange={e => set({ splitWords: e.target.checked })}
+                    />
+                    <span>Split words across lines</span>
+                </label>
+            ) : (
+                <>
+                    <Slider label="Text size" min={40} {...slider('textSize')} />
+                    <label className="checkbox">
+                        <input
+                            type="checkbox"
+                            checked={options.underline}
+                            onChange={e => set({ underline: e.target.checked })}
+                        />
+                        <span>Underline</span>
+                    </label>
+                </>
+            )}
             <div className="field">
                 <span id="doodle-symbols">Symbols to use</span>
                 <ul className="doodle-symbols" aria-labelledby="doodle-symbols">

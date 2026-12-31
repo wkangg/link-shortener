@@ -52,6 +52,58 @@ export function squiggles(
     return { strokes, single };
 }
 
+/** Light squares in a row that a wave goes around. More, and it stops. */
+const DODGED = 2;
+
+/**
+ * Joins the dark squares along some rows into waves, which swerve around the light ones between
+ * them. Returns those and the squares they cover.
+ */
+export function waves(
+    squares: number[],
+    rows: number[],
+    size: number,
+    isCrowded: (module: number) => boolean
+): { strokes: Point[][]; covered: Set<number> } {
+    const dark = new Set(squares);
+    const covered = new Set<number>();
+    const strokes: Point[][] = [];
+    for (const row of rows) {
+        const isClear = (x: number, y: number) => y >= 0 && y < size && !isCrowded(y * size + x);
+        let points: Point[] = [];
+        let held: number[] = [];
+        let last = -1;
+        let side = 1;
+        const end = () => {
+            if (held.length > 1) {
+                strokes.push(smooth(points, [], 0.2));
+                for (const module of held) covered.add(module);
+            }
+            [points, held] = [[], []];
+        };
+        for (let x = 0; x < size; x++) {
+            const module = row * size + x;
+            if (!dark.has(module)) continue;
+            if (held.length > 0 && x - last > 1) {
+                const between = Array.from({ length: x - last - 1 }, (_, i) => last + 1 + i);
+                const way = [side, -side].find(to =>
+                    between.every(at => isClear(at, row) && isClear(at, row + to))
+                );
+                if (way === undefined || between.length > DODGED) end();
+                else {
+                    for (const at of between) points.push([at + 0.5, row + 0.5 + way * 0.5]);
+                    side = -way;
+                }
+            }
+            points.push([x + 0.5, row + 0.5]);
+            held.push(module);
+            last = x;
+        }
+        end();
+    }
+    return { strokes, covered };
+}
+
 function strokeThrough(path: number[], size: number): Point[] {
     const middles = path.map((module): Point => [
         (module % size) + 0.5,

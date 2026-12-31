@@ -1,14 +1,16 @@
 import { SYMBOL_NAMES } from './glyphs.ts';
-import { type DoodleOptions, LEFTOVERS } from './layout.ts';
+import { type DoodleOptions, LAYOUTS, LEFTOVERS } from './layout.ts';
 
-const KEY = 'qr.handwritten';
+const KEY = 'qr.handwriting';
 
 export const DEFAULT_DOODLE: DoodleOptions = {
     text: 'Hi! You should scan this code',
+    layout: 'fill',
+    splitWords: false,
     textSize: 100,
     letterCase: 'typed',
     underline: false,
-    symbolAmount: 30,
+    symbolAmount: 10,
     symbols: [
         'heart',
         'star',
@@ -27,7 +29,7 @@ export const DEFAULT_DOODLE: DoodleOptions = {
     ],
     typedSymbols: '',
     leftovers: 'squiggles',
-    pen: 0.85,
+    pen: 0.75,
     messiness: 40,
     version: 0,
     ecc: 'L',
@@ -49,6 +51,7 @@ export function savedDoodle(): DoodleOptions {
         return {
             ...options,
             symbols: SYMBOL_NAMES.filter(name => options.symbols.includes(name)),
+            layout: LAYOUTS.includes(options.layout) ? options.layout : DEFAULT_DOODLE.layout,
             leftovers: LEFTOVERS.includes(options.leftovers)
                 ? options.leftovers
                 : DEFAULT_DOODLE.leftovers

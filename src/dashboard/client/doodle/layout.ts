@@ -1,4 +1,5 @@
 import { getArt, type Stamp } from './art.ts';
+import { fillPage, MAX_STRETCH } from './fill.ts';
 import {
     CAP,
     charsOf,
@@ -9,16 +10,24 @@ import {
     writeWord
 } from './glyphs.ts';
 import type { Ecc } from './matrix.ts';
+import { letterGap, type Page, widestRun } from './page.ts';
 import type { Point } from './trace.ts';
 
 /** What covers dark squares that no word or larger symbol reaches. */
 export const LEFTOVERS = ['squiggles', 'drawings', 'dots', 'both'] as const;
 export type Leftovers = (typeof LEFTOVERS)[number];
 
+/** Lines sized to fill the whole code, or one block of words of the same size. */
+export const LAYOUTS = ['fill', 'block'] as const;
+export type Layout = (typeof LAYOUTS)[number];
+
 export type LetterCase = 'typed' | 'mixed' | 'upper' | 'lower';
 
 export interface DoodleOptions {
     text: string;
+    layout: Layout;
+    /** Whether words may be broken over two lines, which lets them be larger. */
+    splitWords: boolean;
     /** Percent of the largest size that fits. */
     textSize: number;
     letterCase: LetterCase;
@@ -73,6 +82,10 @@ export interface Placement {
     y: number;
     scale: number;
     angle: number;
+    /** How much wider than usual to draw the letters. */
+    stretch?: number;
+    /** Extra room between letters, in modules. */
+    spacing?: number;
 }
 
 /** Writes a word on the page, turned around its middle. */
@@ -81,20 +94,31 @@ export function placeWord(
     pen: number,
     at: Placement
 ): { strokes: Point[][]; stamps: Stamp[]; width: number } {
-    const { strokes, emoji, width } = writeWord(word, letterGap(pen, at.scale));
+    const { strokes, emoji, width } = writeWord(
+        word,
+        letterGap(pen, at.scale) + (at.spacing ?? 0) / at.scale
+    );
+    const stretch = at.stretch ?? 1;
     const [cos, sin] = [Math.cos(at.angle), Math.sin(at.angle)];
-    const [cx, cy] = [width / 2, CAP / 2];
-    const move = ([px, py]: Point): Point => [
-        at.x + (cx + (px - cx) * cos - (py - cy) * sin) * at.scale,
-        at.y + (cy + (px - cx) * sin + (py - cy) * cos) * at.scale
-    ];
+    const [cx, cy] = [(width * stretch) / 2, CAP / 2];
+    const move = ([px, py]: Point): Point => {
+        const [dx, dy] = [px * stretch - cx, py - cy];
+        return [
+            at.x + (cx + dx * cos - dy * sin) * at.scale,
+            at.y + (cy + dx * sin + dy * cos) * at.scale
+        ];
+    };
     const stamps = emoji.flatMap(({ char, x: left }): Stamp[] => {
         const art = getArt(char);
         const [x, y] = move([left + EMOJI_WIDTH / 2, cy]);
         const size = EMOJI_WIDTH * at.scale;
         return art ? [{ art, solid: false, x, y, size, turn: at.angle }] : [];
     });
-    return { strokes: strokes.map(stroke => stroke.map(point => move(point))), stamps, width };
+    return {
+        strokes: strokes.map(stroke => stroke.map(point => move(point))),
+        stamps,
+        width: width * stretch
+    };
 }
 
 export function applyCase(word: string, letterCase: LetterCase, random: Random): string {
@@ -112,41 +136,12 @@ export function applyCase(word: string, letterCase: LetterCase, random: Random):
     }
 }
 
-export const letterGap = (pen: number, scale: number) => 1 + pen / scale;
-
 interface TextLine {
     words: string[];
     y: number;
     left: number;
     /** Room left over once the words are written with ordinary spaces. */
     spare: number;
-}
-
-export interface Page {
-    size: number;
-    /** How close to the middle of a dark module a line should pass. */
-    inside: number;
-    /** How far a line should stay from the middle of a light module. */
-    outside: number;
-    blocked: Uint8Array;
-    pen: number;
-}
-
-/** The widest run of columns free over some rows. */
-function widestRun(page: Page, top: number, bottom: number): [left: number, right: number] {
-    const { size, blocked } = page;
-    let best: [number, number] = [0, 0];
-    let start = 0;
-    for (let x = 0; x <= size; x++) {
-        let free = x < size;
-        for (let y = Math.max(0, Math.floor(top)); free && y < Math.min(size, bottom); y++) {
-            if (blocked[y * size + x]) free = false;
-        }
-        if (free) continue;
-        if (x - start > best[1] - best[0]) best = [start, x];
-        start = x + 1;
-    }
-    return best;
 }
 
 /** The smallest page a word fits on without being broken, in modules. */
@@ -235,6 +230,64 @@ export interface Writing {
     dropped: string[];
     /** Height of a capital, in modules. */
     cap: number;
+    /** Share of the page the words fill, when they're laid out to fill it. */
+    filled?: number;
+    /** Rows left free below lines, for waves. */
+    waves: number[];
+}
+
+/** Letters a thin pen draws can be smaller. */
+const smallestLine = (pen: number) => Math.max(3, Math.round(pen * 5.2));
+
+/** Writes the words over the whole page, or null when they don't all fit. */
+export function writeFilling(
+    page: Page,
+    words: string[],
+    options: DoodleOptions,
+    random: Random
+): Writing | null {
+    const smallest = smallestLine(page.pen);
+    const fit = (tallest: number) =>
+        fillPage(page, words, { smallest, tallest, split: options.splitWords });
+    // Larger letters are hollow and need filling in turn, so they're only for a few words.
+    let found = fit(5);
+    if (found && found.score < 0.35 && page.size < 35)
+        found = fit(Math.round(page.size * 0.27)) ?? found;
+    if (!found) return null;
+    const mess = options.messiness / 100;
+    const strokes: Point[][] = [];
+    const stamps: Stamp[] = [];
+    for (const { words: pieces, y, left, room, cap, width } of found.lines) {
+        const scale = cap / CAP;
+        const stretch = 1 + (Math.min(MAX_STRETCH, room / width) - 1) * (0.5 + random() * 0.5);
+        const gaps = charsOf(pieces.join('')).length - 1;
+        const spare = room - width * stretch;
+        const spacing = gaps > 0 ? Math.min(0.9, spare / gaps) : 0;
+        let x = left + (spare - spacing * gaps) * random();
+        for (const word of pieces) {
+            const angle = (spread(random) * 0.07 * mess) / Math.max(1, (word.length * cap) / 16);
+            const placed = placeWord(word, page.pen, {
+                x,
+                y,
+                scale,
+                angle,
+                stretch,
+                spacing: spacing / stretch
+            });
+            strokes.push(...placed.strokes);
+            stamps.push(...placed.stamps);
+            x += (placed.width + (letterGap(page.pen, scale) + 2.4) * stretch) * scale + spacing;
+        }
+    }
+    const waves = found.lines.map(({ y, cap }) => Math.round(y + cap + page.pen / 2 + 0.15));
+    return {
+        strokes,
+        stamps,
+        dropped: [],
+        cap: Math.min(...found.lines.map(({ cap }) => cap)),
+        filled: found.score,
+        waves: waves.filter(row => row < page.size)
+    };
 }
 
 export function writeText(
@@ -250,7 +303,7 @@ export function writeText(
         fitted = fitCap(page, kept, options.underline);
     }
     if (fitted === null || kept.length === 0)
-        return { strokes: [], stamps: [], dropped: words, cap: 0 };
+        return { strokes: [], stamps: [], dropped: words, cap: 0, waves: [] };
 
     const cap = Math.max(MIN_CAP, (fitted * options.textSize) / 100);
     const base = cap * (options.underline ? UNDERLINED_HEIGHT : LINE_HEIGHT);
@@ -308,5 +361,5 @@ export function writeText(
             strokes.push(smooth(points, [], 0.2));
         }
     }
-    return { strokes, stamps, dropped: words.slice(kept.length), cap };
+    return { strokes, stamps, dropped: words.slice(kept.length), cap, waves: [] };
 }
