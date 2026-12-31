@@ -58,14 +58,16 @@ const MIN_CAP = 3.8;
 /** Larger than this looks clumsy, and leaves too little of the code for anything else. */
 const MAX_CAP = 0.24;
 
-export function randomFrom(seed: number): Random {
+/** `fork` gives another that goes on from the same point. */
+export function randomFrom(seed: number): Random & { fork: () => Random } {
     let state = seed >>> 0;
-    return () => {
+    const random = () => {
         state = (state + 0x6d2b79f5) >>> 0;
         let t = Math.imul(state ^ (state >>> 15), 1 | state);
         t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
         return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
     };
+    return Object.assign(random, { fork: () => randomFrom(state) });
 }
 
 export const pick = <T>(items: readonly T[], random: Random): T | undefined =>

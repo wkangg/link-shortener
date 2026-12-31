@@ -16,7 +16,7 @@ import {
     writeText,
     type Writing
 } from './layout.ts';
-import { MAX_DOODLE_VERSION, OpenCode, smallestVersion } from './matrix.ts';
+import { MASK_COUNT, MAX_DOODLE_VERSION, OpenCode, smallestVersion } from './matrix.ts';
 import type { Page } from './page.ts';
 import { squiggles, waves } from './squiggles.ts';
 import {
@@ -52,7 +52,6 @@ const PULL = 0.75;
 /** How far any point of a letter may move, in modules, for it to stay readable. */
 const MOST_BENT = 0.5;
 const limit = (move: number) => Math.max(-MOST_BENT, Math.min(MOST_BENT, move));
-const MASK_COUNT = 8;
 /**
  * What to try with each mask when words fill the page, each with its own spacing: how many columns
  * to leave free on the right, where the link's squares are.
@@ -406,17 +405,21 @@ interface Draft {
     breaks: boolean;
 }
 
-function draft(
-    link: string,
+/** One draft for each of `masks`. `opened` is a code for all masks. */
+function drafts(
+    opened: OpenCode,
     options: DoodleOptions,
     version: number,
     area: Area,
-    mask: number,
+    masks: number[],
     variant: number
-): Draft {
+): Draft[] {
+    // Letters on the smallest code are fitted to its squares, which differ by mask.
+    if (opened.size === SMALLEST_SIZE && masks.length > 1) {
+        return masks.flatMap(mask => drafts(opened, options, version, area, [mask], variant));
+    }
     const random = randomFrom(options.seed * 31 + version + variant * 7919);
-    const code = new OpenCode(link, version, options.ecc, mask);
-    const opened = code.clone();
+    const code = opened.clone();
     const words = wordsOf(applyCase(options.text, options.letterCase, random));
     const text =
         (options.layout === 'fill' &&
@@ -433,8 +436,10 @@ function draft(
     const { size } = code;
     let misfit = 0;
     if (size === SMALLEST_SIZE) {
-        const known = Int8Array.from(code.value, (value, module) =>
-            code.isFree(module) || code.types[module] === 3 ? -1 : value
+        const known = Int8Array.from(opened.value, (bits, module) =>
+            opened.isFree(module) || opened.types[module] === 3
+                ? -1
+                : (bits >>> (masks[0] ?? 0)) & 1
         );
         const fitted = fitLetters(groupStrokes(text.strokes), known, page, text.cap);
         text.strokes = fitted.letters.flat();
@@ -457,24 +462,31 @@ function draft(
         }
     }
     wanted.sort((a, b) => b.weight - a.weight);
-    // Those that follow from the link and its error correction: the dark ones need a mark.
-    const fixed = opened.value.reduce(
-        (sum, dark, module) => sum + (opened.isFree(module) ? 0 : dark * 2),
-        0
-    );
+    const settled = opened.value.filter((_, module) => !opened.isFree(module));
     const scale =
         text.filled === undefined ? Math.min(0.16, text.cap / size) : text.filled * FILLED;
-    let cost =
-        text.dropped.length * DROPPED -
-        scale * 500 +
-        0.4 * fixed +
-        (options.layout === 'fill' ? size * ROW : 0) +
-        misfit * MISFIT;
+    const costs = masks.map(mask => {
+        // Those that follow from the link and its error correction: the dark ones need a mark.
+        const fixed = settled.reduce((sum, bits) => sum + ((bits >>> mask) & 1) * 2, 0);
+        return (
+            text.dropped.length * DROPPED -
+            scale * 500 +
+            0.4 * fixed +
+            (options.layout === 'fill' ? size * ROW : 0) +
+            misfit * MISFIT
+        );
+    });
     // Letters that fill the page run into the link's squares, and can only bend so far.
     const clash = text.filled === undefined ? 1 : 1.8;
     for (const { module, want, weight } of wanted) {
-        if (!page.blocked[module] && !code.set(module, want))
-            cost += weight * (want ? 0.8 : 1) * clash;
+        const wants = want ? 2 ** MASK_COUNT - 1 : 0;
+        if (page.blocked[module] || code.set(module, wants)) continue;
+        const wrong = (code.value[module] ?? 0) ^ wants;
+        for (const [i, mask] of masks.entries()) {
+            if ((wrong >>> mask) & 1) {
+                costs[i] = (costs[i] ?? 0) + weight * (want ? 0.8 : 1) * clash;
+            }
+        }
     }
     // Whatever can't be chosen among the words may need a mark there.
     const block = blockOf(text, size);
@@ -482,14 +494,11 @@ function draft(
         (sum, within, module) => sum + Number(within && code.isFree(module)),
         0
     );
-    cost += Math.max(0, open - code.choices) * CLUTTER;
+    const clutter = Math.max(0, open - code.choices) * CLUTTER;
     // What was typed for the gaps needs free squares too, so a larger code may be neater.
     const extras = options.symbolAmount > 0 ? wordsOf(options.typedSymbols).length : 0;
     const spare = code.value.reduce((sum, _, module) => sum + Number(code.isFree(module)), 0);
-    cost += Math.max(0, Math.min(extras, 4) * EXTRA_ROOM - spare) * 0.5;
-    const correction = correctionFor(text.stamps, code, options.reliability);
-    const scans = correction <= MOST_RISK;
-    if (!scans) cost += correction * UNREADABLE;
+    const cramped = Math.max(0, Math.min(extras, 4) * EXTRA_ROOM - spare) * 0.5;
     const breaks =
         !(options.layout === 'fill' && options.splitWords) &&
         text.filled === undefined &&
@@ -498,8 +507,26 @@ function draft(
                 pageForWord(word, page.pen) > size &&
                 versionForWord(word, options) <= MAX_WORD_VERSION
         );
-    if (breaks) cost += DROPPED;
-    return { code, page, text, ink, block, random, cost, scans, breaks };
+    return masks.map((mask, i) => {
+        const masked = code.withMask(mask);
+        const correction = correctionFor(text.stamps, masked, options.reliability);
+        const scans = correction <= MOST_RISK;
+        let cost = (costs[i] ?? 0) + clutter + cramped;
+        if (!scans) cost += correction * UNREADABLE;
+        if (breaks) cost += DROPPED;
+        return {
+            code: masked,
+            page,
+            // Finishing a draft adds to its text.
+            text: { ...text, strokes: [...text.strokes] },
+            ink,
+            block,
+            random: random.fork(),
+            cost,
+            scans,
+            breaks
+        };
+    });
 }
 
 interface Drawing {
@@ -1017,30 +1044,29 @@ export function* doodles(link: string, options: DoodleOptions): Generator<undefi
     // Text kept together grows with the code, and so would what its emoji get wrong.
     let shrink = 1;
     let tried: { version: number; area: Area; mask: number; from: Draft }[] = [];
-    const attempt = (version: number, area: Area, mask: number, variant = 0) => {
-        const from = draft(
-            link,
-            { ...options, textSize: options.textSize * shrink },
-            version,
-            area,
-            mask,
-            variant
-        );
-        // Words that only fit without the inset would be broken for it.
-        if (variant > 0 && from.text.filled === undefined) return;
-        tried.push({ version, area, mask, from });
+    const codes = new Map<number, OpenCode>();
+    const attempt = (version: number, area: Area, masks: number[], variant = 0) => {
+        const opened = codes.get(version) ?? new OpenCode(link, version, options.ecc);
+        codes.set(version, opened);
+        const sized = { ...options, textSize: options.textSize * shrink };
+        for (const [i, from] of drafts(opened, sized, version, area, masks, variant).entries()) {
+            // Words that only fit without the inset would be broken for it.
+            if (variant > 0 && from.text.filled === undefined) continue;
+            tried.push({ version, area, mask: masks[i] ?? 0, from });
+        }
     };
     const neatest = () => tried.toSorted((a, b) => a.from.cost - b.from.cost);
     // A chosen size only gives way for whole words, or if no mask suits the emoji.
-    const masks = options.version > 0 && hasEmoji ? MASK_COUNT : 1;
+    const allMasks = Array.from({ length: MASK_COUNT }, (_, i) => i);
+    const masks = allMasks
+        .slice(0, options.version > 0 && hasEmoji ? MASK_COUNT : 1)
+        .map(i => (options.seed + i) % MASK_COUNT);
     let isPossible = false;
     for (;;) {
         for (const version of versions) {
             for (const area of options.layout === 'fill' ? [WHOLE] : AREAS) {
-                for (let i = 0; i < masks; i++) {
-                    attempt(version, area, (options.seed + i) % MASK_COUNT);
-                    yield;
-                }
+                attempt(version, area, masks);
+                yield;
             }
         }
         const largest = Math.max(...versions);
@@ -1070,16 +1096,16 @@ export function* doodles(link: string, options: DoodleOptions): Generator<undefi
             variant < (from.text.filled === undefined ? 1 : insets.length);
             variant++
         ) {
-            for (let other = 0; other < MASK_COUNT; other++) {
-                if (variant === 0 && (masks > 1 || other === mask)) continue;
-                attempt(
-                    version,
-                    { ...area, right: area.right + (insets[variant] ?? 0) },
-                    other,
-                    variant
-                );
-                yield;
-            }
+            const others =
+                variant > 0 ? allMasks : masks.length > 1 ? [] : allMasks.filter(i => i !== mask);
+            if (others.length === 0) continue;
+            attempt(
+                version,
+                { ...area, right: area.right + (insets[variant] ?? 0) },
+                others,
+                variant
+            );
+            yield;
         }
     }
     const neat = neatest();
