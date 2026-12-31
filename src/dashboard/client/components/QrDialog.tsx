@@ -56,6 +56,9 @@ const PIXELS_PER_SQUARE = 6;
 
 const REDRAW_DELAY_MS = 150;
 
+/** Browsers wait 4 ms or more between timers, so each does as many steps as fit in a frame. */
+const STEPS_MS = 10;
+
 interface Drawn {
     doodle: Doodle | null;
     error: string | null;
@@ -74,7 +77,9 @@ function useDoodle(link: string, options: DoodleOptions, enabled: boolean) {
             setDrawn({ doodle, error, lacksEmoji, link, options });
         const step = () => {
             try {
-                const next = steps.next();
+                const until = performance.now() + STEPS_MS;
+                let next = steps.next();
+                while (!next.done && performance.now() < until) next = steps.next();
                 if (next.done) finish(next.value, null);
                 else timer = setTimeout(step, 0);
             } catch (error) {
