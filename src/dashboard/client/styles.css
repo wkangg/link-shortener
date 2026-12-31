@@ -41,6 +41,7 @@
     line-height: 1.5;
     color: var(--ink);
     background: var(--bg);
+    scrollbar-gutter: stable;
 }
 
 @media (prefers-color-scheme: dark) {
