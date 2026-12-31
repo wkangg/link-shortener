@@ -19,6 +19,8 @@ const BLOCKS: Record<Ecc, number[]> = {
     H: [1, 1, 2, 4, 4, 4, 5, 6, 8, 8, 11, 11, 16, 16, 18, 16, 19, 21, 25, 25]
 };
 
+export const MASK_COUNT = 8;
+
 const MASKS: ((x: number, y: number) => boolean)[] = [
     (x, y) => (x + y) % 2 === 0,
     (_, y) => y % 2 === 0,
@@ -91,13 +93,14 @@ interface Block {
 }
 
 /**
- * A QR code whose padding is still undecided. Scanners stop at the terminator, so every bit
- * after it is free, and each module is the XOR of some free bits. `set` uses one up to make
- * a module dark or light, until every module left follows from the ones already set.
+ * A QR code whose padding is still undecided: scanners stop at the terminator, so every bit after
+ * it is free, and each module is the XOR of some free bits. `set` uses one up. A mask only flips
+ * values, so without a `mask`, `value` holds one bit per mask and `set` does all of them at once
+ * (255 is dark in every one). `withMask` picks one, which `settle` needs.
  */
 export class OpenCode {
     readonly size: number;
-    /** 1 is dark. Final only once `isFree` is false. */
+    /** 1 is dark, or 255 in a code for all masks. Final only once `isFree` is false. */
     readonly value: Uint8Array;
     /** uqr's module types: 0 is data, 2 a finder (separator included), 4 an alignment square. */
     readonly types: Uint8Array;
@@ -110,24 +113,38 @@ export class OpenCode {
     private readonly blocks: Block[] = [];
     private readonly rowOf: Int32Array;
 
-    constructor(text: string, version: number, ecc: Ecc, mask: number) {
-        const base = encode(' ', {
-            ecc,
-            minVersion: version,
-            maxVersion: version,
-            boostEcc: false,
-            maskPattern: mask,
-            border: 0
-        });
-        const size = base.size;
+    constructor(text: string, version: number, ecc: Ecc, mask?: number) {
+        const masks = mask === undefined ? [...MASKS.keys()] : [mask];
+        const bases = masks.map(maskPattern =>
+            encode(' ', {
+                ecc,
+                minVersion: version,
+                maxVersion: version,
+                boostEcc: false,
+                maskPattern,
+                border: 0
+            })
+        );
+        const size = bases[0]?.size ?? 0;
         this.size = size;
-        this.value = Uint8Array.from(base.data.flat(), Number);
-        this.types = Uint8Array.from(base.types.flat());
+        this.value = new Uint8Array(size * size);
+        for (const [i, { data }] of bases.entries()) {
+            data.flat().forEach((dark, module) => {
+                this.value[module] = (this.value[module] ?? 0) | (Number(dark) << i);
+            });
+        }
+        this.types = Uint8Array.from(bases[0]?.types.flat() ?? []);
         this.codeword = new Int16Array(size * size).fill(-1);
         this.rowOf = new Int32Array(size * size).fill(-1);
 
-        const invert = MASKS[mask];
-        if (!invert) throw new RangeError('No such mask');
+        const inverts = masks.map(index => {
+            const invert = MASKS[index];
+            if (!invert) throw new RangeError('No such mask');
+            return invert;
+        });
+        const invert = (x: number, y: number) =>
+            inverts.reduce((bits, inverted, i) => bits | (Number(inverted(x, y)) << i), 0);
+        const every = (1 << masks.length) - 1;
         const path = this.dataPath();
         const total = path.length >>> 3;
         const checkBytes = CHECK_BYTES[ecc][version - 1] ?? 0;
@@ -161,25 +178,31 @@ export class OpenCode {
             this.addBlock(b, dataBytes, message.slice(offset, offset + dataBytes * 8), divisor, {
                 path,
                 order,
-                invert
+                invert,
+                every
             });
             offset += dataBytes * 8;
         }
         // The few modules after the last codeword are zeros before masking.
         for (const module of path.slice(total * 8)) {
-            this.value[module] = Number(invert(module % size, Math.floor(module / size)));
+            this.value[module] = invert(module % size, Math.floor(module / size));
         }
     }
 
     clone(): OpenCode {
-        const copy = Object.create(OpenCode.prototype) as {
-            -readonly [K in keyof OpenCode]: OpenCode[K];
-        };
-        Object.assign(copy, this, {
+        return this.copy({
             value: new Uint8Array(this.value),
             blocks: this.blocks.map(block => ({ ...block, rows: new Uint32Array(block.rows) }))
         });
-        return copy as OpenCode;
+    }
+
+    /** One mask of a code made for all of them. Shares its rows: `clone` it before `set` or `settle`. */
+    withMask(mask: number): OpenCode {
+        return this.copy({ value: this.value.map(bits => (bits >>> mask) & 1) });
+    }
+
+    private copy(changes: object): OpenCode {
+        return Object.assign(Object.create(OpenCode.prototype) as OpenCode, this, changes);
     }
 
     isFree(module: number): boolean {
@@ -191,7 +214,7 @@ export class OpenCode {
         return false;
     }
 
-    /** Makes a module dark (1) or light (0) if it's still free. Returns whether it is that now. */
+    /** Makes a module dark (1, or 255 for all masks) or light (0) if it's still free. Returns whether it is that now. */
     set(module: number, want: number): boolean {
         const block = this.blockOf(module);
         if (!block || !this.isFree(module)) return this.value[module] === want;
@@ -199,17 +222,20 @@ export class OpenCode {
         const { modules, rows, words } = block;
         const start = (this.rowOf[module] ?? 0) * words;
         const pivot = rows.slice(start, start + words);
-        const word = pivot.findIndex(bits => bits !== 0);
+        let word = 0;
+        while (!pivot[word]) word++;
         const lead = pivot[word] ?? 0;
         const bit = lead & -lead;
-        const flip = (this.value[module] ?? 0) ^ want;
-        modules.forEach((other, r) => {
-            if (!((rows[r * words + word] ?? 0) & bit)) return;
+        const { value } = this;
+        const flip = (value[module] ?? 0) ^ want;
+        for (let r = 0, row = 0; r < modules.length; r++, row += words) {
+            if (!((rows[row + word] ?? 0) & bit)) continue;
             for (let w = word; w < words; w++) {
-                rows[r * words + w] = (rows[r * words + w] ?? 0) ^ (pivot[w] ?? 0);
+                rows[row + w] = (rows[row + w] ?? 0) ^ (pivot[w] ?? 0);
             }
-            this.value[other] = (this.value[other] ?? 0) ^ flip;
-        });
+            const other = modules[r] ?? 0;
+            value[other] = (value[other] ?? 0) ^ flip;
+        }
         return true;
     }
 
@@ -235,8 +261,9 @@ export class OpenCode {
         for (const module of order) {
             const start = (this.rowOf[module] ?? 0) * words;
             const pivot = rows.slice(start, start + words);
-            const word = pivot.findIndex((bits, w) => (bits & ~(used[w] ?? 0)) !== 0);
-            if (word === -1) continue;
+            let word = 0;
+            while (word < words && !((pivot[word] ?? 0) & ~(used[word] ?? 0))) word++;
+            if (word === words) continue;
             const left = (pivot[word] ?? 0) & ~(used[word] ?? 0);
             const bit = left & -left;
             for (let row = 0; row < rows.length; row += words) {
@@ -250,9 +277,13 @@ export class OpenCode {
             choices.push({ row: start / words, word, bit });
         }
 
-        const flips = choices.map(({ word, bit }) =>
-            modules.flatMap((_, row) => ((rows[row * words + word] ?? 0) & bit ? [row] : []))
-        );
+        const flips = choices.map(({ word, bit }) => {
+            const flipped: number[] = [];
+            for (let row = 0; row < modules.length; row++) {
+                if ((rows[row * words + word] ?? 0) & bit) flipped.push(row);
+            }
+            return flipped;
+        });
         const adds = Float32Array.from(modules, module =>
             this.value[module] ? -(cost[module] ?? 0) : (cost[module] ?? 0)
         );
@@ -264,29 +295,34 @@ export class OpenCode {
             }
         };
         for (const [choice, { row }] of choices.entries()) if ((adds[row] ?? 0) < 0) flip(choice);
-        const total = (choice: number) =>
-            (flips[choice] ?? []).reduce((sum, row) => sum + (adds[row] ?? 0), 0);
+        const totals = new Float64Array(flips.length);
         for (;;) {
-            const ranked = flips
-                .map((_, choice) => ({ choice, add: total(choice) }))
-                .toSorted((a, b) => a.add - b.add);
-            const [first] = ranked;
-            if (!first) break;
-            if (first.add < -0.01) {
-                flip(first.choice);
+            let first = 0;
+            for (let choice = 0; choice < flips.length; choice++) {
+                const flipped = flips[choice] ?? [];
+                let sum = 0;
+                for (const row of flipped) sum += adds[row] ?? 0;
+                totals[choice] = sum;
+                if (sum < (totals[first] ?? 0)) first = choice;
+            }
+            if ((totals[first] ?? 0) < -0.01) {
+                flip(first);
                 continue;
             }
+            const ranked = flips
+                .map((flipped, choice) => ({ choice, flipped, add: totals[choice] ?? 0 }))
+                .toSorted((a, b) => a.add - b.add);
             // Two together can still help: what both flip stays as it is.
             let least = -0.01;
             let pair: [number, number] | null = null;
             const both = new Float32Array(modules.length);
             for (const one of ranked.slice(0, PAIRED)) {
                 both.fill(0);
-                for (const row of flips[one.choice] ?? []) both[row] = adds[row] ?? 0;
+                for (const row of one.flipped) both[row] = adds[row] ?? 0;
                 for (const other of ranked) {
                     if (other.choice === one.choice) continue;
                     let add = one.add + other.add;
-                    for (const row of flips[other.choice] ?? []) add -= 2 * (both[row] ?? 0);
+                    for (const row of other.flipped) add -= 2 * (both[row] ?? 0);
                     if (add < least) [least, pair] = [add, [one.choice, other.choice]];
                 }
             }
@@ -324,7 +360,8 @@ export class OpenCode {
         layout: {
             path: number[];
             order: { block: number; byte: number }[];
-            invert: (x: number, y: number) => boolean;
+            invert: (x: number, y: number) => number;
+            every: number;
         }
     ) {
         const { size } = this;
@@ -339,9 +376,7 @@ export class OpenCode {
             for (const module of layout.path.slice(codeword * 8, codeword * 8 + 8)) {
                 this.codeword[module] = codeword;
                 this.rowOf[module] = modules.length;
-                this.value[module] = Number(
-                    layout.invert(module % size, Math.floor(module / size))
-                );
+                this.value[module] = layout.invert(module % size, Math.floor(module / size));
                 modules.push(module);
             }
         });
@@ -351,7 +386,7 @@ export class OpenCode {
             const module = modules[row] ?? 0;
             const word = row * words + (bit >>> 5);
             if (bit >= known.length) rows[word] = (rows[word] ?? 0) ^ (1 << (bit & 31));
-            else this.value[module] = (this.value[module] ?? 0) ^ (known[bit] ?? 0);
+            else this.value[module] = (this.value[module] ?? 0) ^ (known[bit] ? layout.every : 0);
         };
         // What x^n leaves over the generator, from the last data byte back to the first.
         let remainder = divisor;
