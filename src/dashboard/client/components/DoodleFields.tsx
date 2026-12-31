@@ -184,7 +184,7 @@ export function DoodleFields({
                     onChange={e => set({ typedSymbols: e.target.value })}
                 />
             </label>
-            <div className="field-row doodle-look">
+            <div className="field-row">
                 <Slider label="Large drawings" {...slider('symbolAmount')} />
                 <label className="field">
                     <span>Leftover squares</span>

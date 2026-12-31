@@ -2077,13 +2077,13 @@ button.badge {
 }
 
 /* Wide enough for all the options beside the drawing, so a laptop doesn't have to scroll. */
-@media (min-width: 1100px) {
+@media (min-width: 1200px) {
     .dialog:has(.qr-handwritten) {
-        width: min(76rem, calc(100vw - 2rem));
+        width: 76rem;
     }
 
     .qr-handwritten {
-        grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+        grid-template-columns: minmax(0, 1fr) 48rem;
         gap: 1.75rem;
     }
 
@@ -2101,8 +2101,9 @@ button.badge {
         margin-bottom: 0.75rem;
     }
 
-    .qr-handwritten .doodle-look {
-        break-before: column;
+    /* The longest options, such as "Keep words together", need over half the row. */
+    .qr-handwritten .field-row > .field {
+        flex: 1 1 auto;
     }
 }
 
