@@ -19,6 +19,14 @@ interface QrDialogProps {
 
 const svgDataUrl = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 
+function previewUrl(svg: string, modules: number) {
+    if (!modules) return svgDataUrl(svg);
+    // Opening the image in a tab loses the dialog's CSS. Keep the standalone
+    // drawing near preview size, with whole pixels per module.
+    const side = modules * Math.max(PIXELS_PER_SQUARE, Math.round(400 / modules));
+    return svgDataUrl(svg.replace('<svg ', `<svg width="${side}" height="${side}" `));
+}
+
 function pngBlob(svg: string, size: number): Promise<Blob> {
     return new Promise((resolve, reject) => {
         const img = new Image();
@@ -196,7 +204,10 @@ export function QrDialog({ shortUrl, slug, onClose }: QrDialogProps) {
                 <div className="qr-side">
                     <div className="qr-preview" aria-busy={pending}>
                         {preview && (
-                            <img src={svgDataUrl(preview)} alt={`QR code that opens ${target}`} />
+                            <img
+                                src={previewUrl(preview, squares && squares + margin * 2)}
+                                alt={`QR code that opens ${target}`}
+                            />
                         )}
                         {handwritten && drawn?.error && !pending && (
                             <p className="error">{drawn.error}</p>
