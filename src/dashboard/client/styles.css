@@ -2045,6 +2045,10 @@ button.badge {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 
+.qr-side > .button {
+    justify-content: center;
+}
+
 /* Stays in view while its many options scroll. */
 .qr-handwritten .qr-side {
     position: sticky;

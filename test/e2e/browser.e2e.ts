@@ -214,6 +214,14 @@ describe('dashboard', () => {
             }, png);
             expect(jsQR(new Uint8ClampedArray(pixels), side, side)?.data).toBe(target ?? '');
 
+            const preview = dialog.getByRole('img', { name: /^QR code that opens/ });
+            const before = await preview.getAttribute('src');
+            await dialog.getByRole('button', { name: 'Redraw' }).click();
+            // A trial click waits for the button to be on again, when the new drawing is ready.
+            await dialog.locator('.qr-preview[aria-busy="true"]').waitFor();
+            await save.click({ trial: true });
+            expect(await preview.getAttribute('src')).not.toBe(before);
+
             await page.reload();
             await page.getByRole('button', { name: 'QR', exact: true }).click();
             await dialog.getByLabel('Style').selectOption('handwritten');

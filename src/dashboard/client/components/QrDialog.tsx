@@ -172,7 +172,20 @@ export function QrDialog({ shortUrl, slug, onClose }: QrDialogProps) {
                             <p className="error">{drawn.error}</p>
                         )}
                     </div>
-                    {handwritten && buttons}
+                    {handwritten && (
+                        <>
+                            {buttons}
+                            <button
+                                type="button"
+                                className="button"
+                                onClick={() =>
+                                    changeDoodle({ ...doodleOptions, seed: doodleOptions.seed + 1 })
+                                }
+                            >
+                                Redraw
+                            </button>
+                        </>
+                    )}
                 </div>
                 <div className="qr-options">
                     <p className="qr-target">

@@ -203,13 +203,6 @@ export function DoodleFields({ options, dropped, onChange, onReset }: DoodleFiel
                 </label>
             </div>
             <div className="button-row">
-                <button
-                    type="button"
-                    className="button small"
-                    onClick={() => set({ seed: options.seed + 1 })}
-                >
-                    Draw it again
-                </button>
                 <button type="button" className="button small" onClick={onReset}>
                     Reset
                 </button>
