@@ -432,19 +432,31 @@ describe('Cloudflare edge fields', () => {
 });
 
 describe('fingerprint and datacenter', () => {
-    test('a fingerprint is derived from the headers and is independent of time and IP', () => {
-        const row = enrichClick(base, opts);
+    const tracked = { ...base, token: 'device-report' };
+
+    test('plain redirects and image pixels keep visitor counts without fingerprints', () => {
+        const click = { ...base, language: 'en', timezone: 'America/Toronto' };
+        const row = enrichClick(click, opts);
+        expect(row).toMatchObject({ js: null, fingerprint: null });
+        expect(row.visitor_hash).toBeString();
+        expect(enrichClick({ ...click, via: 'email', page: '' }, opts).fingerprint).toBeNull();
+    });
+
+    test('tracked redirects and site scripts group by headers independent of time and IP', () => {
+        const row = enrichClick(tracked, opts);
         expect(row.fingerprint).toBeString();
         expect(row.is_datacenter).toBe(0);
-        expect(enrichClick({ ...base, ts: base.ts + 9999, ip: '9.9.9.9' }, opts).fingerprint).toBe(
-            row.fingerprint
+        const script = enrichClick(
+            { ...tracked, via: 'script', token: 'site', ts: base.ts + 9999, ip: '9.9.9.9' },
+            opts
         );
-        expect(enrichClick({ ...base, ua: IPHONE }, opts).fingerprint).not.toBe(row.fingerprint);
+        expect(script.fingerprint).toBe(row.fingerprint);
+        expect(enrichClick({ ...tracked, ua: IPHONE }, opts).fingerprint).not.toBe(row.fingerprint);
     });
 
     test('no identifying headers means no fingerprint', () => {
         expect(
-            enrichClick({ ...base, ua: '', language: '', timezone: '' }, opts).fingerprint
+            enrichClick({ ...tracked, ua: '', language: '', timezone: '' }, opts).fingerprint
         ).toBeNull();
     });
 });

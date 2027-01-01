@@ -63,7 +63,7 @@ This is an analytics tool, and it records a lot about each click. Know what's st
 - **IP addresses are stored** with each click, along with ISP, reverse DNS hostname and abuse score, for the click history and reputation checks.
 - **Unique visitors** are counted with a hash of your `VISITOR_SALT`, the IP and the user agent. The same IP and browser count as one visitor across any date range.
 - **Location** comes from Cloudflare's headers. There's no GeoIP database.
-- **Device signals and fingerprints** are collected only on links with detailed tracking turned on, and on pages that run the [site tracking script](./site-tracking.md). A fingerprint is a hash of browser properties for grouping clicks, not an identifier for a person.
+- **Device signals and fingerprints** are collected only on links with detailed tracking turned on, and on pages that run the [site tracking script](./site-tracking.md). The fingerprint starts as a hash of request headers and incorporates browser properties when the device report arrives. It groups clicks and cannot reliably identify a person. Plain redirects and image pixels still count toward unique visitors.
 - Every click lives in one SQLite file you control. No data goes to third parties, except reverse DNS lookups of visitor IPs through the server's DNS resolver, IP lookups to AbuseIPDB when you configure a key, and the webhooks you add yourself.
 - **Webhooks** send coarse location, device, source and the visitor hash by default. IP addresses, ISPs and user agents go only to endpoints you turn that on for.
 
