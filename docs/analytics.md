@@ -5,6 +5,8 @@
 - Click any row to filter the whole dashboard. Export up to 256 MiB per CSV. For larger exports, split the date range.
 - Per-click history showing device, browser, location, IP, ISP and abuse score, with relative timestamps.
 
+The overview includes short links and pixels. **Top links** and **QR codes vs links** count only short-link traffic. **Pixel views** groups views by the script or image that recorded them. Select a row to filter the dashboard to that traffic.
+
 ## QR codes
 
 Every link has a QR code, as PNG or SVG with custom colors and error correction. Scans are tracked as their own source.
