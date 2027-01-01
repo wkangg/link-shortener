@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 
 import { SIGNALS_WINDOW_MS } from '../src/analytics/classify.ts';
 import { ClickBuffer, EXPIRE_INTERVAL_MS } from '../src/analytics/clicks.ts';
@@ -1899,6 +1899,71 @@ function sitePipeline(opts: Parameters<typeof pipeline>[0] = {}) {
 const ORDER = { id: 'cs_1', value: 4998, currency: 'USD', props: '{"items":2}' };
 
 describe('site event webhooks', () => {
+    test('a stalled endpoint cannot crowd out another endpoint’s first purchase attempt', async () => {
+        const p = sitePipeline({ maxPending: 2 });
+        p.addEndpoint({ clicks: false, siteEvents: ['checkout_completed'] });
+        const stalled = p.addEndpoint({
+            url: 'https://slow.example/in',
+            siteEvents: ['signed_up']
+        });
+        p.report('v1', [p.event('checkout_completed', ORDER)], true);
+        p.report('v1', [p.event('signed_up')]);
+        p.open('v2');
+        p.open('v3');
+        p.clock.now = Date.now();
+        p.db.run('UPDATE webhook_events SET attempts = 1 WHERE id = 2');
+        p.db
+            .query('UPDATE webhook_events SET due_at = ? WHERE endpoint_id = ?')
+            .run(p.clock.now + 60_000, stalled);
+
+        using warn = spyOn(console, 'warn').mockImplementation(() => {});
+        p.deliverer.maintain();
+        p.deliverer.maintain();
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn).toHaveBeenCalledWith(
+            `[webhooks] pending queue full, dropped 2 for endpoint ${stalled} (1 with zero recorded attempts)`
+        );
+        expect(p.events().map(e => e.status)).toEqual(['pending', 'failed', 'failed', 'pending']);
+        await p.send();
+        expect(p.bodies().map(body => body.data.event.id)).toEqual([ORDER.id]);
+        expect(p.events()[0]).toMatchObject({ status: 'delivered', attempts: 1 });
+    });
+
+    test('purchase retries take priority over newer activity on the same endpoint', () => {
+        const p = sitePipeline({ maxPending: 1 });
+        p.addEndpoint({ siteEvents: ['checkout_completed', 'signed_up'] });
+        p.report('v1', [p.event('checkout_completed', ORDER)], true);
+        p.db.run('UPDATE webhook_events SET attempts = 1');
+        p.report('v1', [p.event('signed_up')]);
+        p.open('v2');
+        p.deliverer.maintain();
+        expect(p.events().map(e => e.status)).toEqual(['pending', 'failed', 'failed']);
+    });
+
+    test('when purchases alone exceed the cap, each endpoint gets a turn, newest first', () => {
+        const p = sitePipeline({ maxPending: 2 });
+        const other = p.links.create({ kind: 'pixel', title: 'Other', slug: 'other' });
+        p.click(raw(other.id, { view: 'other' }));
+        for (const site of [p.site, other]) {
+            p.addEndpoint({ links: [site.id], clicks: false, siteEvents: ['checkout_completed'] });
+        }
+        p.report('v1', [p.event('checkout_completed', ORDER)], true);
+        p.report(
+            'other',
+            [
+                p.event('checkout_completed', { ...ORDER, id: 'cs_2' }),
+                p.event('checkout_completed', { ...ORDER, id: 'cs_3' })
+            ],
+            true
+        );
+        p.deliverer.maintain();
+        expect(p.events().map(e => e.status)).toEqual(['pending', 'failed', 'pending']);
+        expect(p.events()[1]).toMatchObject({
+            attempts: 0,
+            last_error: 'Dropped: too many pending events'
+        });
+    });
+
     test('an endpoint gets the events it chose, and clicks only if it wants them', async () => {
         const p = sitePipeline();
         const clicksOnly = p.addEndpoint();

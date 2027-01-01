@@ -29,7 +29,7 @@ export const RETRY_DELAYS_MS = [60_000, 300_000, 1_800_000, 7_200_000, 21_600_00
  */
 export const AUTO_DISABLE_AFTER_MS = 3 * 86_400_000;
 export const KEEP_FINISHED_MS = 7 * 86_400_000;
-/** Pending events beyond this are dropped, oldest first, so a dead endpoint can't fill the disk. */
+/** Shared by all endpoints. Purchases have first claim on the available space. */
 const MAX_PENDING = 100_000;
 const QUEUE_CAP_ERROR = 'Dropped: too many pending events';
 
@@ -269,20 +269,39 @@ export class WebhookDeliverer {
         this.#db
             .query("DELETE FROM webhook_events WHERE status != 'pending' AND finished_at < ?")
             .run(now - KEEP_FINISHED_MS);
-        // A zero LIMIT skips the history scan when the pending index has no overflow.
+        // Only rank the queue on overflow. Keep purchases first, then other events.
+        // Within each group keep each endpoint's newest row, then its second newest, etc.
         const dropped = this.#db
             .query<{ endpoint_id: number; attempts: number }, [number, number, string]>(
                 `UPDATE webhook_events SET status = 'failed', last_error = ?3, finished_at = ?1
-                 WHERE id IN (SELECT id FROM webhook_events WHERE status = 'pending'
-                              ORDER BY id DESC
-                              LIMIT CASE WHEN EXISTS (
-                                  SELECT 1 FROM webhook_events INDEXED BY webhook_events_due
-                                  WHERE status = 'pending' LIMIT 1 OFFSET ?2
-                              ) THEN -1 ELSE 0 END OFFSET ?2)
+                 WHERE id IN (
+                     WITH pending AS (
+                         SELECT w.id, w.endpoint_id, e.id IS NOT NULL AS purchase
+                         FROM webhook_events w INDEXED BY webhook_pending_endpoint_due
+                         LEFT JOIN events e ON e.id = w.site_event_id AND e.click_id = w.click_id
+                                           AND e.name = 'checkout_completed'
+                         WHERE w.status = 'pending'
+                     )
+                     SELECT id FROM pending
+                     ORDER BY purchase DESC,
+                              ROW_NUMBER() OVER (PARTITION BY endpoint_id, purchase ORDER BY id DESC),
+                              id DESC
+                     LIMIT CASE WHEN EXISTS (
+                         SELECT 1 FROM webhook_events INDEXED BY webhook_events_due
+                         WHERE status = 'pending' LIMIT 1 OFFSET ?2
+                     ) THEN -1 ELSE 0 END OFFSET ?2
+                 )
                  RETURNING endpoint_id, attempts`
             )
             .all(now, this.#opts.maxPending, QUEUE_CAP_ERROR);
-        for (const e of dropped) if (e.attempts > 0) this.#losingRetries.add(e.endpoint_id);
+        for (const [id, rows] of Map.groupBy(dropped, e => e.endpoint_id)) {
+            let untried = 0;
+            for (const e of rows) if (e.attempts === 0) untried++;
+            if (untried < rows.length) this.#losingRetries.add(id);
+            console.warn(
+                `[webhooks] pending queue full, dropped ${rows.length} for endpoint ${id} (${untried} with zero recorded attempts)`
+            );
+        }
     }
 
     async #attempt(row: DueRow): Promise<Outcome['kind']> {
