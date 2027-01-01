@@ -8,7 +8,7 @@ import path from 'node:path';
 import { ClickBuffer } from '../src/analytics/clicks.ts';
 import { openDatabase } from '../src/db/client.ts';
 import { startRedirectService } from '../src/redirect-service.ts';
-import type { Link } from '../src/shared/types.ts';
+import type { AboutResponse, Link } from '../src/shared/types.ts';
 import { addLink, rawClick, testApp } from './helpers.ts';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'redirect-worker-'));
@@ -23,6 +23,8 @@ const eventsKey = 'test-events-key-1';
 const shop = `INSERT INTO links (slug, url, kind, created_at, updated_at)
               VALUES ('shop', 'https://shop.example/', 'pixel', 0, 0)`;
 const order = (i: string) => ({ i, n: 'checkout_completed', p: { value: 4998, currency: 'usd' } });
+const csv = () =>
+    `/api/export.csv?from=${Date.now() - 60_000}&to=${Date.now() + 60_000}&scrapers=1&bots=1&dc=1&abusive=1`;
 
 async function post(base: URL, path: 'signals' | 'events', body: object, trusted = false) {
     const response = await fetch(new URL(`/_/${path}`, base), {
@@ -108,10 +110,7 @@ test('export drains clicks and signals in order, and shutdown saves the final pa
         await t.app.short.ready;
         t.db.run(`INSERT INTO links (slug, url, track_device, created_at, updated_at)
                   VALUES ('plain', 'https://example.org/', 0, 0, 0), ('tracked', 'https://example.org/', 1, 0, 0)`);
-        const page = await t.click('/tracked', {
-            'user-agent':
-                'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15'
-        });
+        const page = await t.click('/tracked', browser);
         const html = await page.text();
         const token = /,T="([\w-]+)"/.exec(html)?.[1];
         expect(token).toBeDefined();
@@ -143,6 +142,75 @@ test('export drains clicks and signals in order, and shutdown saves the final pa
         expect(saved.query('SELECT count(*) AS n FROM clicks').get()).toEqual({ n: 3 });
     } finally {
         saved.close();
+    }
+});
+
+test('CSV includes the latest redirect and both exports wait for an accepted device report', async () => {
+    const t = testApp({ file: path.join(dir, 'device.db') });
+    try {
+        await t.app.short.ready;
+        addLink(t.db);
+        const redirect = await t.click('/a', browser);
+        expect(redirect.status).toBe(302);
+        const first = await t.api(csv());
+        expect(first.status).toBe(200);
+        const rows = await first.text();
+        expect(rows.trim().split('\n')).toHaveLength(2);
+
+        t.db.run(shop);
+        const script = await t.click('/_/t/shop.js', browser);
+        const token = /"([\da-f-]{36})"/.exec(await script.text())?.[1];
+        if (!token) throw new Error('Missing device token');
+        await t.app.short.sync();
+        expect(t.app.clicks.flush()).toBe(1);
+        t.db.run(`CREATE TRIGGER pause BEFORE UPDATE OF screen ON clicks
+                  BEGIN SELECT RAISE(ABORT, 'device update failed'); END`);
+        expect(await post(t.app.short.url, 'signals', { t: token, screen: '800x600' })).toBe(204);
+        expect(await t.status('/api/export')).toBe(503);
+        expect(await t.status(csv())).toBe(503);
+        const { writer } = await t.get<AboutResponse>('/api/about');
+        expect(writer).toEqual({
+            pendingClicks: 0,
+            pendingSignals: 1,
+            pendingEventBatches: 0,
+            lastFailureAgeMs: expect.any(Number)
+        });
+        t.db.run('DROP TRIGGER pause');
+        const exported = await t.api('/api/export');
+        expect(exported.status).toBe(200);
+        using copy = Database.deserialize(new Uint8Array(await exported.arrayBuffer()));
+        expect(copy.query('SELECT js, screen FROM clicks WHERE view = ?').get(token)).toEqual({
+            js: 1,
+            screen: '800x600'
+        });
+        const next = await t.api(csv());
+        expect(next.status).toBe(200);
+        expect(await next.text()).toContain('800x600');
+    } finally {
+        await t.close();
+    }
+});
+
+test('both exports refuse a failed event write and CSV applies its filter after recovery', async () => {
+    const t = testApp({ file: path.join(dir, 'event-export.db') });
+    try {
+        await t.app.short.ready;
+        t.db.run(shop);
+        t.db.run("INSERT INTO clicks (link_id, ts, view) VALUES (1, ?, 'cart')", [Date.now()]);
+        t.db.run(`CREATE TRIGGER pause BEFORE INSERT ON events
+                  BEGIN SELECT RAISE(ABORT, 'event write failed'); END`);
+        const report = { v: 'cart', e: [{ n: 'checkout_started', i: 'sale' }] };
+        expect(await post(t.app.short.url, 'events', report)).toBe(204);
+        const filtered = `${csv()}&q=event%3A%3Dcheckout_started`;
+        expect(await t.status(filtered)).toBe(503);
+        expect(await t.status('/api/export')).toBe(503);
+        t.db.run('DROP TRIGGER pause');
+        const recovered = await t.api(filtered);
+        expect(recovered.status).toBe(200);
+        const rows = await recovered.text();
+        expect(rows.trim().split('\n')).toHaveLength(2);
+    } finally {
+        await t.close();
     }
 });
 
