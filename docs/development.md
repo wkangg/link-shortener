@@ -16,7 +16,7 @@ Without Cloudflare Access, the dashboard accepts only local and private network 
 | `bun run typecheck`            | `bun check` (built-in type checker)                               |
 | `bun run format`               | Format everything with `bun fmt`                                  |
 | `bun run lint` / `lint:fix`    | Lint with the rules in [`bunfig.toml`](../bunfig.toml)            |
-| `bun run seed [--clicks 5000]` | Fill the database with sample data                                |
+| `bun run seed [--clicks 5000]` | Seed a new file at `DB_PATH` (default `./data/demo.db`)           |
 | `bun run backup`               | Consistent copy of the database, keeping the newest `BACKUP_KEEP` |
 | `bun run bench`                | Measure redirect latency and throughput                           |
 | `bun run bench:queries`        | Compare database query times with `master`                        |
