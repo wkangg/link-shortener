@@ -152,7 +152,7 @@ async function redirects(db: Database) {
         cache,
         lookup,
         now: () => NOW,
-        clicks: { push: () => true, pushSignals() {}, pushEvents: () => false }
+        clicks: { push: () => true, pushSignals: () => true, pushEvents: () => false }
     });
     const req = new Request('http://127.0.0.1/link-1');
     function probe(miss: boolean) {

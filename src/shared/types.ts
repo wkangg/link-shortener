@@ -461,16 +461,19 @@ export interface RawClick {
     view?: string | null;
 }
 
+/** True for accepted reports, false for retryable failures, null for an unknown view. */
+export type EventResult = boolean | null;
+
 export interface ClickSink {
     /** False when there was no room for it, so it won't be saved. */
     push(click: RawClick): boolean;
     /** Browser-side signals for the click with this token (raw, unvalidated JSON body). */
-    pushSignals(token: string, body: string, ts: number): void;
+    pushSignals(token: string, body: string, ts: number): boolean;
     /**
-     * What a visitor did on a site's page. False when there's no room for it, or when a
-     * server's report couldn't be saved: those are written before this returns or resolves.
+     * A server's report is accepted only after its events have been saved or verified
+     * as duplicates. A browser's report only waits for room in the queue.
      */
-    pushEvents(batch: EventBatch): boolean | Promise<boolean>;
+    pushEvents(batch: EventBatch): EventResult | Promise<EventResult>;
 }
 
 export type WebhookKind = 'standard' | 'discord';
