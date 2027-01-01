@@ -48,18 +48,18 @@ function checkoutFunnel(
 ): CheckoutFunnel | null {
     const cutoff = now - ABANDONED_AFTER_MS;
     const steps = db
-        .query<
-            Omit<CheckoutFunnel, 'sessions' | 'revenue'> & { visitors: number },
-            (string | number)[]
-        >(
-            // The sums are null over no sessions; `visitors` is then 0 and they aren't used.
-            `SELECT COUNT(*) AS visitors, SUM(cart) AS addedToCart,
-                    SUM(started IS NOT NULL OR done) AS reachedCheckout, SUM(done) AS completed,
-                    SUM(NOT bought AND started IS NOT NULL AND started < ?) AS abandoned,
-                    SUM(NOT bought AND started IS NOT NULL AND started >= ?) AS inProgress
-             FROM (SELECT MAX(e.name = 'product_added_to_cart') AS cart,
+        .query<Omit<CheckoutFunnel, 'sessions' | 'revenue'>, (string | number)[]>(
+            // COUNT(session) skips the null group on each pixel. Keep every order in that
+            // group for sales, even if several came from the same page.
+            `SELECT COUNT(session) FILTER (WHERE cart) AS addedToCart,
+                    COUNT(session) FILTER (WHERE started IS NOT NULL OR orders > 0) AS reachedCheckout,
+                    COUNT(session) FILTER (WHERE orders > 0) AS completed,
+                    COUNT(session) FILTER (WHERE NOT bought AND started < ?) AS abandoned,
+                    COUNT(session) FILTER (WHERE NOT bought AND started >= ?) AS inProgress,
+                    SUM(CASE WHEN session IS NULL THEN orders ELSE 0 END) AS unmatchedOrders
+             FROM (SELECT c.session, MAX(e.name = 'product_added_to_cart') AS cart,
                           MAX(CASE WHEN e.name = 'checkout_started' THEN e.ts END) AS started,
-                          MAX(e.name = 'checkout_completed') AS done,
+                          SUM(e.name = 'checkout_completed') AS orders,
                           -- On any page of the visit, also one the filters leave out.
                           MAX(e.name = 'checkout_completed' OR (e.name = 'checkout_started' AND EXISTS (
                               SELECT 1 FROM clicks s CROSS JOIN events p ON p.click_id = s.id
@@ -68,11 +68,11 @@ function checkoutFunnel(
                    FROM clicks c JOIN events e ON e.click_id = c.id
                    WHERE ${where.sql} AND e.name IN
                          ('product_added_to_cart', 'checkout_started', 'checkout_completed')
-                   GROUP BY c.link_id, COALESCE(c.session, c.id))`
+                   GROUP BY c.link_id, c.session)
+             HAVING COUNT(*) > 0`
         )
         .get(cutoff, cutoff, ...where.params);
-    if (!steps || steps.visitors === 0) return null;
-    const { visitors: _, ...counts } = steps;
+    if (!steps) return null;
     const revenue = db
         .query<CheckoutFunnel['revenue'][number], (string | number)[]>(
             `SELECT e.currency, SUM(e.value) AS amount, COUNT(*) AS orders
@@ -82,7 +82,7 @@ function checkoutFunnel(
              GROUP BY e.currency ORDER BY orders DESC, e.currency`
         )
         .all(...where.params);
-    return { sessions, ...counts, revenue };
+    return { sessions, ...steps, revenue };
 }
 
 /** Select visits with the dashboard filters, then follow each visit once, even when
@@ -161,9 +161,8 @@ function eventRows(db: Database, where: Condition, name?: string): EventRow[] {
         .query<EventRow, (string | number)[]>(
             `SELECT ${name === undefined ? 'e.name' : 'e.label'} AS value, ${url} AS url,
                     COUNT(*) AS count,
-                    -- Pixels on the same origin can share a session id. A view with
-                    -- no session keeps its own globally unique integer click id.
-                    COUNT(DISTINCT COALESCE(c.link_id || ':' || c.session, c.id)) AS sessions
+                    -- Pixels can share a session id. Null sessions count only as events.
+                    COUNT(DISTINCT c.link_id || ':' || c.session) AS sessions
              FROM clicks c JOIN events e ON e.click_id = c.id
              WHERE ${where.sql} ${name === undefined ? '' : 'AND e.name = ?'}
              GROUP BY 1, 2 ORDER BY count DESC, value LIMIT ${ROWS}`
