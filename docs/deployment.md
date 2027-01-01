@@ -11,9 +11,11 @@ All settings are environment variables. Copy [`.env.example`](../.env.example) t
 | Variable                | Description                                                              |
 | ----------------------- | ------------------------------------------------------------------------ |
 | `SHORT_ORIGIN`          | Public URL of the short-link domain, e.g. `https://s.example`            |
-| `DASH_ORIGIN`           | Public URL of the dashboard, e.g. `https://dash.example`                 |
+| `DASH_ORIGIN`           | Dashboard origin without a path, e.g. `https://dash.example`             |
 | `CF_ACCESS_TEAM_DOMAIN` | Your Cloudflare Access team domain, e.g. `yourteam.cloudflareaccess.com` |
 | `CF_ACCESS_AUD`         | Application Audience (AUD) tag of the dashboard's Access application     |
+
+The two origins must differ in production. Only `SHORT_ORIGIN` supports a path prefix. Adding a prefix to the short URL does not make it a separate origin.
 
 ### Optional
 
