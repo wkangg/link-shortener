@@ -45,7 +45,7 @@ async function request<T>(
     method: string,
     path: string,
     body?: unknown,
-    signal?: AbortSignal
+    { signal, updatedAt }: { signal?: AbortSignal; updatedAt?: number } = {}
 ): Promise<T> {
     // A write may change data pages kept to show on return (useApi), even if it fails. Forget
     // it before (for loads already on their way) and after (for loads sent meanwhile).
@@ -53,7 +53,10 @@ async function request<T>(
     if (write) forgetKept();
     const res = await fetch(path, {
         method,
-        headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+        headers: {
+            ...(body !== undefined && { 'Content-Type': 'application/json' }),
+            ...(updatedAt !== undefined && { 'If-Match': `"${updatedAt}"` })
+        },
         body: body === undefined ? undefined : JSON.stringify(body),
         signal
     }).finally(() => {
@@ -74,7 +77,33 @@ async function request<T>(
 }
 
 const getJson = <T>(path: string, signal?: AbortSignal) =>
-    request<T>('GET', path, undefined, signal);
+    request<T>('GET', path, undefined, { signal });
+
+// A label alone is safe to reapply if it hasn't changed. Never automatically retry
+// changes to destinations, tracking, or what a webhook shares and with whom.
+async function edit<T extends Link | WebhookEndpoint>(
+    path: string,
+    original: T,
+    input: UpdateLinkInput | UpdateWebhookInput,
+    label: keyof T & ('title' | 'description')
+): Promise<T> {
+    const patch = (updatedAt: number) => request<T>('PATCH', path, input, { updatedAt });
+    try {
+        return await patch(original.updatedAt);
+    } catch (error) {
+        if (
+            !(error instanceof ApiRequestError) ||
+            error.status !== 412 ||
+            Object.keys(input).length !== 1 ||
+            !Object.hasOwn(input, label)
+        ) {
+            throw error;
+        }
+        const latest = await getJson<T>(path);
+        if (latest[label] !== original[label]) throw error;
+        return patch(latest.updatedAt);
+    }
+}
 
 let statsPending = 0;
 
@@ -98,6 +127,7 @@ export const api = {
         getJson<{ links: LinkSuggestion[] }>(`/api/link-suggestions?${params}`),
     links: (params: URLSearchParams, signal?: AbortSignal) =>
         getJson<LinkListResponse>(`/api/links?${params}`, signal),
+    link: (id: number) => getJson<Link>(`/api/links/${id}`),
     linkBySlug: (kind: LinkKind, slug: string, signal?: AbortSignal) =>
         getJson<Link>(`/api/links/by-slug?${new URLSearchParams({ kind, slug })}`, signal),
     tags: (kind: LinkKind, archived?: boolean) => {
@@ -106,8 +136,8 @@ export const api = {
         return getJson<{ tag: string; count: number }[]>(`/api/tags?${params}`);
     },
     createLink: (input: CreateLinkBody) => request<Link>('POST', '/api/links', input),
-    updateLink: (id: number, input: UpdateLinkInput) =>
-        request<Link>('PATCH', `/api/links/${id}`, input),
+    updateLink: (link: Link, input: UpdateLinkInput) =>
+        edit(`/api/links/${link.id}`, link, input, 'title'),
     deleteLink: (id: number) => request<undefined>('DELETE', `/api/links/${id}`),
     summary: (params: URLSearchParams, signal?: AbortSignal) =>
         getStats<SummaryResponse>(`/api/stats/summary?${params}`, signal),
@@ -121,11 +151,16 @@ export const api = {
     webhooks: () => getJson<WebhookEndpoint[]>('/api/webhooks'),
     createWebhook: (input: CreateWebhookInput) =>
         request<WebhookEndpointCreated>('POST', '/api/webhooks', input),
-    updateWebhook: (id: number, input: UpdateWebhookInput) =>
-        request<WebhookEndpoint>('PATCH', `/api/webhooks/${id}`, input),
+    updateWebhook: (endpoint: WebhookEndpoint, input: UpdateWebhookInput) =>
+        edit(`/api/webhooks/${endpoint.id}`, endpoint, input, 'description'),
     deleteWebhook: (id: number) => request<undefined>('DELETE', `/api/webhooks/${id}`),
-    setWebhookLink: (id: number, linkId: number, on: boolean) =>
-        request<WebhookEndpoint>(on ? 'PUT' : 'DELETE', `/api/webhooks/${id}/links/${linkId}`),
+    setWebhookLink: (endpoint: WebhookEndpoint, linkId: number, on: boolean) =>
+        request<WebhookEndpoint>(
+            on ? 'PUT' : 'DELETE',
+            `/api/webhooks/${endpoint.id}/links/${linkId}`,
+            undefined,
+            { updatedAt: endpoint.updatedAt }
+        ),
     rotateWebhookSecret: (id: number) =>
         request<WebhookSecretResponse>('POST', `/api/webhooks/${id}/secret`),
     testWebhook: (id: number) => request<WebhookEventRow>('POST', `/api/webhooks/${id}/test`),

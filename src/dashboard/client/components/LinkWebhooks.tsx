@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type { Link, WebhookEndpoint } from '../../../shared/types.ts';
-import { api, errorMessage } from '../api.ts';
+import { api, ApiRequestError, errorMessage } from '../api.ts';
 import { linkClick } from '../router.ts';
 import { useApi } from '../useApi.ts';
 import { Dialog } from './Dialog.tsx';
@@ -32,11 +32,12 @@ export function LinkWebhooks({ link, onClose }: { link: Link; onClose: () => voi
 
     const toggle = async (endpoint: WebhookEndpoint, on: boolean) => {
         try {
-            await api.setWebhookLink(endpoint.id, link.id, on);
+            await api.setWebhookLink(endpoint, link.id, on);
             toast.show(on ? `On for /${link.slug}` : `Off for /${link.slug}`);
             setVersion(v => v + 1);
         } catch (error) {
             toast.show(errorMessage(error));
+            if (error instanceof ApiRequestError && error.status === 412) setVersion(v => v + 1);
         }
     };
 

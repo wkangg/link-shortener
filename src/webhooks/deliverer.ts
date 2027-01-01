@@ -657,7 +657,7 @@ export class WebhookDeliverer {
         const changed = this.#db.transaction(() => {
             const { changes } = this.#db
                 .query(
-                    `UPDATE webhook_endpoints SET enabled = 0, disabled_reason = ?, updated_at = ?
+                    `UPDATE webhook_endpoints SET enabled = 0, disabled_reason = ?, updated_at = MAX(updated_at + 1, ?)
                      WHERE id = ? AND enabled = 1
                        AND (?4 IS NULL OR failure_streak_revision = ?4)`
                 )

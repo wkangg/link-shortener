@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 
 import { eventName } from '../../../shared/events.ts';
 import type { WebhookEndpoint } from '../../../shared/types.ts';
-import { api, errorMessage } from '../api.ts';
+import { api, ApiRequestError, errorMessage } from '../api.ts';
 import { formatCount, formatDateTime, formatRelative } from '../format.ts';
 import { useApi } from '../useApi.ts';
 import { useToast } from './Toast.tsx';
@@ -30,6 +30,7 @@ export function WebhooksSection() {
             reload();
         } catch (error) {
             toast.show(errorMessage(error));
+            if (error instanceof ApiRequestError && error.status === 412) reload();
         }
     };
 
@@ -70,7 +71,7 @@ export function WebhooksSection() {
                             onLog={() => setOpen({ kind: 'log', endpoint })}
                             onToggle={enabled =>
                                 void act(
-                                    () => api.updateWebhook(endpoint.id, { enabled }),
+                                    () => api.updateWebhook(endpoint, { enabled }),
                                     enabled ? 'Webhook on' : 'Webhook off'
                                 )
                             }

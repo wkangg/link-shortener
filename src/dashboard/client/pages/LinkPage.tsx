@@ -83,9 +83,10 @@ export function LinkPage({
 
     const toggleArchived = async () => {
         try {
-            await api.updateLink(link.id, { archived: !link.archived });
+            await api.updateLink(link, { archived: !link.archived });
         } catch (error) {
             toast.show(errorMessage(error));
+            if (error instanceof ApiRequestError && error.status === 412) setVersion(v => v + 1);
             return;
         }
         toast.show(

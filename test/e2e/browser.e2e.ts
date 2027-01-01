@@ -16,7 +16,7 @@ import {
 } from 'playwright';
 
 import { scriptSnippet } from '../../src/dashboard/client/siteSnippet.ts';
-import type { Link } from '../../src/shared/types.ts';
+import type { Link, WebhookEndpoint } from '../../src/shared/types.ts';
 import { testApp } from '../helpers.ts';
 
 const RESULTS = path.join(import.meta.dir, '..', '..', 'test-results');
@@ -763,6 +763,125 @@ describe('dashboard keyboard focus', () => {
 });
 
 describe('dashboard recovery', () => {
+    test('a stale pixel switch refreshes its setting before retrying', () =>
+        withPage('stale-pixel', async page => {
+            const pixel = await createLink({
+                kind: 'pixel',
+                title: 'Shop',
+                slug: 'stale-pixel',
+                emailImage: true
+            });
+            const path = `/api/links/${pixel.id}`;
+            await page.goto(`${dashOrigin}/pixels/${pixel.slug}`);
+            await page.getByRole('button', { name: 'Install pixel stale-pixel' }).click();
+            const toggle = page.getByRole('checkbox', { name: /Record views with an image/ });
+            expect(await toggle.isChecked()).toBe(true);
+            expect(
+                await t.status(path, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ title: 'Renamed' })
+                })
+            ).toBe(200);
+            await toggle.click();
+            await page.getByText(/Pixel changed elsewhere/).waitFor();
+            expect(await toggle.isChecked()).toBe(true);
+            await toggle.click();
+            await page.getByText(/Image off:/).waitFor();
+            expect(await t.get<Link>(path)).toMatchObject({ title: 'Renamed', emailImage: false });
+        }));
+
+    test('a stale title edit preserves the new destination, but competing destinations conflict', () =>
+        withPage('stale-link', async page => {
+            const link = await createLink({ slug: 'stale-link', url: siteOrigin });
+            const path = `/api/links/${link.id}`;
+            await page.goto(`${dashOrigin}/links/${link.slug}`);
+            const edit = page.getByRole('button', { name: 'Edit', exact: true });
+            await edit.click();
+            const dialog = page.getByRole('dialog');
+            const save = dialog.getByRole('button', { name: 'Save changes' });
+            await dialog.getByLabel('Title').fill('My title');
+            const newer = { url: `${siteOrigin}/new`, tags: ['newer'], trackDevice: true };
+            expect(await t.status(path, { method: 'PATCH', body: JSON.stringify(newer) })).toBe(
+                200
+            );
+            const patch = page.waitForRequest(r => r.method() === 'PATCH');
+            await save.click();
+            const request = await patch;
+            expect(await request.headerValue('if-match')).toBe(`"${link.updatedAt}"`);
+            expect(request.postDataJSON()).toEqual({ title: 'My title' });
+            await dialog.waitFor({ state: 'detached' });
+            expect(await t.get<Link>(path)).toMatchObject({ ...newer, title: 'My title' });
+
+            await edit.click();
+            const destination = dialog.getByLabel('Destination', { exact: true });
+            await destination.fill(`${siteOrigin}/draft`);
+            const url = `${siteOrigin}/saved`;
+            expect(await t.status(path, { method: 'PATCH', body: JSON.stringify({ url }) })).toBe(
+                200
+            );
+            await save.click();
+            expect(await dialog.getByRole('alert').textContent()).toContain('changed elsewhere');
+            expect(await destination.inputValue()).toBe(`${siteOrigin}/draft`);
+            expect(await t.get<Link>(path)).toMatchObject({ url });
+        }));
+
+    test('a stale webhook edit preserves IP and scope changes and keeps a conflicting draft', () =>
+        withPage('stale-webhook', async page => {
+            const link = await createLink({ slug: 'assigned', url: siteOrigin });
+            const url = 'https://hooks.example/privacy';
+            const created = await t.api('/api/webhooks', {
+                method: 'POST',
+                body: JSON.stringify({
+                    url,
+                    includeIp: true,
+                    siteEvents: ['custom', 'checkout_completed']
+                })
+            });
+            const hook = (await created.json()) as WebhookEndpoint;
+            const path = `/api/webhooks/${hook.id}`;
+            await page.goto(`${dashOrigin}/settings`);
+            const row = page.getByRole('listitem').filter({ hasText: url });
+            const edit = row.getByRole('button', { name: 'Edit', exact: true });
+            const dialog = page.getByRole('dialog');
+            const save = dialog.getByRole('button', { name: 'Save changes' });
+            await edit.click();
+            await dialog.getByLabel('Description').fill('Revised');
+            const privacy = { includeIp: false, allLinks: false, tags: ['public'] };
+            expect(await t.status(path, { method: 'PATCH', body: JSON.stringify(privacy) })).toBe(
+                200
+            );
+            expect(await t.status(`${path}/links/${link.id}`, { method: 'PUT' })).toBe(200);
+            const patch = page.waitForRequest(r => r.method() === 'PATCH');
+            await save.click();
+            const request = await patch;
+            expect(await request.headerValue('if-match')).toBe(`"${hook.updatedAt}"`);
+            expect(request.postDataJSON()).toEqual({ description: 'Revised' });
+            await dialog.waitFor({ state: 'detached' });
+            await row.getByText('Revised', { exact: true }).waitFor();
+            expect(await t.get<WebhookEndpoint>(path)).toMatchObject({
+                ...privacy,
+                description: 'Revised',
+                links: [{ id: link.id, slug: link.slug }]
+            });
+
+            await edit.click();
+            await dialog.getByLabel('Description').fill('My draft');
+            const other = { description: 'Another edit' };
+            expect(await t.status(path, { method: 'PATCH', body: JSON.stringify(other) })).toBe(
+                200
+            );
+            await save.click();
+            expect(await dialog.getByRole('alert').textContent()).toContain('changed elsewhere');
+            expect(await dialog.getByLabel('Description').inputValue()).toBe('My draft');
+            // Comparing descriptions must not advance the revision under this draft.
+            await dialog.getByLabel(/Include IP address/).check();
+            const refused = page.waitForResponse(r => r.request().method() === 'PATCH');
+            await save.click();
+            const response = await refused;
+            expect(response.status()).toBe(412);
+            expect(await t.get<WebhookEndpoint>(path)).toMatchObject({ ...privacy, ...other });
+        }));
+
     test('a tag filter can be cleared once no link has the tag', () =>
         withPage(
             'stale-tag',

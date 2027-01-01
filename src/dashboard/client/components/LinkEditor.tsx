@@ -1,7 +1,9 @@
 import { type FormEvent, useRef, useState } from 'react';
 
 import type { Link, RedirectType, TrackMode } from '../../../shared/types.ts';
+import type { UpdateLinkInput } from '../../schemas.ts';
 import { api, ApiRequestError, errorMessage } from '../api.ts';
+import { changedFields } from '../edits.ts';
 import { hostOf } from '../format.ts';
 import { BusyButton } from './BusyButton.tsx';
 import { Dialog, DialogClose, type DialogHandle } from './Dialog.tsx';
@@ -52,13 +54,16 @@ function withUtm(url: string, key: string, value: string): string {
 }
 
 export function LinkEditor({
-    link,
+    link: initialLink,
     shortOrigin,
     onClose,
     onSavingChange,
     onSaved,
     onDeleted
 }: LinkEditorProps) {
+    // A list refresh must not advance the revision underneath an open draft.
+    // eslint-disable-next-line react/hook-use-state -- the opening snapshot
+    const [link] = useState(initialLink);
     const [url, setUrl] = useState(link.url);
     // The root link has an empty slug; it's typed as `/`.
     const [slug, setSlug] = useState(link.slug || '/');
@@ -66,7 +71,6 @@ export function LinkEditor({
     const [tags, setTags] = useState(link.tags.join(', '));
     const [redirectType, setRedirectType] = useState<RedirectType>(link.redirectType);
     const [expires, setExpires] = useState(toLocalInput(link.expiresAt));
-    const [expiresEdited, setExpiresEdited] = useState(false);
     const [trackDevice, setTrackDevice] = useState(link.trackDevice);
     const [trackMode, setTrackMode] = useState<TrackMode>(link.trackMode);
     const [blankPage, setBlankPage] = useState(link.blankPage);
@@ -76,10 +80,6 @@ export function LinkEditor({
     // null until first asked, so "Delete link" only takes focus when coming back from "Keep".
     const [confirmDelete, setConfirmDelete] = useState<boolean | null>(null);
     const dialog = useRef<DialogHandle>(null);
-    // The slug the editor opened with. After a save that renames it, the parent's refresh
-    // can land while the editor is still fading out, and the heading shouldn't change then.
-    // eslint-disable-next-line react/hook-use-state -- a snapshot; it never changes
-    const [openedSlug] = useState(link.slug);
     // A pixel has no redirect: a label instead of a destination, and no UTM tags,
     // redirect type or tracking page.
     const site = link.kind === 'pixel';
@@ -93,6 +93,7 @@ export function LinkEditor({
                 ? `+${expires.slice(0, yearEnd).padStart(6, '0')}${expires.slice(yearEnd)}`
                 : expires;
         const expiresAt = dateTime ? new Date(dateTime).getTime() : null;
+        const expiresEdited = expires !== toLocalInput(link.expiresAt);
         if (expiresEdited && Number.isNaN(expiresAt)) {
             setErrors({ expiresAt: 'Enter a valid expiration date' });
             return;
@@ -101,27 +102,27 @@ export function LinkEditor({
         onSavingChange(true);
         setErrors({});
         try {
-            const enteredSlug = slug.trim();
-            const common = {
-                // A title-only edit can come from a page opened before another rename finished.
-                slug: enteredSlug === (openedSlug || '/') ? undefined : enteredSlug,
-                title: title.trim() || null,
-                tags: commaList(tags),
-                ...(expiresEdited && { expiresAt })
-            };
-            const saved = await api.updateLink(
-                link.id,
-                site
-                    ? common
-                    : {
-                          ...common,
-                          url: url.trim(),
-                          redirectType,
-                          trackDevice,
-                          trackMode,
-                          blankPage
-                      }
+            const patch = changedFields<UpdateLinkInput>(
+                { ...link, slug: link.slug || '/', title: link.title || null },
+                {
+                    slug: slug.trim(),
+                    title: title.trim() || null,
+                    tags: commaList(tags.toLowerCase()),
+                    ...(expiresEdited && { expiresAt }),
+                    ...(!site && {
+                        url: url.trim(),
+                        redirectType,
+                        trackDevice,
+                        trackMode,
+                        blankPage
+                    })
+                }
             );
+            if (Object.keys(patch).length === 0) {
+                dialog.current?.close();
+                return;
+            }
+            const saved = await api.updateLink(link, patch);
             onSaved(saved);
             dialog.current?.close();
         } catch (error) {
@@ -129,6 +130,10 @@ export function LinkEditor({
             // button back to its idle label would flicker during that.
             setSaving(false);
             if (error instanceof ApiRequestError) {
+                if (error.status === 412) {
+                    setErrors({ conflict: error.message });
+                    return;
+                }
                 const fieldErrors: Record<string, string> = { form: error.message };
                 for (const issue of error.issues ?? []) {
                     // The path of a refused tag is e.g. `tags.0`.
@@ -157,7 +162,7 @@ export function LinkEditor({
     return (
         <Dialog
             ref={dialog}
-            title={site ? `Edit pixel ${openedSlug}` : `Edit ${hostOf(shortOrigin)}/${openedSlug}`}
+            title={site ? `Edit pixel ${link.slug}` : `Edit ${hostOf(shortOrigin)}/${link.slug}`}
             onClose={onClose}
             wide
         >
@@ -249,10 +254,7 @@ export function LinkEditor({
                         <input
                             type="datetime-local"
                             value={expires}
-                            onChange={e => {
-                                setExpires(e.target.value);
-                                setExpiresEdited(true);
-                            }}
+                            onChange={e => setExpires(e.target.value)}
                         />
                         {errors.expiresAt && (
                             <small className="field-error">{errors.expiresAt}</small>
@@ -332,6 +334,15 @@ export function LinkEditor({
                             </small>
                         </span>
                     </label>
+                )}
+                {errors.conflict && (
+                    <p className="error" role="alert">
+                        This {site ? 'pixel' : 'link'} changed elsewhere. Your draft is still here.{' '}
+                        <a href={site ? '/pixels' : '/links'} target="_blank" rel="noreferrer">
+                            Open the latest list in a new tab
+                        </a>{' '}
+                        to compare and reapply your edits.
+                    </p>
                 )}
                 {errors.form && (
                     <p className="error" role="alert">
