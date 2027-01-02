@@ -22,6 +22,8 @@ Without Cloudflare Access, the dashboard accepts only local and private network 
 | `bun run bench:queries`        | Compare database query times with `master`                        |
 | `bun run bench:scale`          | Measure query and redirect performance at a larger scale          |
 
+To view the default sample data, set `DB_PATH=./data/demo.db` when running `bun run dev`. Otherwise the server defaults to `./data/links.db`.
+
 ## Benchmarks
 
 `bun run bench` times cached handlers and then sends HTTP requests to a separate process with a temporary database and external lookups disabled. The default measures throughput with 64 requests in flight. Use `bun run bench --rate 25000 --seconds 6` to measure latency at a fixed arrival rate. This includes time waiting to send during a stall. The benchmark checks the redirect destination and verifies that the saved click count matches the successful requests after shutdown. Client and server share the same machine.

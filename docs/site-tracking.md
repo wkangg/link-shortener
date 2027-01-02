@@ -89,7 +89,7 @@ curl https://s.example/_/events -H "Authorization: Bearer $EVENTS_KEY" \
 
 An order id (letters, digits, `-` and `_`) counts once per site. Keep the same id on retries, even if the buyer opened several pages. The first saved amount and currency stand.
 
-- **204** means every purchase in the report was saved or already recorded for that site.
+- **204** confirms that each purchase in an authenticated report was saved or already recorded for that site. Without the Authorization header, the endpoint treats the report as browser traffic and ignores purchases, even when it returns **204**.
 - **503** means the queue was full or a write failed. Retry after a delay with the same order id. Do the same after any other 5xx response or a network error.
 - **404** means Linklytica couldn't find the view, for example after the pixel was deleted. Check the view id before resending.
 - **400** means the report is invalid. A purchase needs a whole-number `value` and a `currency`.
