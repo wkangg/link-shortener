@@ -128,15 +128,10 @@ export function LinkEditor({
             onSaved(saved);
             dialog.current?.close();
         } catch (error) {
-            // Only on failure: after a save the editor animates out, and flipping the
-            // button back to its idle label would flicker during that.
-            setSaving(false);
-            if (error instanceof ApiRequestError) {
-                if (error.status === 412) {
-                    setErrors({ conflict: error.message });
-                    await onConflict();
-                    return;
-                }
+            if (error instanceof ApiRequestError && error.status === 412) {
+                setErrors({ conflict: error.message });
+                await onConflict();
+            } else if (error instanceof ApiRequestError) {
                 const fieldErrors: Record<string, string> = { form: error.message };
                 for (const issue of error.issues ?? []) {
                     // The path of a refused tag is e.g. `tags.0`.
@@ -146,6 +141,8 @@ export function LinkEditor({
             } else {
                 setErrors({ form: errorMessage(error) });
             }
+            // On success the dialog animates out with its busy label still visible.
+            setSaving(false);
         } finally {
             onSavingChange(false);
         }
