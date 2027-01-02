@@ -41,8 +41,7 @@ const COLUMNS = {
     utm_content: 'c.utm_content',
     ip: 'c.ip',
     fingerprint: 'c.fingerprint',
-    page: 'c.page',
-    via: 'c.via'
+    page: 'c.page'
 } as const satisfies Partial<Record<Dimension, string>>;
 
 type ColumnDimension = keyof typeof COLUMNS;
@@ -221,16 +220,22 @@ export class Stats {
                 .query<{ value: number; label: string; clicks: number; visitors: number }, Param[]>(
                     `SELECT c.link_id AS value, CASE l.slug WHEN '' THEN '/' ELSE l.slug END AS label, ${agg}
                      FROM clicks c JOIN links l ON l.id = c.link_id
-                     WHERE ${where.sql} GROUP BY c.link_id ORDER BY clicks DESC, label LIMIT ?`
+                     WHERE l.kind = 'link' AND ${where.sql}
+                     GROUP BY c.link_id ORDER BY clicks DESC, label LIMIT ?`
                 )
                 .all(...where.params, lim);
-        } else if (dim === 'qr') {
+        } else if (dim === 'qr' || dim === 'via') {
+            // An ordinary redirect and an unmarked pixel both have via_qr = 0 and via = NULL.
+            const column =
+                dim === 'qr' ? "CASE c.via_qr WHEN 1 THEN 'QR' ELSE 'Link' END" : 'c.via';
             rows = this.#db
-                .query<{ value: string; clicks: number; visitors: number }, Param[]>(
-                    `SELECT CASE c.via_qr WHEN 1 THEN 'QR' ELSE 'Link' END AS value, ${agg}
-                     FROM clicks c WHERE ${where.sql} GROUP BY value ORDER BY clicks DESC`
+                .query<{ value: string | null; clicks: number; visitors: number }, Param[]>(
+                    `SELECT ${column} AS value, ${agg}
+                     FROM clicks c JOIN links l ON l.id = c.link_id
+                     WHERE l.kind = ? AND ${where.sql}
+                     GROUP BY value ORDER BY clicks DESC, value IS NULL, value LIMIT ?`
                 )
-                .all(...where.params);
+                .all(dim === 'qr' ? 'link' : 'pixel', ...where.params, lim);
         } else if (dim === 'param') {
             rows = this.#db
                 .query<
