@@ -23,6 +23,7 @@ import type {
     TrackMode
 } from '../shared/types.ts';
 import { endpointGetsLink } from '../webhooks/outbox.ts';
+import { checkRevision } from './revision.ts';
 import type { CreateLinkInput, UpdateLinkInput } from './schemas.ts';
 
 interface LinkRow {
@@ -287,9 +288,23 @@ export class LinkRepo {
         throw new Error('Could not find a free random slug');
     }
 
-    update(id: number, patch: UpdateLinkInput): Link | null {
-        const existing = this.get(id);
-        if (!existing) return null;
+    update(id: number, patch: UpdateLinkInput, revision?: number): Link | null {
+        const oldSlug = this.#db
+            .transaction(() => {
+                const existing = this.get(id);
+                if (!existing) return null;
+                checkRevision(existing.updatedAt, revision);
+                this.#applyUpdate(existing, patch);
+                return existing.slug;
+            })
+            .immediate();
+        if (oldSlug === null) return null;
+        this.#cache.invalidate(oldSlug);
+        if (patch.slug !== undefined) this.#cache.invalidate(patch.slug);
+        return this.get(id);
+    }
+
+    #applyUpdate(existing: Link, patch: UpdateLinkInput): void {
         if (existing.kind === 'pixel' && patch.slug === ROOT_SLUG) {
             throw new BadQueryError(SITE_ROOT);
         }
@@ -320,25 +335,19 @@ export class LinkRepo {
         if (patch.trackMode !== undefined) column('track_mode', patch.trackMode);
         if (patch.blankPage !== undefined) column('blank_page', patch.blankPage ? 1 : 0);
         if (patch.emailImage !== undefined) column('email_image', patch.emailImage ? 1 : 0);
-        column('updated_at', this.#now());
+        column('updated_at', Math.max(existing.updatedAt + 1, this.#now()));
 
         try {
-            this.#db.transaction(() => {
-                this.#db
-                    .query(`UPDATE links SET ${sets.join(', ')} WHERE id = ?`)
-                    .run(...params, id);
-                if (patch.tags !== undefined) this.#setTags(id, patch.tags);
-            })();
+            this.#db
+                .query(`UPDATE links SET ${sets.join(', ')} WHERE id = ?`)
+                .run(...params, existing.id);
+            if (patch.tags !== undefined) this.#setTags(existing.id, patch.tags);
         } catch (error) {
             if (isUniqueViolation(error) && patch.slug !== undefined) {
                 throw new SlugTakenError(patch.slug);
             }
             throw error;
         }
-
-        this.#cache.invalidate(existing.slug);
-        if (patch.slug !== undefined) this.#cache.invalidate(patch.slug);
-        return this.get(id);
     }
 
     delete(id: number): boolean {
@@ -375,6 +384,13 @@ export class LinkRepo {
                         .run(id);
                     this.#db.query('DELETE FROM clicks WHERE link_id = ?').run(id);
                 }
+                // Cascading the deletion also changes the affected webhooks' link selections.
+                this.#db
+                    .query(
+                        `UPDATE webhook_endpoints SET updated_at = MAX(updated_at + 1, ?)
+                         WHERE id IN (SELECT endpoint_id FROM webhook_endpoint_links WHERE link_id = ?)`
+                    )
+                    .run(this.#now(), id);
                 this.#db.query('DELETE FROM links WHERE id = ?').run(id);
                 return link.slug;
             })

@@ -2,6 +2,7 @@ import type { Database } from 'bun:sqlite';
 
 import { BadQueryError } from '../analytics/errors.ts';
 import { savedFilter } from '../analytics/search.ts';
+import { checkRevision } from '../dashboard/revision.ts';
 import type { CreateWebhookInput, UpdateWebhookInput } from '../dashboard/schemas.ts';
 import { discordWebhookKey, isDiscordWebhookUrl, maskDiscordUrl } from '../shared/discord.ts';
 import {
@@ -139,13 +140,33 @@ export class EndpointRepo {
         return { ...this.#toEndpoint(row), secret };
     }
 
-    async update(id: number, patch: UpdateWebhookInput): Promise<WebhookEndpoint | null> {
-        const existing = this.#row(id);
-        if (!existing) return null;
-        if (patch.url !== undefined) await this.#checkUrl(patch.url, existing.kind);
-        // URL validation can yield while another update replaces the destination.
-        const current = patch.url === undefined ? existing : this.#row(id);
-        if (!current) return null;
+    async update(
+        id: number,
+        patch: UpdateWebhookInput,
+        revision?: number
+    ): Promise<WebhookEndpoint | null> {
+        if (patch.url !== undefined) {
+            const existing = this.#row(id);
+            if (!existing) return null;
+            await this.#checkUrl(patch.url, existing.kind);
+        }
+        // URL validation can yield. Read and check the revision under the write lock afterwards.
+        const updated = this.#db
+            .transaction(() => {
+                const current = this.#row(id);
+                if (!current) return false;
+                checkRevision(current.updated_at, revision);
+                this.#applyUpdate(current, patch);
+                return true;
+            })
+            .immediate();
+        if (!updated) return null;
+        this.#outbox.refresh();
+        return this.get(id);
+    }
+
+    #applyUpdate(current: EndpointRow, patch: UpdateWebhookInput): void {
+        const { id } = current;
         // Another destination, which the old one's failures say nothing about.
         const replaced =
             patch.url !== undefined &&
@@ -162,7 +183,7 @@ export class EndpointRepo {
 
         const now = this.#now();
         const sets: string[] = ['updated_at = ?'];
-        const params: (string | number | null)[] = [now];
+        const params: (string | number | null)[] = [Math.max(current.updated_at + 1, now)];
         const column = (name: string, value: string | number | null) => {
             sets.push(`${name} = ?`);
             params.push(value);
@@ -186,20 +207,13 @@ export class EndpointRepo {
             sets.push('failure_streak_revision = failure_streak_revision + 1');
         }
 
-        const updated = this.#db.transaction(() => {
-            const { changes } = this.#db
-                .query(`UPDATE webhook_endpoints SET ${sets.join(', ')} WHERE id = ?`)
-                .run(...params, id);
-            if (changes === 0) return false;
-            if (patch.links !== undefined) this.#setLinks(id, patch.links);
-            if (patch.enabled === false && current.enabled === 1) {
-                skipPending(this.#db, id, 'Endpoint turned off', now);
-            }
-            return true;
-        })();
-        if (!updated) return null;
-        this.#outbox.refresh();
-        return this.get(id);
+        this.#db
+            .query(`UPDATE webhook_endpoints SET ${sets.join(', ')} WHERE id = ?`)
+            .run(...params, id);
+        if (patch.links !== undefined) this.#setLinks(id, patch.links);
+        if (patch.enabled === false && current.enabled === 1) {
+            skipPending(this.#db, id, 'Endpoint turned off', now);
+        }
     }
 
     delete(id: number): boolean {
@@ -217,7 +231,9 @@ export class EndpointRepo {
         }
         const secret = generateSecret();
         this.#db
-            .query('UPDATE webhook_endpoints SET secret = ?, updated_at = ? WHERE id = ?')
+            .query(
+                'UPDATE webhook_endpoints SET secret = ?, updated_at = MAX(updated_at + 1, ?) WHERE id = ?'
+            )
             .run(secret, this.#now(), id);
         return secret;
     }
@@ -277,31 +293,36 @@ export class EndpointRepo {
         await checkWebhookUrl(url, this.#opts);
     }
 
-    setLink(id: number, linkId: number, on: boolean): WebhookEndpoint | null {
-        const row = this.#row(id);
-        if (!row) return null;
-        if (row.all_links === 1) {
-            throw new WebhookRequestError('This webhook is for every link', 409);
-        }
-        this.#checkLinks([linkId]);
-        this.#db.transaction(() => {
-            if (on) {
+    setLink(id: number, linkId: number, on: boolean, revision?: number): WebhookEndpoint | null {
+        this.#db
+            .transaction(() => {
+                const row = this.#row(id);
+                if (!row) return;
+                checkRevision(row.updated_at, revision);
+                if (row.all_links === 1) {
+                    throw new WebhookRequestError('This webhook is for every link', 409);
+                }
+                this.#checkLinks([linkId]);
+                if (on) {
+                    this.#db
+                        .query(
+                            'INSERT OR IGNORE INTO webhook_endpoint_links (endpoint_id, link_id) VALUES (?, ?)'
+                        )
+                        .run(id, linkId);
+                } else {
+                    this.#db
+                        .query(
+                            'DELETE FROM webhook_endpoint_links WHERE endpoint_id = ? AND link_id = ?'
+                        )
+                        .run(id, linkId);
+                }
                 this.#db
                     .query(
-                        'INSERT OR IGNORE INTO webhook_endpoint_links (endpoint_id, link_id) VALUES (?, ?)'
+                        'UPDATE webhook_endpoints SET updated_at = MAX(updated_at + 1, ?) WHERE id = ?'
                     )
-                    .run(id, linkId);
-            } else {
-                this.#db
-                    .query(
-                        'DELETE FROM webhook_endpoint_links WHERE endpoint_id = ? AND link_id = ?'
-                    )
-                    .run(id, linkId);
-            }
-            this.#db
-                .query('UPDATE webhook_endpoints SET updated_at = ? WHERE id = ?')
-                .run(this.#now(), id);
-        })();
+                    .run(this.#now(), id);
+            })
+            .immediate();
         return this.get(id);
     }
 

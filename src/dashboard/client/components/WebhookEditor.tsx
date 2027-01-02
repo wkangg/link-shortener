@@ -3,7 +3,9 @@ import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'rea
 import { isDiscordWebhookUrl } from '../../../shared/discord.ts';
 import { EVENT_NAMES } from '../../../shared/events.ts';
 import { DEFAULT_WEBHOOK_FILTER, type WebhookEndpoint } from '../../../shared/types.ts';
+import type { UpdateWebhookInput } from '../../schemas.ts';
 import { api, ApiRequestError, errorMessage } from '../api.ts';
+import { changedFields } from '../edits.ts';
 import { BusyButton } from './BusyButton.tsx';
 import { Dialog, DialogClose, type DialogHandle } from './Dialog.tsx';
 import { LinkPicker, type PickedLink } from './LinkPicker.tsx';
@@ -34,10 +36,10 @@ interface WebhookEditorProps {
     endpoint: WebhookEndpoint | null;
     forLink?: PickedLink;
     onClose: () => void;
-    onSaved: () => void;
+    onRefresh: () => void;
 }
 
-export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEditorProps) {
+export function WebhookEditor({ endpoint, forLink, onClose, onRefresh }: WebhookEditorProps) {
     // A Discord URL comes back masked, so editing starts blank and keeps the old one.
     const [url, setUrl] = useState(endpoint?.kind === 'standard' ? endpoint.url : '');
     const [description, setDescription] = useState(endpoint?.description ?? '');
@@ -90,22 +92,28 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
             siteEvents,
             allLinks,
             links: links.map(l => l.id),
-            tags: commaList(tags),
+            tags: commaList(tags.toLowerCase()),
             includeIp,
             filter: filter.trim() || null
         };
         try {
             if (endpoint) {
-                const changedUrl = url.trim() && url.trim() !== endpoint.url ? url.trim() : null;
-                await api.updateWebhook(endpoint.id, {
-                    ...fields,
-                    ...(changedUrl && { url: changedUrl })
-                });
-                onSaved();
+                const patch = changedFields<UpdateWebhookInput>(
+                    {
+                        ...endpoint,
+                        description: endpoint.description || null,
+                        links: endpoint.links.map(l => l.id)
+                    },
+                    { ...fields, ...(url.trim() && { url: url.trim() }) }
+                );
+                if (Object.keys(patch).length > 0) {
+                    await api.updateWebhook(endpoint, patch);
+                    onRefresh();
+                }
                 dialog.current?.close();
             } else {
                 const created = await api.createWebhook({ url: url.trim(), ...fields });
-                onSaved();
+                onRefresh();
                 if (created.secret) setSecret(created.secret);
                 else dialog.current?.close();
             }
@@ -114,6 +122,11 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
             // button back to its idle label would flicker during that.
             setSaving(false);
             if (error instanceof ApiRequestError) {
+                if (error.status === 412) {
+                    setErrors({ conflict: error.message });
+                    onRefresh();
+                    return;
+                }
                 const fieldErrors: Record<string, string> = {};
                 for (const issue of error.issues ?? []) {
                     fieldErrors[issue.path.split('.')[0] || 'form'] = issue.message;
@@ -325,10 +338,20 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
                         </small>
                     </span>
                 </label>
-                {formError && (
+                {errors.conflict ? (
                     <p className="error" role="alert" tabIndex={-1}>
-                        {formError}
+                        This webhook changed elsewhere. Your draft is still here.{' '}
+                        <a href="/settings" target="_blank" rel="noreferrer">
+                            Open the latest settings in a new tab
+                        </a>{' '}
+                        to compare and reapply your edits.
                     </p>
+                ) : (
+                    formError && (
+                        <p className="error" role="alert" tabIndex={-1}>
+                            {formError}
+                        </p>
+                    )
                 )}
                 <div className="button-row spread">
                     <span />

@@ -4,6 +4,7 @@ import { linkPath } from '../../../shared/linkPath.ts';
 import type { LinkKind } from '../../../shared/types.ts';
 import { api, ApiRequestError, errorMessage } from '../api.ts';
 import { Analytics } from '../components/Analytics.tsx';
+import { BusyButton } from '../components/BusyButton.tsx';
 import { LinkActions } from '../components/LinkActions.tsx';
 import { LinkWebhooks } from '../components/LinkWebhooks.tsx';
 import { useToast } from '../components/Toast.tsx';
@@ -26,6 +27,7 @@ export function LinkPage({
     const { shortOrigin } = useConfig();
     const toast = useToast();
     const [version, setVersion] = useState(0);
+    const [archiving, setArchiving] = useState(false);
     const [webhooksOpen, setWebhooksOpen] = useState(false);
     const webhooksButton = useRef<HTMLButtonElement>(null);
     // The archived state the last toggle started from, so only the label that replaces it
@@ -82,11 +84,15 @@ export function LinkPage({
     const site = link.kind === 'pixel';
 
     const toggleArchived = async () => {
+        setArchiving(true);
         try {
-            await api.updateLink(link.id, { archived: !link.archived });
+            await api.updateLink(link, { archived: !link.archived });
         } catch (error) {
             toast.show(errorMessage(error));
+            if (error instanceof ApiRequestError && error.status === 412) setVersion(v => v + 1);
             return;
+        } finally {
+            setArchiving(false);
         }
         toast.show(
             link.archived
@@ -172,8 +178,8 @@ export function LinkPage({
                     >
                         Webhooks
                     </button>
-                    <button
-                        type="button"
+                    <BusyButton
+                        disabled={archiving || loading}
                         className="text-button"
                         onClick={() => void toggleArchived()}
                     >
@@ -187,7 +193,7 @@ export function LinkPage({
                         >
                             {link.archived ? 'Restore' : 'Archive'}
                         </span>
-                    </button>
+                    </BusyButton>
                 </div>
             </header>
             <Analytics key={link.id} linkId={link.id} pages={site} />

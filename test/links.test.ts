@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { LinkRepo, SlugTakenError } from '../src/dashboard/links.ts';
+import { StaleEditError } from '../src/dashboard/revision.ts';
 import { linkSchemas } from '../src/dashboard/schemas.ts';
 import { openDatabase } from '../src/db/client.ts';
 
@@ -48,6 +49,18 @@ describe('LinkRepo', () => {
         });
         expect(invalidated).toEqual(expect.arrayContaining(['old', 'new']));
         expect(repo.update(999, { title: 'x' })).toBeNull();
+    });
+
+    test('two edits in one millisecond cannot use the same revision', () => {
+        const { repo, invalidated } = setup();
+        const link = repo.create({ url: 'https://a.com', slug: 'start' });
+        const saved = repo.update(link.id, { slug: 'moved', tags: ['new'] }, link.updatedAt);
+        expect(saved?.updatedAt).toBeGreaterThan(link.updatedAt);
+        expect(() => repo.update(link.id, { slug: 'stale', tags: [] }, link.updatedAt)).toThrow(
+            StaleEditError
+        );
+        expect(repo.get(link.id)).toEqual(saved);
+        expect(invalidated).toEqual(['start', 'start', 'moved']);
     });
 
     test('pixels are links of their own kind, listed apart from short links', () => {

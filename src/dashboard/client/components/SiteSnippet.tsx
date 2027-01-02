@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import type { Link } from '../../../shared/types.ts';
-import { api } from '../api.ts';
+import { api, ApiRequestError, errorMessage } from '../api.ts';
 import { emailPixelSnippet, noscriptSnippet, scriptSnippet } from '../siteSnippet.ts';
 import { Dialog } from './Dialog.tsx';
 import { useCopy, useToast } from './Toast.tsx';
@@ -26,11 +26,20 @@ export function SiteSnippet({ site, shortOrigin, onChanged, onClose }: SiteSnipp
         if (saving) return;
         setSaving(true);
         try {
-            const updated = await api.updateLink(site.id, { emailImage: on });
+            const updated = await api.updateLink(site, { emailImage: on });
             toast.show(on ? 'Image on' : 'Image off: it no longer records views');
             onChanged(updated);
         } catch (error) {
-            toast.show(`Couldn’t save: ${error instanceof Error ? error.message : String(error)}`);
+            if (error instanceof ApiRequestError && error.status === 412) {
+                try {
+                    onChanged(await api.link(site.id));
+                    toast.show('Pixel changed elsewhere. Check the current setting and try again.');
+                } catch (refreshError) {
+                    toast.show(`Couldn’t refresh pixel: ${errorMessage(refreshError)}`);
+                }
+            } else {
+                toast.show(`Couldn’t save: ${errorMessage(error)}`);
+            }
         } finally {
             setSaving(false);
         }

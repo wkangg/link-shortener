@@ -27,6 +27,7 @@ import {
 import { WebhookUrlError } from '../webhooks/url.ts';
 import type { Authenticate } from './auth.ts';
 import { LinkOrderChangedError, type LinkRepo, type ListOptions, SlugTakenError } from './links.ts';
+import { StaleEditError } from './revision.ts';
 import { type LinkSchemas, webhookSchemas } from './schemas.ts';
 
 export interface ApiDeps {
@@ -215,6 +216,15 @@ function parseId(raw: string): number | null {
     return Number.isInteger(id) && id > 0 ? id : null;
 }
 
+/** Dashboard edits send the record's quoted updatedAt. Older API clients can still patch unconditionally. */
+function editRevision(req: Request): number | undefined {
+    const header = req.headers.get('if-match');
+    if (header === null) return;
+    const revision = Number(/^"(\d+)"$/.exec(header)?.[1]);
+    if (!Number.isSafeInteger(revision)) throw new BadQueryError('Invalid If-Match revision');
+    return revision;
+}
+
 function parseStatsQuery(url: URL): StatsQuery {
     const parsed = statsQuerySchema.safeParse(Object.fromEntries(url.searchParams));
     if (!parsed.success) throw new BadQueryError(z.prettifyError(parsed.error));
@@ -299,6 +309,7 @@ export function apiRoutes(deps: ApiDeps) {
                 }
                 if (error_ instanceof BadQueryError) return error(error_.message, 400);
                 if (error_ instanceof SlugTakenError) return error(error_.message, 409);
+                if (error_ instanceof StaleEditError) return error(error_.message, 412);
                 if (error_ instanceof WebhookUrlError) {
                     return error(error_.message, 400, [{ path: 'url', message: error_.message }]);
                 }
@@ -396,7 +407,7 @@ export function apiRoutes(deps: ApiDeps) {
                 if (id === null) return error('Link not found', 404);
                 const parsed = schemas.update.safeParse(await readJson(req));
                 if (!parsed.success) return error('Invalid link', 400, zodIssues(parsed.error));
-                const link = links.update(id, parsed.data);
+                const link = links.update(id, parsed.data, editRevision(req));
                 await deps.syncRedirects();
                 return link ? json(link) : error('Link not found', 404);
             }),
@@ -564,7 +575,7 @@ export function apiRoutes(deps: ApiDeps) {
                 if (id === null) return error('Webhook not found', 404);
                 const parsed = webhookSchemas.update.safeParse(await readJson(req));
                 if (!parsed.success) return error('Invalid webhook', 400, zodIssues(parsed.error));
-                const endpoint = await webhooks.update(id, parsed.data);
+                const endpoint = await webhooks.update(id, parsed.data, editRevision(req));
                 return endpoint ? json(endpoint) : error('Webhook not found', 404);
             }),
             DELETE: guard<'/api/webhooks/:id'>(req => {
@@ -580,14 +591,18 @@ export function apiRoutes(deps: ApiDeps) {
                 const id = parseId(req.params.id);
                 const linkId = parseId(req.params.linkId);
                 const endpoint =
-                    id === null || linkId === null ? null : webhooks.setLink(id, linkId, true);
+                    id === null || linkId === null
+                        ? null
+                        : webhooks.setLink(id, linkId, true, editRevision(req));
                 return endpoint ? json(endpoint) : error('Webhook not found', 404);
             }),
             DELETE: guard<'/api/webhooks/:id/links/:linkId'>(req => {
                 const id = parseId(req.params.id);
                 const linkId = parseId(req.params.linkId);
                 const endpoint =
-                    id === null || linkId === null ? null : webhooks.setLink(id, linkId, false);
+                    id === null || linkId === null
+                        ? null
+                        : webhooks.setLink(id, linkId, false, editRevision(req));
                 return endpoint ? json(endpoint) : error('Webhook not found', 404);
             })
         },

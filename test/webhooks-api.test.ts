@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 
+import { StaleEditError } from '../src/dashboard/revision.ts';
 import { openDatabase } from '../src/db/client.ts';
 import type {
     ApiError,
@@ -280,6 +281,33 @@ describe('webhook endpoints API', () => {
 
         expect(await statusOf('DELETE', `/api/links/${a.body.id}`)).toBe(204);
         expect(await statusOf('DELETE', `/api/links/${b.body.id}`)).toBe(204);
+    });
+
+    test('link assignments and webhook settings share a revision', async () => {
+        const { body: link } = await send<Link>('POST', '/api/links', { url: 'https://a.example' });
+        const { body: hook } = await create({ url: 'https://hooks.example/in', allLinks: false });
+        const path = `/api/webhooks/${hook.id}`;
+        const assignment = `${path}/links/${link.id}`;
+        const headers = { 'If-Match': `"${hook.updatedAt}"` };
+        expect(
+            await t.status(assignment, { method: 'PUT', headers: { 'If-Match': 'invalid' } })
+        ).toBe(400);
+        expect(await t.status(assignment, { method: 'PUT', headers })).toBe(200);
+        const assigned = await t.get<WebhookEndpoint>(path);
+        expect(assigned.links).toEqual([{ id: link.id, slug: link.slug }]);
+        expect(await t.status(assignment, { method: 'DELETE', headers })).toBe(412);
+        expect(
+            await t.status(path, {
+                method: 'PATCH',
+                headers,
+                body: JSON.stringify({ links: [], includeIp: true })
+            })
+        ).toBe(412);
+        expect(await t.get<WebhookEndpoint>(path)).toEqual(assigned);
+        await send('DELETE', `/api/links/${link.id}`);
+        const afterDelete = await t.get<WebhookEndpoint>(path);
+        expect(afterDelete.links).toEqual([]);
+        expect(afterDelete.updatedAt).toBeGreaterThan(assigned.updatedAt);
     });
 
     test('the links list says which webhooks each link was chosen for', async () => {
@@ -566,6 +594,27 @@ const refusal = (pending: Promise<unknown>) =>
     );
 
 describe('endpoint URL checks in production', () => {
+    test('an edit during URL validation wins even when the clock has not advanced', async () => {
+        using db = openDatabase(':memory:');
+        const lookup = Promise.withResolvers<string[]>();
+        const repo = new EndpointRepo(db, new WebhookOutbox(db), {
+            allowPrivate: false,
+            now: () => 1000,
+            resolve: () => lookup.promise
+        });
+        const hook = await repo.create({ url: 'https://93.184.215.14/in', includeIp: true });
+        const pending = repo.update(
+            hook.id,
+            { url: 'https://new.example/in', includeIp: true },
+            hook.updatedAt
+        );
+        const saved = await repo.update(hook.id, { includeIp: false }, hook.updatedAt);
+        lookup.resolve(['93.184.215.14']);
+        expect(await refusal(pending)).toBeInstanceOf(StaleEditError);
+        expect(repo.get(hook.id)).toEqual(saved);
+        expect(saved).toMatchObject({ url: hook.url, includeIp: false });
+    });
+
     test('URLs that resolve to private addresses are refused', async () => {
         const db = openDatabase(':memory:');
         const repo = new EndpointRepo(db, new WebhookOutbox(db), {

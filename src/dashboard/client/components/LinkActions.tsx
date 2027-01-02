@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 
 import type { Link } from '../../../shared/types.ts';
+import { api, errorMessage } from '../api.ts';
 import { useConfig } from '../config.tsx';
 import { hostOf } from '../format.ts';
 import { BusyButton } from './BusyButton.tsx';
@@ -23,10 +24,9 @@ export function LinkActions({ link, editDisabled, onChanged, onDeleted }: LinkAc
     const [open, setOpen] = useState<'qr' | 'edit' | 'install' | null>(null);
     const [saving, setSaving] = useState(false);
     const shortUrl = `${shortOrigin}/${link.slug}`;
-    // The email image setting the install dialog last saved, shown (there and on reopening)
-    // until the refetch brings it back in `link`.
-    const [savedImage, setSavedImage] = useState<boolean | null>(null);
-    if (savedImage !== null && savedImage === link.emailImage) setSavedImage(null);
+    // A filtered list can drop this row and its open draft if refreshed during a conflict.
+    const [savedLink, setSavedLink] = useState<Link | null>(null);
+    if (savedLink && savedLink.updatedAt <= link.updatedAt) setSavedLink(null);
     // The pixel as the install dialog last saved it, passed to `onChanged` once the dialog
     // closes: refreshing a filtered list (`has:image`) sooner could drop this row, and the
     // dialog with it. A save that lands after closing refreshes at once.
@@ -75,10 +75,10 @@ export function LinkActions({ link, editDisabled, onChanged, onDeleted }: LinkAc
             )}
             {open === 'install' && (
                 <SiteSnippet
-                    site={savedImage === null ? link : { ...link, emailImage: savedImage }}
+                    site={savedLink ?? link}
                     shortOrigin={shortOrigin}
                     onChanged={saved => {
-                        setSavedImage(saved.emailImage);
+                        setSavedLink(saved);
                         if (installOpen.current) installChanged.current = saved;
                         else onChanged(saved);
                     }}
@@ -93,12 +93,19 @@ export function LinkActions({ link, editDisabled, onChanged, onDeleted }: LinkAc
             )}
             {open === 'edit' && (
                 <LinkEditor
-                    link={link}
+                    link={savedLink ?? link}
                     shortOrigin={shortOrigin}
                     onSavingChange={setSaving}
                     onClose={() => setOpen(null)}
-                    // The editor closes itself after a save, animating out.
+                    onConflict={async () => {
+                        try {
+                            setSavedLink(await api.link(link.id));
+                        } catch (error) {
+                            toast.show(errorMessage(error));
+                        }
+                    }}
                     onSaved={saved => {
+                        setSavedLink(saved);
                         toast.show('Changes saved');
                         onChanged(saved);
                     }}
