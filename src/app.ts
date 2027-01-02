@@ -123,6 +123,7 @@ export function startApp(opts: AppOptions) {
         reputation: reputation !== null,
         abuseMinScore: config.abuseMinScore,
         syncRedirects: short.sync,
+        writerStats: () => clicks.stats,
         flushClicks: async () => {
             await short.sync();
             clicks.flush();
@@ -141,15 +142,15 @@ export function startApp(opts: AppOptions) {
             // Even if a listener fails, finish draining clicks and stop the timers
             // before reporting the failure to the caller.
             const servers = await Promise.allSettled([short.stop(), dash.stop()]);
-            await stats.stop();
             if (backfill) clearInterval(backfill);
             reputation?.stop();
             vpnLists.stop();
-            clicks.stop();
-            await webhooks.stop();
-            for (const server of servers) {
-                if (server.status === 'rejected') throw server.reason;
-            }
+            const drains = await Promise.allSettled([clicks.stop(), stats.stop(), webhooks.stop()]);
+            const failures = [...servers, ...drains].flatMap(result =>
+                result.status === 'rejected' ? [result.reason] : []
+            );
+            if (failures.length === 1) throw failures[0];
+            if (failures.length > 1) throw new AggregateError(failures, 'Shutdown failed');
         }
     };
 }

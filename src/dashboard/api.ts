@@ -44,6 +44,7 @@ export interface ApiDeps {
     shortOrigin: string;
     reputation: boolean;
     abuseMinScore: number;
+    writerStats: () => AboutResponse['writer'];
     /** Writes buffered clicks to the database; false if some couldn't be. */
     flushClicks: () => Promise<boolean>;
     syncRedirects: () => Promise<void>;
@@ -333,7 +334,8 @@ export function apiRoutes(deps: ApiDeps) {
                     version: deps.version,
                     bunVersion: Bun.version,
                     startedAt: Math.round(performance.timeOrigin),
-                    database: databaseInfo(deps.db)
+                    database: databaseInfo(deps.db),
+                    writer: deps.writerStats()
                 };
                 return json(body);
             })

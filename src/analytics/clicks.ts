@@ -155,6 +155,7 @@ export type ReverseDns = (ip: string) => Promise<string | null>;
 /** Start writing before the next tick under load. Leave space for retries
  * while keeping transactions large enough to amortize WAL checkpoints. */
 const FLUSH_AT = 32_768;
+const SHUTDOWN_RETRY_MS = 2_000;
 
 interface ClickBufferOptions extends EnrichOptions {
     intervalMs?: number;
@@ -179,6 +180,7 @@ export class ClickBuffer implements ClickSink {
     readonly #lookups = new Map<string, number[]>();
     #timer: ReturnType<typeof setInterval> | null = null;
     #dropped = 0;
+    #lastFailure: number | null = null;
     #lastExpiry = Date.now();
     readonly #db: Database;
     readonly #opts: Required<Omit<ClickBufferOptions, 'classifier'>>;
@@ -327,6 +329,18 @@ export class ClickBuffer implements ClickSink {
         return this.unsaved + this.#hostnames.length;
     }
 
+    get stats() {
+        return {
+            pendingClicks: this.#pending.length,
+            pendingSignals: this.#signals.length,
+            pendingEventBatches: this.#events.length,
+            lastFailureAgeMs:
+                this.#lastFailure === null
+                    ? null
+                    : Math.floor(performance.now() - this.#lastFailure)
+        };
+    }
+
     flush(): number {
         return this.#flush().written;
     }
@@ -340,11 +354,13 @@ export class ClickBuffer implements ClickSink {
         }
         const now = Date.now();
         const expire = now - this.#lastExpiry >= EXPIRE_INTERVAL_MS;
-        if (this.pending === 0 && !expire) return { written: 0, saved: false };
+        if (this.unsaved === 0 && !expire) {
+            this.#writeHostnames();
+            return { written: 0, saved: false };
+        }
         const batch = this.#pending;
         const signals = this.#signals;
         const events = this.#events;
-        const hostnames = this.#hostnames;
         const inserted: { id: number; ip: string }[] = [];
         const touched: number[] = [];
         let written = 0;
@@ -428,10 +444,6 @@ export class ClickBuffer implements ClickSink {
                     const found = this.#writeEvents(report, now);
                     if (report === purchase) saved = found ? true : null;
                 }
-                for (const h of hostnames) {
-                    this.#setHostname.run(h.hostname, h.datacenter, h.id, h.ip);
-                    touched.push(h.id);
-                }
                 if (signals.length > 0 || expire) {
                     // The page never reported back: that's a fact too.
                     for (const row of this.#expireTokens.all(now - SIGNALS_WINDOW_MS)) {
@@ -441,7 +453,8 @@ export class ClickBuffer implements ClickSink {
                 this.#classifier.ids(touched);
             })();
         } catch (error) {
-            console.error('[clicks] flush failed, will retry', error);
+            this.#lastFailure = performance.now();
+            console.error('[clicks] flush failed', this.stats, error);
             return { written: 0, saved: false };
         }
         // Only a successful COMMIT frees capacity and makes the report's result final.
@@ -449,8 +462,8 @@ export class ClickBuffer implements ClickSink {
         this.#pending = [];
         this.#signals = [];
         this.#events = [];
-        this.#hostnames = [];
         release(this.slots, batch.length, signals.length, events.length);
+        this.#writeHostnames();
         for (const row of inserted) this.#resolve(row.id, row.ip);
         return { written, saved };
     }
@@ -489,6 +502,22 @@ export class ClickBuffer implements ClickSink {
             }
         }
         return true;
+    }
+
+    // Best-effort DNS updates mustn't roll back a purchase or block an export.
+    #writeHostnames() {
+        if (this.#hostnames.length === 0) return;
+        try {
+            this.#db.transaction(() => {
+                for (const h of this.#hostnames) {
+                    this.#setHostname.run(h.hostname, h.datacenter, h.id, h.ip);
+                }
+                this.#classifier.ids(this.#hostnames.map(h => h.id));
+            })();
+            this.#hostnames = [];
+        } catch (error) {
+            console.error('[clicks] hostname update failed', error);
+        }
     }
 
     #resolve(id: number, ip: string): void {
@@ -532,6 +561,8 @@ export class ClickBuffer implements ClickSink {
     }
 
     #queueHostname(id: number, ip: string, hostname: string): void {
+        // Required writes can keep succeeding while hostname updates fail.
+        if (this.#hostnames.length >= this.#opts.maxBuffered) return;
         this.#hostnames.push({
             id,
             ip,
@@ -540,9 +571,19 @@ export class ClickBuffer implements ClickSink {
         });
     }
 
-    stop(): void {
+    async stop(): Promise<void> {
         if (this.#timer) clearInterval(this.#timer);
         this.#timer = null;
-        this.flush();
+        const deadline = performance.now() + SHUTDOWN_RETRY_MS;
+        for (let delay = 50; ; delay *= 2) {
+            this.flush();
+            if (this.unsaved === 0) return;
+            if (performance.now() + delay > deadline) break;
+            await Bun.sleep(delay);
+        }
+        const { pendingClicks, pendingSignals, pendingEventBatches } = this.stats;
+        throw new Error(
+            `Unsaved at shutdown (clicks=${pendingClicks}, device reports=${pendingSignals}, event batches=${pendingEventBatches})`
+        );
     }
 }

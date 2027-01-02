@@ -34,6 +34,12 @@ export interface AboutResponse {
     /** Unix ms the server process started. */
     startedAt: number;
     database: DatabaseInfo;
+    writer: {
+        pendingClicks: number;
+        pendingSignals: number;
+        pendingEventBatches: number;
+        lastFailureAgeMs: number | null;
+    };
 }
 
 export type RedirectType = 301 | 302 | 307 | 308;

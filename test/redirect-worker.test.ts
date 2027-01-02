@@ -9,7 +9,7 @@ import { ClickBuffer } from '../src/analytics/clicks.ts';
 import { openDatabase } from '../src/db/client.ts';
 import { startRedirectService } from '../src/redirect-service.ts';
 import type { Link } from '../src/shared/types.ts';
-import { testApp } from './helpers.ts';
+import { addLink, rawClick, testApp } from './helpers.ts';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'redirect-worker-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -146,6 +146,59 @@ test('export drains clicks and signals in order, and shutdown saves the final pa
     }
 });
 
+test('shutdown retries a transient write failure after the periodic timer has stopped', async () => {
+    using db = openDatabase(':memory:');
+    addLink(db);
+    const clicks = new ClickBuffer(db, { salt: 'test', shortHost: 's.example' });
+    clicks.start();
+    clicks.push(rawClick({}));
+    db.run('PRAGMA query_only = ON');
+    const stopped = clicks.stop();
+    expect(clicks.unsaved).toBe(1);
+    db.run('PRAGMA query_only = OFF');
+    await stopped;
+    expect(clicks.unsaved).toBe(0);
+    expect(db.query('SELECT count(*) AS n FROM clicks').get()).toEqual({ n: 1 });
+});
+
+test('a failed hostname update cannot roll back the last click or fail shutdown', async () => {
+    using db = openDatabase(':memory:');
+    addLink(db);
+    const clicks = new ClickBuffer(db, {
+        salt: 'test',
+        shortHost: 's.example',
+        reverseDns: () => Promise.resolve('visitor.example')
+    });
+    clicks.push(rawClick({}));
+    clicks.flush();
+    await Bun.sleep(0);
+    expect(clicks.pending).toBe(1);
+    db.run(`CREATE TRIGGER pause BEFORE UPDATE OF hostname ON clicks
+            BEGIN SELECT RAISE(ABORT, 'hostname update failed'); END`);
+    clicks.push(rawClick({ ip: '' }));
+    await clicks.stop();
+    expect(clicks.unsaved).toBe(0);
+    expect(db.query('SELECT count(*) AS n FROM clicks').get()).toEqual({ n: 2 });
+});
+
+test('shutdown rejects with pending counts if the final worker batch stays unwritable', async () => {
+    const file = path.join(dir, 'unwritable.db');
+    const t = testApp({ file });
+    try {
+        await t.app.short.ready;
+        addLink(t.db);
+        const redirect = await t.click('/a');
+        expect(redirect.status).toBe(302);
+        t.db.run('PRAGMA query_only = ON');
+        await rejects(t.app.stop(), /clicks=1, device reports=0, event batches=0/);
+        expect(t.app.clicks.unsaved).toBe(1);
+    } finally {
+        t.db.close();
+    }
+    using saved = new Database(file, { readonly: true });
+    expect(saved.query('SELECT id FROM clicks').get()).toBeNull();
+});
+
 test('a failed bind rejects startup and releases the database on stop', async () => {
     const occupied = Bun.serve({ port: 0, fetch: () => new Response() });
     const file = path.join(dir, 'busy.db');
@@ -247,7 +300,7 @@ test('a full writer withholds new view IDs until commit and keeps an issued view
         expect(await script()).not.toBe('');
     } finally {
         await service.stop();
-        clicks.stop();
+        await clicks.stop();
     }
 });
 
