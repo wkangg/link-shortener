@@ -82,7 +82,7 @@ function eventRows(rows: EventRow[], label: (row: EventRow) => string, filter = 
     return rows.map(row => ({
         key: JSON.stringify([row.value, row.url]),
         label: label(row),
-        title: `${row.url ? `${row.url}\n` : ''}${plural(row.count, 'time')} in ${plural(row.sessions, 'session')}`,
+        title: `${row.url ? `${row.url}\n` : ''}${plural(row.count, 'time')} · ${plural(row.sessions, 'tracked session')}`,
         share: row.count / max,
         value: formatCount(row.count),
         ...(filter && row.value !== null && { term: exactTerm('event', row.value) })
@@ -91,14 +91,16 @@ function eventRows(rows: EventRow[], label: (row: EventRow) => string, filter = 
 
 function funnelRows(funnel: CheckoutFunnel): Row[] {
     const step = (label: string, count: number, term?: string): Row => {
-        // A completed order whose page never reported a session can outnumber the sessions.
-        const share = funnel.sessions === 0 ? 0 : Math.min(1, count / funnel.sessions);
+        const share = funnel.sessions === 0 ? 0 : count / funnel.sessions;
         return {
             key: label,
             label,
             share,
-            value: `${formatCount(count)} · ${(share * 100).toFixed(share > 0 && share < 0.1 ? 1 : 0)}%`,
-            ...(term !== undefined && { term })
+            value:
+                funnel.sessions === 0
+                    ? formatCount(count)
+                    : `${formatCount(count)} · ${(share * 100).toFixed(share > 0 && share < 0.1 ? 1 : 0)}%`,
+            ...(term !== undefined && { term: `(has:session ${term})` })
         };
     };
     return [
@@ -115,7 +117,7 @@ function funnelRows(funnel: CheckoutFunnel): Row[] {
 }
 
 function Checkout({ funnel }: { funnel: CheckoutFunnel }) {
-    const { abandoned, inProgress, completed, revenue } = funnel;
+    const { abandoned, inProgress, completed, unmatchedOrders, revenue } = funnel;
     const ended = abandoned + completed;
     return (
         <dl className="funnel-facts">
@@ -130,6 +132,12 @@ function Checkout({ funnel }: { funnel: CheckoutFunnel }) {
                 <div>
                     <dt>In checkout now</dt>
                     <dd>{formatCount(inProgress)}</dd>
+                </div>
+            )}
+            {unmatchedOrders > 0 && (
+                <div>
+                    <dt>Orders without a session</dt>
+                    <dd>{formatCount(unmatchedOrders)}</dd>
                 </div>
             )}
             {revenue.map(({ currency, amount, orders }) => (

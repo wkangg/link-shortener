@@ -203,6 +203,8 @@ export interface CheckoutFunnel {
     abandoned: number;
     /** Started checkout within the last hour; may still complete it. */
     inProgress: number;
+    /** Orders on views without a session, included in sales but not in the steps above. */
+    unmatchedOrders: number;
     revenue: { currency: string; amount: number; orders: number }[];
 }
 

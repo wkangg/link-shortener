@@ -97,6 +97,8 @@ An order id (letters, digits, `-` and `_`) counts once per site. Keep the same i
 
 A checkout is **abandoned** when an hour passes without a purchase in that session. Buyers whose browser blocks the script or who arrive while the view queue is full may have no view id, so your payment provider's total can be higher.
 
+Each step in **Checkout** counts tracked sessions once, even when a buyer places several orders. **Sales** includes orders without a session. The panel shows their count separately and leaves percentages blank when there are no tracked sessions.
+
 Clicking an event searches for the visits that had it: `event:checkout_started -event:checkout_completed` lists checkouts without a purchase, including ones still in progress. `engaged:>=30` and `session:` search by seconds on the page and by visit. Events aren't in the CSV export. A [webhook](./webhooks.md) can be sent for each one you choose, but its filter can't use `event:` or `engaged:`.
 
 ## Campaign conversions

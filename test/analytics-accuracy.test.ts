@@ -262,6 +262,7 @@ test('two pixels sharing browser storage have independent visits and checkout ou
         completed: 1,
         abandoned: 1,
         inProgress: 0,
+        unmatchedOrders: 0,
         revenue: [{ currency: 'USD', amount: 100, orders: 1 }]
     });
     expect(combined.cart).toEqual([{ value: null, url: null, count: 2, sessions: 2 }]);
@@ -309,6 +310,7 @@ test('orders count once per pixel, revenue splits by currency and completions co
         completed: 1,
         abandoned: 0,
         inProgress: 0,
+        unmatchedOrders: 0,
         revenue: [
             { currency: 'USD', amount: 1200, orders: 2 },
             { currency: 'CAD', amount: 800, orders: 1 }
@@ -323,6 +325,7 @@ test('orders count once per pixel, revenue splits by currency and completions co
         completed: 0,
         abandoned: 0,
         inProgress: 0,
+        unmatchedOrders: 0,
         revenue: []
     });
     expect(
@@ -340,15 +343,59 @@ test('orders without a session stay with their own view and never create tracked
     const result = stats.behavior(range);
     expect(result.totals.sessions).toBe(0);
     expect(result.funnel).toMatchObject({
-        completed: 2,
+        sessions: 0,
+        reachedCheckout: 0,
+        completed: 0,
+        unmatchedOrders: 3,
         revenue: [{ currency: 'USD', amount: 600, orders: 3 }]
     });
     expect(result.events).toEqual([
-        { value: 'checkout_completed', url: null, count: 3, sessions: 2 }
+        { value: 'checkout_completed', url: null, count: 3, sessions: 0 }
     ]);
     expect(stats.history({ ...range, q: '-has:event' }).clicks.map(c => c.page)).toEqual([
         '/unpaid'
     ]);
+});
+
+test('checkout steps count only tracked sessions while sales include unmatched orders', () => {
+    using db = sites();
+    const { view, visit, buy, report, stats } = history(db);
+    const ts = NOW - 2 * HOUR;
+    view('landing', ts, 'reader');
+    visit('landing', 'tracked', 1000, ts);
+    view('unreported', ts, 'buyer');
+    const e = [
+        { i: 'cart', n: 'product_added_to_cart' },
+        { i: 'start', n: 'checkout_started' }
+    ];
+    report(JSON.stringify({ v: 'unreported', e }), ts);
+    expect(stats.behavior(range).funnel).toMatchObject({
+        sessions: 1,
+        addedToCart: 0,
+        reachedCheckout: 0,
+        abandoned: 0,
+        inProgress: 0
+    });
+    buy('unreported', 'order', 500, 'USD');
+    expect(stats.behavior(range).funnel).toEqual({
+        sessions: 1,
+        addedToCart: 0,
+        reachedCheckout: 0,
+        completed: 0,
+        abandoned: 0,
+        inProgress: 0,
+        unmatchedOrders: 1,
+        revenue: [{ currency: 'USD', amount: 500, orders: 1 }]
+    });
+    // A delayed browser report can still associate the order with its own visit.
+    visit('unreported', 'buyer', 2000, ts);
+    expect(stats.behavior(range).funnel).toMatchObject({
+        sessions: 2,
+        addedToCart: 1,
+        reachedCheckout: 1,
+        completed: 1,
+        unmatchedOrders: 0
+    });
 });
 
 test('filters select the same views for totals, charts, top pages, visits, history and CSV', () => {
