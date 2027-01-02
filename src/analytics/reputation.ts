@@ -40,6 +40,7 @@ const CONCURRENCY = 2;
 const KEEP_MS = 90 * DAY;
 const MAX_TEXT = 200;
 const MAX_QUEUE = 5000;
+const REPAIR_BATCH = 5000;
 const ERROR_LOG_INTERVAL_MS = 60_000;
 const DATABASE_RETRY_MS = 60_000;
 
@@ -85,7 +86,7 @@ export function parseCheck(data: Record<string, unknown>): Reputation {
 
 interface IpReputationOptions {
     check: CheckIp;
-    /** Lookups per UTC day. */
+    /** Request attempts per UTC day, including failures. */
     dailyLimit?: number;
     now?: () => number;
     onUpdate?: (ip: string) => void;
@@ -102,28 +103,23 @@ export class IpReputation implements ClickAnnotator {
     readonly #check: CheckIp;
     readonly #dailyLimit: number;
     readonly #now: () => number;
-    readonly #onUpdate: (ip: string) => void;
     readonly #known = new Map<string, Known>();
     /** Waiting IPs, oldest first (a Set keeps insertion order). */
     readonly #queued = new Set<string>();
     readonly #inFlight = new Set<string>();
-    #day = -1;
-    #used = 0;
     #pausedUntil = 0;
     #timer: ReturnType<typeof setTimeout> | null = null;
     #stopped = false;
     #lastErrorLog = 0;
-    readonly #upsert;
-    readonly #applyToIp;
+    readonly #save;
     readonly #applyToId;
-    readonly #checkedSince;
+    readonly #reserve;
 
     constructor(db: Database, opts: IpReputationOptions) {
         this.#db = db;
         this.#check = opts.check;
         this.#dailyLimit = opts.dailyLimit ?? 1000;
         this.#now = opts.now ?? Date.now;
-        this.#onUpdate = opts.onUpdate ?? (() => {});
 
         const rows = db
             .query<Known & { ip: string }, []>(
@@ -134,7 +130,7 @@ export class IpReputation implements ClickAnnotator {
             .all();
         for (const { ip, ...known } of rows) this.#known.set(ip, known);
 
-        this.#upsert = db.query(
+        const upsert = db.query(
             `INSERT INTO ip_reputation (ip, abuse_score, reports, usage_type, isp, checked_at)
              VALUES (?, ?, ?, ?, ?, ?)
              ON CONFLICT (ip) DO UPDATE SET abuse_score = excluded.abuse_score,
@@ -143,10 +139,24 @@ export class IpReputation implements ClickAnnotator {
         );
         // A datacenter verdict only ever adds the flag (reverse DNS may have set it already).
         const set = 'abuse_score = ?, isp = ?, is_datacenter = MAX(is_datacenter, ?)';
-        this.#applyToIp = db.query(`UPDATE clicks SET ${set} WHERE ip = ?`);
+        const applyToIp = db.query(`UPDATE clicks SET ${set} WHERE ip = ?`);
+        this.#save = db.transaction((ip: string, result: Known) => {
+            upsert.run(
+                ip,
+                result.score,
+                result.reports,
+                result.usageType,
+                result.isp,
+                result.checkedAt
+            );
+            applyToIp.run(...values(result), ip);
+            // Backfill skips matching facts, so their verdicts must commit with them.
+            opts.onUpdate?.(ip);
+        });
         this.#applyToId = db.query(`UPDATE clicks SET ${set} WHERE id = ?`);
-        this.#checkedSince = db.query<{ n: number }, [number]>(
-            'SELECT COUNT(*) AS n FROM ip_reputation WHERE checked_at >= ?'
+        this.#reserve = db.query(
+            `INSERT INTO ip_reputation_usage (day, attempts) VALUES (?, 1)
+             ON CONFLICT (day) DO UPDATE SET attempts = attempts + 1 WHERE attempts < ?`
         );
     }
 
@@ -172,27 +182,16 @@ export class IpReputation implements ClickAnnotator {
      * For clicks recorded before reputation was on, or while the quota ran out. Queues the busiest
      * unchecked IPs from the last 30 days and returns how many.
      */
-    backfill(): number {
+    backfill(reclassify?: (ids: number[]) => void): number {
         const now = this.#now();
-        const marks = DATACENTER_USAGE.map(() => '?').join(', ');
-        this.#db
-            .query(
-                `UPDATE clicks SET abuse_score = r.abuse_score, isp = r.isp,
-                    is_datacenter = MAX(clicks.is_datacenter,
-                        CASE WHEN r.usage_type IN (${marks}) THEN 1 ELSE 0 END)
-                 FROM ip_reputation r
-                 WHERE r.ip = clicks.ip AND clicks.abuse_score IS NULL`
-            )
-            .run(...DATACENTER_USAGE);
-        // Sets flags still missing because the click update failed after the lookup was saved.
-        this.#db
-            .query(
-                `UPDATE clicks SET is_datacenter = 1
-                 WHERE is_datacenter = 0 AND ip IN
-                    (SELECT ip FROM ip_reputation WHERE usage_type IN (${marks}))`
-            )
-            .run(...DATACENTER_USAGE);
-        this.#prune(now - KEEP_MS);
+        // Startup handles classification separately because it must revisit every click.
+        const repaired = this.#db.transaction(() => {
+            const ids = this.#repair();
+            if (ids.length > 0) reclassify?.(ids);
+            return ids.length;
+        })();
+        // Unrepaired clicks may still need expired cache entries after a full batch.
+        if (repaired < REPAIR_BATCH) this.#prune(now - KEEP_MS);
         const rows = this.#db
             .query<{ ip: string }, [number, number, number]>(
                 `SELECT c.ip FROM clicks c LEFT JOIN ip_reputation r ON r.ip = c.ip
@@ -204,6 +203,27 @@ export class IpReputation implements ClickAnnotator {
         let queued = 0;
         for (const row of rows) if (this.request(row.ip)) queued++;
         return queued;
+    }
+
+    #repair(): number[] {
+        // Older versions could save a reputation result without updating its clicks.
+        const marks = DATACENTER_USAGE.map(() => '?').join(', ');
+        return this.#db
+            .query<{ id: number }, string[]>(
+                `WITH repairs AS (
+                    SELECT c.id, r.abuse_score, r.isp,
+                           CASE WHEN r.usage_type IN (${marks}) THEN 1 ELSE 0 END AS dc
+                    FROM ip_reputation r CROSS JOIN clicks c ON c.ip = r.ip
+                    WHERE c.abuse_score IS NOT r.abuse_score OR c.isp IS NOT r.isp
+                       OR c.is_datacenter < dc
+                    LIMIT ${REPAIR_BATCH}
+                 )
+                 UPDATE clicks SET abuse_score = r.abuse_score, isp = r.isp,
+                                   is_datacenter = MAX(clicks.is_datacenter, r.dc)
+                 FROM repairs r WHERE clicks.id = r.id RETURNING id`
+            )
+            .all(...DATACENTER_USAGE)
+            .map(row => row.id);
     }
 
     #prune(before: number): void {
@@ -239,9 +259,16 @@ export class IpReputation implements ClickAnnotator {
                 this.#resumeAt(this.#pausedUntil);
                 return;
             }
+            const ip = this.#queued.values().next().value;
+            if (ip === undefined) return;
+            const day = Math.floor(now / DAY);
             try {
-                if (!this.#hasQuota(now)) {
-                    this.#resumeAt((Math.floor(now / DAY) + 1) * DAY);
+                if (
+                    this.#dailyLimit <= 0 ||
+                    this.#reserve.run(day, this.#dailyLimit).changes === 0
+                ) {
+                    this.#pausedUntil = (day + 1) * DAY;
+                    this.#resumeAt(this.#pausedUntil);
                     return;
                 }
             } catch (error) {
@@ -252,11 +279,8 @@ export class IpReputation implements ClickAnnotator {
                 this.#resumeAt(this.#pausedUntil);
                 return;
             }
-            const ip = this.#queued.values().next().value;
-            if (ip === undefined) return;
             this.#queued.delete(ip);
             this.#inFlight.add(ip);
-            this.#used++;
             void this.#check(ip)
                 .then(
                     reputation => this.#store(ip, reputation),
@@ -267,16 +291,6 @@ export class IpReputation implements ClickAnnotator {
                     this.#pump();
                 });
         }
-    }
-
-    #hasQuota(now: number): boolean {
-        const day = Math.floor(now / DAY);
-        if (day !== this.#day) {
-            // Counted from the table, so a restart doesn't reset the day's usage.
-            this.#used = this.#checkedSince.get(day * DAY)?.n ?? 0;
-            this.#day = day;
-        }
-        return this.#used < this.#dailyLimit;
     }
 
     #resumeAt(at: number): void {
@@ -292,18 +306,9 @@ export class IpReputation implements ClickAnnotator {
     #store(ip: string, reputation: Reputation): void {
         if (this.#stopped) return;
         try {
-            const checkedAt = this.#now();
-            this.#upsert.run(
-                ip,
-                reputation.score,
-                reputation.reports,
-                reputation.usageType,
-                reputation.isp,
-                checkedAt
-            );
-            this.#known.set(ip, { ...reputation, checkedAt });
-            this.#applyToIp.run(...values(reputation), ip);
-            this.#onUpdate(ip);
+            const result = { ...reputation, checkedAt: this.#now() };
+            this.#save(ip, result);
+            this.#known.set(ip, result);
         } catch (error) {
             this.#log(error);
         }

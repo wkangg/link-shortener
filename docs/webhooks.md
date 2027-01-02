@@ -113,12 +113,28 @@ A site event is a `site.event`, with the same `link` and `click` (the page view 
 
 ## Delivery
 
-- **At least once.** A webhook is stored in the same transaction as its click or site event, so it survives restarts. Use `webhook-id` to drop duplicates. A site event reported twice is stored, and sent, once.
-- **Limits on pages.** A page view can send each endpoint 50 site events, and each site can have 1,000 waiting for their first try per endpoint (3,000 with retries); more are stored but not sent, so nobody can flood it with made-up events. Events sent with `EVENTS_KEY` don't have these limits.
-- **A short delay.** Endpoints with a filter get each click or site event about 10 s late (longer while an IP lookup or device report it reads is still to come), because verdicts arrive after the click. Endpoints without a filter get it within about a second, or 5 s for a click, page view or site event whose device report may still come.
+- **Delivery can fail or repeat.** Queued webhooks survive restarts because they're stored in the same transaction as the click or site event. Use `webhook-id` to drop duplicates. Reporting the same purchase again won't queue another webhook.
+- **Limits on pages.** A page view can queue 50 site events per endpoint. Each site can have 1,000 waiting for their first try per endpoint (3,000 including retries). Extra events are stored without queuing a webhook. Events sent with `EVENTS_KEY` bypass these limits.
+- **When delivery starts.** Endpoints with a filter wait at least 10 s for late verdicts. Those without a filter are usually ready within a second, or after 5 s if a device report may still come. A backlog can delay delivery further.
 - **Edits apply to what's waiting.** Clicks and events queued for links, sites or events you've since removed from an endpoint are skipped.
 - **Retries.** A non-2xx response or a timeout (10 s) is retried after 1 min, 5 min, 30 min, 2 h, 6 h and 12 h. After that the event is marked failed. An endpoint that has failed for 3 days straight is turned off once an event runs out of retries; changing a signed JSON URL, or switching to a different Discord webhook, starts the 3 days over. If a full queue drops an event that has already failed, the next failure is enough.
 - **Private networks are refused.** In production, URLs that resolve to loopback, private or link-local addresses are rejected when saved and again before every send.
-- The delivery log keeps finished events for 7 days.
+
+### Queue limits and recovery
+
+About once a minute, maintenance trims the queue to **100,000 pending deliveries across all endpoints**, including retries. It can grow larger between passes. Each endpoint's copy counts separately.
+
+Maintenance keeps `checkout_completed` notifications first, then fills any remaining space with other events. Within each group it keeps each endpoint's newest queued delivery, then each endpoint's second newest, and so on. Newer rows win ties. Purchases can be dropped only when pending purchase notifications alone exceed 100,000. Other events sent with `EVENTS_KEY` have ordinary priority.
+
+Each affected endpoint gets a server log warning with the number dropped and how many had zero recorded attempts. Dropped deliveries are marked **Failed** with `Dropped: too many pending events`. The order stays in the database. A request may already be in flight, so check the receiver for duplicates before replaying.
+
+Finished deliveries are kept for **7 days**. Once the backlog clears, check the endpoint's URL and filters, enable it and choose **Delivery log → Send again**. The log shows the latest 50 deliveries. For older drops, find the delivery on a recent read-only database copy and send an authenticated `POST /api/webhook-events/<id>/retry` to the dashboard using `webhook_events.id`. The retry keeps the original `webhook-id`.
+
+```sql
+SELECT id, endpoint_id, event_id, attempts, finished_at
+FROM webhook_events
+WHERE status = 'failed' AND last_error = 'Dropped: too many pending events'
+ORDER BY finished_at DESC, id DESC;
+```
 
 [Back to the README](../README.md)

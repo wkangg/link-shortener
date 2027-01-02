@@ -55,6 +55,24 @@ describe('loadConfig', () => {
         expect(c.dashOrigin).toBe('https://dash.example');
     });
 
+    test('the dashboard must be at the root and have its own origin in production', () => {
+        const production = {
+            NODE_ENV: 'production',
+            SHORT_ORIGIN: 'https://s.example/short/',
+            DASH_ORIGIN: 'https://DASH.example:443/',
+            CF_ACCESS_TEAM_DOMAIN: 'me.cloudflareaccess.com',
+            CF_ACCESS_AUD: 'aud'
+        };
+        expect(dev(production)).toMatchObject({
+            shortOrigin: 'https://s.example/short',
+            dashOrigin: 'https://dash.example'
+        });
+        for (const SHORT_ORIGIN of ['https://dash.example', 'https://dash.example/short']) {
+            expect(() => dev({ ...production, SHORT_ORIGIN })).toThrow(/SHORT_ORIGIN.*DASH_ORIGIN/);
+        }
+        expect(() => dev({ DASH_ORIGIN: 'https://dash.example/admin/' })).toThrow(/DASH_ORIGIN/);
+    });
+
     test('production requires its domains and Cloudflare Access', () => {
         expect(() => dev({ NODE_ENV: 'production' })).toThrow(/ORIGIN.*required/);
         expect(() =>

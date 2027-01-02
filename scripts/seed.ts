@@ -1,4 +1,7 @@
 // Usage: bun run seed [--clicks 5000]   (uses DB_PATH and SHORT_ORIGIN from the environment)
+import { closeSync, mkdirSync, openSync } from 'node:fs';
+import path from 'node:path';
+
 import { ClickClassifier } from '../src/analytics/classify.ts';
 import { ClickBuffer } from '../src/analytics/clicks.ts';
 import { loadConfig } from '../src/config.ts';
@@ -7,7 +10,22 @@ import { openDatabase } from '../src/db/client.ts';
 import type { RawClick } from '../src/shared/types.ts';
 
 const total = Number(process.argv[process.argv.indexOf('--clicks') + 1]) || 5000;
-const config = loadConfig();
+const config = loadConfig({
+    ...process.env,
+    DB_PATH: process.env.DB_PATH?.trim() || './data/demo.db'
+});
+// Opening an existing SQLite file can migrate it.
+if (config.dbPath !== ':memory:') {
+    mkdirSync(path.dirname(config.dbPath), { recursive: true });
+    try {
+        closeSync(openSync(config.dbPath, 'wx'));
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        throw new Error('Refusing to seed an existing database. Set DB_PATH to a new file.', {
+            cause: error
+        });
+    }
+}
 const db = openDatabase(config.dbPath);
 const repo = new LinkRepo(db, { invalidate: () => {} });
 
@@ -105,7 +123,7 @@ function pick<T extends readonly unknown[]>(items: readonly T[]): T {
     return items[0] as T;
 }
 
-const links = LINKS.map(l => repo.getBySlug(l.slug) ?? repo.create(l));
+const links = LINKS.map(l => repo.create(l));
 const popular = links.map((link, i) => [link, 1 / (i + 1)] as const);
 const buffer = new ClickBuffer(db, {
     shortHost: new URL(config.shortOrigin).hostname,

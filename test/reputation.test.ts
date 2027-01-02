@@ -1,5 +1,9 @@
 import { describe, expect, spyOn, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
+import { ClickClassifier } from '../src/analytics/classify.ts';
 import { ClickBuffer, type ReverseDns } from '../src/analytics/clicks.ts';
 import { backfillDatacenterHostnames } from '../src/analytics/datacenter.ts';
 import {
@@ -190,7 +194,7 @@ describe('IpReputation', () => {
         expect(t.checked).toEqual([]);
     });
 
-    test('the daily limit holds, counting checks already stored today', async () => {
+    test('the daily limit holds across restarts after successful checks', async () => {
         const t = setup({ dailyLimit: 2 });
         for (const ip of [ABUSER, HOSTING, HOME]) t.clicks.push(click(ip));
         t.clicks.flush();
@@ -210,7 +214,56 @@ describe('IpReputation', () => {
         again.stop();
     });
 
-    test('a database error while counting the quota is retried, not thrown', async () => {
+    test('an in-flight request reserves the last attempt for all instances', async () => {
+        const t = setup({ dailyLimit: 1 });
+        const pending = Promise.withResolvers<Reputation>();
+        const first = new IpReputation(t.db, {
+            check: () => pending.promise,
+            now: () => T0,
+            dailyLimit: 1
+        });
+        first.request(HOME);
+        t.reputation.request(ABUSER);
+        await settle();
+        expect(first.stats.inFlight).toBe(1);
+        expect(t.checked).toEqual([]);
+        expect(t.reputation.stats.queued).toBe(1);
+        first.stop();
+        t.reputation.stop();
+        pending.resolve(parseCheck({}));
+    });
+
+    test('a timeout uses the last request until UTC midnight, even after reopening the database', async () => {
+        const dir = mkdtempSync(path.join(tmpdir(), 'reputation-'));
+        const attempts: number[] = [];
+        const request = async (now: number) => {
+            using db = openDatabase(path.join(dir, 'links.db'));
+            const service = new IpReputation(db, {
+                now: () => now,
+                dailyLimit: 1,
+                check: () => {
+                    attempts.push(now);
+                    return Promise.reject(new DOMException('Timed out', 'TimeoutError'));
+                }
+            });
+            service.request(HOME);
+            await settle();
+            service.stop();
+        };
+        const errors = spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const midnight = T0 + 12 * HOUR;
+            await request(T0);
+            await request(midnight - 1);
+            await request(midnight);
+            expect(attempts).toEqual([T0, midnight]);
+        } finally {
+            errors.mockRestore();
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('a database error reserving quota is retried before sending the request', async () => {
         let now = T0;
         const t = setup({ dailyLimit: 1, now: () => now });
         const timers = spyOn(globalThis, 'setTimeout');
@@ -226,15 +279,14 @@ describe('IpReputation', () => {
             await settle();
             expect(t.checked).toEqual([ABUSER]);
 
-            // The next day starts with a database error, so the new count can't be read.
             now += 24 * HOUR;
-            t.db.run('ALTER TABLE ip_reputation RENAME TO away');
+            t.db.run('PRAGMA query_only = ON');
             expect(resume).not.toThrow();
             expect(errors).toHaveBeenCalledTimes(1);
             expect(timers.mock.calls.at(-1)?.[1]).toBe(60_000);
 
             // A new IP doesn't try again before the minute is up.
-            t.db.run('ALTER TABLE away RENAME TO ip_reputation');
+            t.db.run('PRAGMA query_only = OFF');
             t.reputation.request(HOSTING);
             await settle();
             expect(t.checked).toEqual([ABUSER]);
@@ -305,6 +357,118 @@ describe('IpReputation', () => {
         expect(t.checked).toEqual([ABUSER, HOME]);
         expect(t.rows().map(r => r.abuse_score)).toEqual([87, 87, 0, null, null]);
         expect(t.reputation.backfill()).toBe(0);
+    });
+
+    test('an interrupted refresh keeps the previous result in SQLite and memory until a retry commits', async () => {
+        const t = setup();
+        const old = T0 - 8 * 24 * HOUR;
+        t.db
+            .query(
+                "INSERT INTO ip_reputation (ip, abuse_score, reports, isp, checked_at) VALUES (?, 80, 1, 'Old ISP', ?)"
+            )
+            .run(HOME, old);
+        t.db
+            .query(
+                "INSERT INTO clicks (link_id, ts, ip, abuse_score, isp, scraper, user_agent, language, js) VALUES (1, ?, ?, 80, 'Old ISP', 'stale', 'Mozilla/5.0', 'en', 1)"
+            )
+            .run(T0, HOME);
+        t.db.run(`CREATE TRIGGER interrupted BEFORE UPDATE OF scraper ON clicks
+                  BEGIN SELECT RAISE(ABORT, 'interrupted'); END`);
+        const classifier = new ClickClassifier(t.db, { now: () => T0 });
+        const start = () =>
+            new IpReputation(t.db, {
+                now: () => T0,
+                check: () => Promise.resolve(parseCheck({ isp: 'New ISP' })),
+                onUpdate: ip => classifier.ip(ip)
+            });
+        const first = start();
+        const errors = spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            first.request(HOME);
+            await settle();
+            expect(errors).toHaveBeenCalledTimes(1);
+            expect(t.db.query('SELECT scraper FROM clicks WHERE id = 1').get()).toEqual({
+                scraper: 'stale'
+            });
+            expect(
+                t.db.query('SELECT abuse_score, isp, checked_at FROM ip_reputation').get()
+            ).toEqual({ abuse_score: 80, isp: 'Old ISP', checked_at: old });
+            t.db.run('DROP TRIGGER interrupted');
+            t.db.query('INSERT INTO clicks (link_id, ts, ip) VALUES (1, ?, ?)').run(T0, HOME);
+            first.annotate(2, HOME);
+            const previous = { ip: HOME, abuse_score: 80, isp: 'Old ISP', dc: 0 };
+            expect(t.rows()).toEqual([previous, previous]);
+        } finally {
+            first.stop();
+            errors.mockRestore();
+        }
+
+        const restarted = start();
+        expect(restarted.backfill()).toBe(1);
+        await settle();
+        expect(t.db.query('SELECT scraper FROM clicks WHERE id = 1').get()).toEqual({
+            scraper: null
+        });
+        const current = { ip: HOME, abuse_score: 0, isp: 'New ISP', dc: 0 };
+        expect(t.rows()).toEqual([current, current]);
+        restarted.stop();
+    });
+
+    test('backfill repairs stale scores and nullable ISPs without rewriting matching clicks', () => {
+        const t = setup();
+        t.db
+            .query(
+                `INSERT INTO ip_reputation (ip, abuse_score, reports, isp, checked_at)
+                    VALUES (?, 0, 0, NULL, ?), (?, 5, 1, 'New ISP', ?)`
+            )
+            .run(HOME, T0, ABUSER, T0);
+        t.db
+            .query(
+                `INSERT INTO clicks (link_id, ts, ip, abuse_score, isp, is_datacenter) VALUES
+                    (1, 0, ?, 80, NULL, 0), (1, 0, ?, 0, 'Old ISP', 1),
+                    (1, 0, ?, 5, NULL, 0), (1, 0, ?, 5, 'New ISP', 0)`
+            )
+            .run(HOME, HOME, ABUSER, ABUSER);
+        t.db.run(`CREATE TRIGGER unchanged BEFORE UPDATE ON clicks WHEN OLD.id = 4
+                  BEGIN SELECT RAISE(ABORT, 'already correct'); END`);
+        expect(t.reputation.backfill()).toBe(0);
+        expect(t.rows()).toEqual([
+            { ip: HOME, abuse_score: 0, isp: null, dc: 0 },
+            { ip: HOME, abuse_score: 0, isp: null, dc: 1 },
+            { ip: ABUSER, abuse_score: 5, isp: 'New ISP', dc: 0 },
+            { ip: ABUSER, abuse_score: 5, isp: 'New ISP', dc: 0 }
+        ]);
+    });
+
+    test('a full repair batch keeps expired results for the remaining clicks', () => {
+        const t = setup();
+        const classifier = new ClickClassifier(t.db, { now: () => T0 });
+        t.db
+            .query(
+                'INSERT INTO ip_reputation (ip, abuse_score, reports, checked_at, usage_type) VALUES (?, 0, 0, 0, ?)'
+            )
+            .run(HOSTING, REPUTATIONS[HOSTING]?.usageType ?? null);
+        t.db
+            .query(
+                `WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x < 5001)
+                    INSERT INTO clicks (link_id, ts, ip, abuse_score, user_agent, language, js)
+                    SELECT 1, 0, ?, 80, 'Mozilla/5.0', 'en', 0 FROM n`
+            )
+            .run(HOSTING);
+        const stale = t.db.query('SELECT COUNT(*) AS n FROM clicks WHERE abuse_score = 80');
+        t.reputation.backfill();
+        classifier.all();
+        expect(stale.get()).toEqual({ n: 1 });
+        t.reputation.backfill(ids => classifier.ids(ids));
+        expect(stale.get()).toEqual({ n: 0 });
+        expect(
+            t.db
+                .query(
+                    "SELECT COUNT(*) AS n FROM clicks WHERE scraper = 'Skipped JavaScript on a hosting IP'"
+                )
+                .get()
+        ).toEqual({ n: 5001 });
+        expect(t.db.query('SELECT * FROM ip_reputation').get()).toBeNull();
     });
 
     test('backfill forgets results older than 90 days, after copying them onto clicks', () => {

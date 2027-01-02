@@ -44,7 +44,8 @@ export interface ApiDeps {
     shortOrigin: string;
     reputation: boolean;
     abuseMinScore: number;
-    /** Writes buffered clicks to the database; false if some couldn't be. */
+    writerStats: () => AboutResponse['writer'];
+    /** Exports must include pending device reports and events as well as clicks. */
     flushClicks: () => Promise<boolean>;
     syncRedirects: () => Promise<void>;
 }
@@ -170,12 +171,13 @@ function removeExport(dir: string): void {
     }
 }
 
+function exportUnavailable() {
+    return error('Couldn’t save recent clicks or reports. Try exporting again.', 503);
+}
+
 /** Streamed from a private (0700) temporary directory, so the copy isn't held in memory. */
 async function exportDatabase(deps: ApiDeps): Promise<Response> {
-    // Clicks still buffered in memory belong in the copy; don't hand out one without them.
-    if (!(await deps.flushClicks())) {
-        return error('Couldn’t save recent clicks before exporting; try again', 503);
-    }
+    if (!(await deps.flushClicks())) return exportUnavailable();
     const dir = mkdtempSync(path.join(tmpdir(), 'links-export-'));
     const cleanup = () => removeExport(dir);
     try {
@@ -333,7 +335,8 @@ export function apiRoutes(deps: ApiDeps) {
                     version: deps.version,
                     bunVersion: Bun.version,
                     startedAt: Math.round(performance.timeOrigin),
-                    database: databaseInfo(deps.db)
+                    database: databaseInfo(deps.db),
+                    writer: deps.writerStats()
                 };
                 return json(body);
             })
@@ -508,6 +511,10 @@ export function apiRoutes(deps: ApiDeps) {
                 const deadline = performance.now() + CSV_PREPARE_TIMEOUT_MS;
                 try {
                     server.timeout(req, CSV_PREPARE_TIMEOUT_MS / 1000 + 10);
+                    if (!(await deps.flushClicks())) {
+                        await cleanup();
+                        return exportUnavailable();
+                    }
                     // Unlink before writing visitor data. Even a crash releases the anonymous file.
                     const file = path.join(tmpdir(), `clicks-${crypto.randomUUID()}.csv`);
                     output = await open(file, 'wx+', 0o600);

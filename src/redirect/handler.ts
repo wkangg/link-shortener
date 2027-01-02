@@ -142,7 +142,9 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
         }
         const batch = parseEvents(await req.text(), now(), auth !== null);
         if (!batch) return text('Not an event batch', 400);
-        if (!(await clicks.pushEvents(batch))) return text('Busy, try again later', 503);
+        const saved = await clicks.pushEvents(batch);
+        if (saved === null) return text('Unknown view', 404);
+        if (!saved) return text('Busy, try again later', 503);
         return new Response(null, { status: 204, headers: EMBED_HEADERS });
     }
 
@@ -266,8 +268,7 @@ export function createRedirectHandler(opts: RedirectHandlerOptions) {
             click.qr = qr || marked;
             click.query = query;
             if (link.track && !isBot(click.ua)) click.token = crypto.randomUUID();
-            clicks.push(click);
-            if (click.token)
+            if (clicks.push(click) && click.token)
                 return interstitial(
                     destination,
                     click.token,
@@ -370,7 +371,7 @@ async function receiveSignals(req: Request, clicks: ClickSink, ts: number): Prom
     const body = await req.text();
     // The token is checked against the clicks table at flush time; just find it here.
     const token = /"t":"([\w-]{1,64})"/.exec(body)?.[1];
-    if (token) clicks.pushSignals(token, body, ts);
+    if (token && !clicks.pushSignals(token, body, ts)) return text('Busy, try again later', 503);
     return new Response(null, { status: 204, headers: EMBED_HEADERS });
 }
 

@@ -52,7 +52,7 @@ function setup(links: Record<string, CachedLink>, now = 1_000_000) {
         },
         clicks: {
             push: c => recorded.push(c) > 0,
-            pushSignals: (token, body, ts) => signals.push({ token, body, ts }),
+            pushSignals: (token, body, ts) => signals.push({ token, body, ts }) > 0,
             pushEvents: batch => events.push(batch) > 0
         },
         isBot: ua => ua.includes('bot'),
@@ -339,7 +339,7 @@ describe('site events', () => {
         const handle = createRedirectHandler({
             cache: new LinkCache(),
             lookup: () => ({ ...LINK, pixel: true }),
-            clicks: { push: () => false, pushSignals: noop, pushEvents: () => true }
+            clicks: { push: () => false, pushSignals: () => false, pushEvents: () => true }
         });
         const res = await handle(new Request('https://s.example/_/t.js?id=blog'));
         expect([res.status, await res.text()]).toEqual([200, '']);
@@ -563,7 +563,7 @@ describe('redirect handler', () => {
                     captured.resolve();
                     return true;
                 },
-                pushSignals: noop,
+                pushSignals: () => true,
                 pushEvents: () => true
             },
             backpressure: () => writable.promise
@@ -869,7 +869,7 @@ describe('site tracking', () => {
         const handle = createRedirectHandler({
             cache: new LinkCache(),
             lookup: slug => (slug === 'site1' ? SITE : { ...LINK, track: true }),
-            clicks: { push: () => true, pushSignals: () => {}, pushEvents: () => true },
+            clicks: { push: () => true, pushSignals: () => true, pushEvents: () => true },
             signalsUrl: 'https://s.example/go/_/signals'
         });
         const body = async (url: string) => {

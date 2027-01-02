@@ -45,6 +45,35 @@ function fixture() {
     };
 }
 
+test('seed creates a new sample database and refuses to modify it on a second run', () => {
+    using files = fixture();
+    const demo = path.join(files.dir, 'data', 'demo.db');
+    const seed = (file?: string) =>
+        Bun.spawnSync(
+            [
+                process.execPath,
+                '--no-env-file',
+                '--no-install',
+                path.resolve(import.meta.dir, '../scripts/seed.ts'),
+                '--clicks',
+                '10'
+            ],
+            {
+                cwd: files.dir,
+                env: { NODE_ENV: 'development', DB_PATH: file }
+            }
+        );
+    expect(seed().exitCode).toBe(0);
+    expect(readdirSync(path.dirname(demo))).toEqual(['demo.db']);
+    const before = readFileSync(demo);
+    const retry = seed(demo);
+    expect(retry.exitCode).not.toBe(0);
+    expect(retry.stderr.toString()).toContain('Refusing to seed an existing database');
+    expect(readFileSync(demo).equals(before)).toBe(true);
+    using db = new Database(demo, { readonly: true });
+    expect(db.query('SELECT COUNT(*) AS n FROM clicks').get()).toEqual({ n: 10 });
+});
+
 // No server, delivery worker or network lookups. Only the writer and its SQLite outbox.
 function reportOrder(db: Database) {
     const buffer = new ClickBuffer(db, {

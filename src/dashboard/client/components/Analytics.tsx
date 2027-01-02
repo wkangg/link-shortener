@@ -69,16 +69,18 @@ const PANELS: { title: string; tabs: Tab[]; drill?: boolean; linksOnly?: boolean
     { title: 'QR codes vs links', tabs: [{ dim: 'qr', label: 'Opened via' }] }
 ];
 
-function searchTerm(dim: string, row: TopRow): string {
-    if (dim === 'qr') return row.value === 'QR' ? 'is:qr' : '-is:qr';
+export function topSearchTerm(dim: string, row: TopRow): string {
+    // The filter editor removes a parenthesized group as one unit.
+    if (dim === 'qr') return row.value === 'QR' ? '(is:link is:qr)' : '(is:link -is:qr)';
     // The label is the slug, with the root link as "/".
-    if (dim === 'link') return exactTerm('link', row.label);
+    if (dim === 'link') return `(is:link ${exactTerm('link', row.label)})`;
     const field = dim.startsWith('param:')
         ? `query.${dim.slice('param:'.length)}`
         : dim === 'fingerprint'
           ? 'fp'
           : dim;
-    return row.value === null ? `-has:${field}` : exactTerm(field, row.value);
+    const term = row.value === null ? `-has:${field}` : exactTerm(field, row.value);
+    return dim === 'via' ? `(is:pixel ${term})` : term;
 }
 
 interface AnalyticsProps {
@@ -183,9 +185,9 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
     );
 
     const selectRow = (dim: string, row: TopRow, reverse: boolean) => {
-        addTerm(searchTerm(dim, row), reverse);
+        addTerm(topSearchTerm(dim, row), reverse);
     };
-    const isRowActive = (dim: string, row: TopRow) => hasTerm(text, searchTerm(dim, row));
+    const isRowActive = (dim: string, row: TopRow) => hasTerm(text, topSearchTerm(dim, row));
 
     const toggles: (Toggle & { name: string; title?: string })[] = [
         { label: 'Bots', name: 'bots', on: bots, set: setBots },
@@ -324,7 +326,8 @@ export function Analytics({ linkId, pages = false }: AnalyticsProps) {
                     ...(pages ? [PAGES_PANEL] : []),
                     ...PANELS.filter(p => !(p.linksOnly && linkId !== undefined)).map(p =>
                         pages && p.tabs[0]?.dim === 'qr' ? VIA_PANEL : p
-                    )
+                    ),
+                    ...(linkId === undefined ? [{ ...VIA_PANEL, title: 'Pixel views' }] : [])
                 ].map(panel => (
                     <TopList
                         key={panel.title}

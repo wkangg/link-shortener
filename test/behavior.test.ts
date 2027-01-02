@@ -119,6 +119,7 @@ describe('site behavior', () => {
             completed: 1,
             abandoned: 1,
             inProgress: 1,
+            unmatchedOrders: 0,
             revenue: [{ currency: 'USD', amount: 3000, orders: 1 }]
         });
         // The purchase was on /cart, but the visit still bought.

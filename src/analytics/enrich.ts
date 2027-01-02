@@ -341,8 +341,10 @@ export function enrichClick(click: RawClick, opts: EnrichOptions): ClickRow {
         token: click.token,
         latitude: coordinate(click.latitude, 90),
         longitude: coordinate(click.longitude, 180),
-        // Browser signals (if any) refine this later; see ClickBuffer.
-        fingerprint: computeFingerprint({ ua: click.ua, language: lang, timezone: tz }),
+        // Only detailed redirects and site scripts receive a device token.
+        fingerprint: click.token
+            ? computeFingerprint({ ua: click.ua, language: lang, timezone: tz })
+            : null,
         is_datacenter: 0,
         js: click.token ? 0 : null,
         accept_language: clean(click.language.slice(0, MAX_ACCEPT_LANGUAGE)),

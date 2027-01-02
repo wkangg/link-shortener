@@ -1,10 +1,17 @@
 import type { Database } from 'bun:sqlite';
 
 import { type EventBatch, MAX_EVENTS_PER_VIEW } from '../shared/events.ts';
-import type { ClickSink, RawClick } from '../shared/types.ts';
+import type { ClickSink, EventResult, RawClick } from '../shared/types.ts';
 import type { WebhookOutbox } from '../webhooks/outbox.ts';
 import { refineApple } from './apple.ts';
 import { ClickClassifier, SIGNALS_WINDOW_MS } from './classify.ts';
+import {
+    type ClickRecord,
+    type PendingSignals,
+    release,
+    reserve,
+    writerSlots
+} from './click-queue.ts';
 import { isDatacenterHostname } from './datacenter.ts';
 import {
     type ClickRow,
@@ -145,20 +152,14 @@ export interface ClickAnnotator {
 /** Reverse DNS: the IP's hostname, or null if it has none. Rejects if the lookup failed. */
 export type ReverseDns = (ip: string) => Promise<string | null>;
 
-interface PendingSignals {
-    token: string;
-    body: string;
-    ts: number;
-}
-
-export type ClickRecord = RawClick | PendingSignals | EventBatch;
 /** Start writing before the next tick under load. Leave space for retries
  * while keeping transactions large enough to amortize WAL checkpoints. */
 const FLUSH_AT = 32_768;
+const SHUTDOWN_RETRY_MS = 2_000;
 
 interface ClickBufferOptions extends EnrichOptions {
     intervalMs?: number;
-    /** Clicks held in memory before new ones are dropped (if SQLite is stuck). */
+    /** Each queue shares its limit across the listener and writer until commit. */
     maxBuffered?: number;
     reverseDns?: ReverseDns | null;
     reputation?: ClickAnnotator | null;
@@ -167,6 +168,7 @@ interface ClickBufferOptions extends EnrichOptions {
 }
 
 export class ClickBuffer implements ClickSink {
+    readonly slots;
     #pending: RawClick[] = [];
     #signals: PendingSignals[] = [];
     #events: EventBatch[] = [];
@@ -178,6 +180,7 @@ export class ClickBuffer implements ClickSink {
     readonly #lookups = new Map<string, number[]>();
     #timer: ReturnType<typeof setInterval> | null = null;
     #dropped = 0;
+    #lastFailure: number | null = null;
     #lastExpiry = Date.now();
     readonly #db: Database;
     readonly #opts: Required<Omit<ClickBufferOptions, 'classifier'>>;
@@ -188,6 +191,8 @@ export class ClickBuffer implements ClickSink {
     readonly #setHostname;
     readonly #clickForView;
     readonly #applyEngagement;
+    readonly #orderForSite;
+    readonly #eventForView;
     readonly #insertEvent;
     readonly #expireTokens;
 
@@ -201,6 +206,7 @@ export class ClickBuffer implements ClickSink {
             webhooks: null,
             ...opts
         };
+        this.slots = writerSlots(this.#opts.maxBuffered);
         this.#classifier = opts.classifier ?? new ClickClassifier(db);
         this.#insert = db.query<never, (string | number | null)[]>(
             // Only while the link exists: it may be deleted while the click waits
@@ -256,14 +262,18 @@ export class ClickBuffer implements ClickSink {
         );
         // An order counts once per site, even when it's reported for two of its views.
         // CROSS JOIN: looks the order up first, instead of reading the site's every view.
+        this.#orderForSite = db.query(
+            `SELECT 1 FROM events e CROSS JOIN clicks c ON c.id = e.click_id
+             WHERE e.name = 'checkout_completed' AND e.event_id = ? AND c.link_id = ? LIMIT 1`
+        );
+        this.#eventForView = db.query(
+            'SELECT 1 FROM events WHERE click_id = ? AND name = ? AND event_id = ?'
+        );
         this.#insertEvent = db.query<{ id: number }, (string | number | null)[]>(
-            `INSERT OR IGNORE INTO events (click_id, event_id, ts, name, label, value, currency, props)
+            `INSERT INTO events (click_id, event_id, ts, name, label, value, currency, props)
              SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
              WHERE (?9 OR (SELECT COUNT(*) FROM events WHERE click_id = ?1) < ${MAX_EVENTS_PER_VIEW})
-               AND (?4 <> 'checkout_completed' OR NOT EXISTS (
-                   SELECT 1 FROM events e CROSS JOIN clicks c ON c.id = e.click_id
-                   WHERE e.name = 'checkout_completed' AND e.event_id = ?2
-                     AND c.link_id = (SELECT link_id FROM clicks WHERE id = ?1)))
+             ON CONFLICT (click_id, name, event_id) DO NOTHING
              RETURNING id`
         );
         this.#expireTokens = db.query<{ id: number }, [number]>(
@@ -271,45 +281,39 @@ export class ClickBuffer implements ClickSink {
         );
     }
 
-    push(click: RawClick): boolean {
-        if (this.#pending.length >= this.#opts.maxBuffered) {
+    #queue(record: ClickRecord, reserved = false): boolean {
+        if (!reserved && !reserve(this.slots, record)) {
             this.#dropped++;
             return false;
         }
-        this.#pending.push(click);
+        if ('body' in record) this.#signals.push(record);
+        else if ('events' in record) this.#events.push(record);
+        else this.#pending.push(record);
         return true;
     }
 
-    pushSignals(token: string, body: string, ts: number): void {
-        if (this.#signals.length >= this.#opts.maxBuffered) {
-            this.#dropped++;
-            return;
-        }
-        this.#signals.push({ token, body, ts });
+    push(click: RawClick): boolean {
+        return this.#queue(click);
     }
 
-    pushEvents(batch: EventBatch): boolean {
-        if (this.#events.length >= this.#opts.maxBuffered) {
-            this.#dropped++;
-            return false;
-        }
-        this.#events.push(batch);
-        if (!batch.trusted) return true;
-        // A purchase is saved before its sender is told so. A failed flush puts it back.
-        this.flush();
-        return !this.#events.includes(batch);
+    pushSignals(token: string, body: string, ts: number): boolean {
+        return this.#queue({ token, body, ts });
+    }
+
+    pushEvents(batch: EventBatch): EventResult {
+        if (!this.#queue(batch)) return false;
+        return batch.trusted ? this.#flush(batch).saved : true;
     }
 
     /** On the writer thread, never in the request handler. Only try an early
      * flush on crossing the threshold, so failures retry at the usual interval. */
-    accept(batch: ClickRecord[]): void {
-        const before = this.#pending.length + this.#signals.length + this.#events.length;
+    accept(batch: ClickRecord[], opts?: { reserved: boolean }): void {
+        const before = this.unsaved;
         for (const record of batch) {
-            if ('body' in record) this.pushSignals(record.token, record.body, record.ts);
-            else if ('events' in record) this.pushEvents(record);
-            else this.push(record);
+            if (!this.#queue(record, opts?.reserved)) continue;
+            if ('events' in record && record.trusted) this.flush();
         }
-        if (before < FLUSH_AT && before + batch.length >= FLUSH_AT) this.flush();
+        if (before < FLUSH_AT && this.unsaved >= FLUSH_AT) this.flush();
     }
 
     start(): void {
@@ -318,19 +322,30 @@ export class ClickBuffer implements ClickSink {
     }
 
     get unsaved(): number {
-        return this.#pending.length + this.#events.length;
+        return this.#pending.length + this.#signals.length + this.#events.length;
     }
 
     get pending(): number {
-        return (
-            this.#pending.length +
-            this.#signals.length +
-            this.#events.length +
-            this.#hostnames.length
-        );
+        return this.unsaved + this.#hostnames.length;
+    }
+
+    get stats() {
+        return {
+            pendingClicks: this.#pending.length,
+            pendingSignals: this.#signals.length,
+            pendingEventBatches: this.#events.length,
+            lastFailureAgeMs:
+                this.#lastFailure === null
+                    ? null
+                    : Math.floor(performance.now() - this.#lastFailure)
+        };
     }
 
     flush(): number {
+        return this.#flush().written;
+    }
+
+    #flush(purchase?: EventBatch): { written: number; saved: EventResult } {
         if (this.#dropped > 0) {
             console.error(
                 `[clicks] buffer full, dropped ${this.#dropped} clicks, signals or events`
@@ -339,18 +354,17 @@ export class ClickBuffer implements ClickSink {
         }
         const now = Date.now();
         const expire = now - this.#lastExpiry >= EXPIRE_INTERVAL_MS;
-        if (this.pending === 0 && !expire) return 0;
+        if (this.unsaved === 0 && !expire) {
+            this.#writeHostnames();
+            return { written: 0, saved: false };
+        }
         const batch = this.#pending;
         const signals = this.#signals;
         const events = this.#events;
-        const hostnames = this.#hostnames;
-        this.#pending = [];
-        this.#signals = [];
-        this.#events = [];
-        this.#hostnames = [];
         const inserted: { id: number; ip: string }[] = [];
         const touched: number[] = [];
         let written = 0;
+        let saved: EventResult = false;
         try {
             this.#db.transaction(() => {
                 const classify = this.#classifier.forInsert();
@@ -412,7 +426,7 @@ export class ClickBuffer implements ClickSink {
                         screen: parsed.screen,
                         touchPoints: parsed.touch_points
                     });
-                    this.#applySignals.run(
+                    const update = this.#applySignals.run(
                         ...SIGNAL_COLUMNS.map(column => parsed[column]),
                         parsed.timezone,
                         parsed.language,
@@ -425,42 +439,47 @@ export class ClickBuffer implements ClickSink {
                         s.ts,
                         click.id
                     );
+                    if (!update.changes) throw new Error('Device report was not saved');
                 }
-                for (const batch of events) this.#writeEvents(batch, now);
-                for (const h of hostnames) {
-                    this.#setHostname.run(h.hostname, h.datacenter, h.id, h.ip);
-                    touched.push(h.id);
+                for (const report of events) {
+                    const found = this.#writeEvents(report, now);
+                    if (report === purchase) saved = found ? true : null;
                 }
                 if (signals.length > 0 || expire) {
                     // The page never reported back: that's a fact too.
                     for (const row of this.#expireTokens.all(now - SIGNALS_WINDOW_MS)) {
                         touched.push(row.id);
                     }
-                    this.#lastExpiry = now;
                 }
                 this.#classifier.ids(touched);
             })();
-            for (const row of inserted) this.#resolve(row.id, row.ip);
-            return written;
         } catch (error) {
-            console.error('[clicks] flush failed, will retry', error);
-            this.#pending = batch;
-            this.#signals = signals;
-            this.#events = events;
-            this.#hostnames = hostnames;
-            return 0;
+            this.#lastFailure = performance.now();
+            console.error('[clicks] flush failed', this.stats, error);
+            return { written: 0, saved: false };
         }
+        if (signals.length > 0 || expire) this.#lastExpiry = now;
+        this.#pending = [];
+        this.#signals = [];
+        this.#events = [];
+        release(this.slots, batch.length, signals.length, events.length);
+        this.#writeHostnames();
+        for (const row of inserted) this.#resolve(row.id, row.ip);
+        return { written, saved };
     }
 
-    #writeEvents(batch: EventBatch, now: number): void {
+    #writeEvents(batch: EventBatch, now: number): boolean {
         // A site's server can report a purchase days after the page was open.
         const since = batch.trusted ? 0 : batch.ts - EVENTS_WINDOW_MS;
         const click = this.#clickForView.get(batch.view, since);
-        if (!click) return;
+        if (!click) return false;
         if (batch.engagedMs !== null) {
             this.#applyEngagement.run(batch.session, batch.engagedMs, batch.ts, click.id);
         }
         for (const e of batch.events) {
+            if (e.name === 'checkout_completed' && this.#orderForSite.get(e.id, click.link_id)) {
+                continue;
+            }
             const stored = this.#insertEvent.get(
                 click.id,
                 e.id,
@@ -472,14 +491,32 @@ export class ClickBuffer implements ClickSink {
                 e.props,
                 batch.trusted ? 1 : 0
             );
-            // Nothing for one that was stored before (a retry) or refused.
             if (stored) {
                 this.#opts.webhooks?.enqueueEvent(
                     { id: stored.id, name: e.name, trusted: batch.trusted },
                     click,
                     now
                 );
+            } else if (batch.trusted && !this.#eventForView.get(click.id, e.name, e.id)) {
+                throw new Error('Server event was not saved');
             }
+        }
+        return true;
+    }
+
+    // Best-effort DNS updates mustn't roll back a purchase or block an export.
+    #writeHostnames() {
+        if (this.#hostnames.length === 0) return;
+        try {
+            this.#db.transaction(() => {
+                for (const h of this.#hostnames) {
+                    this.#setHostname.run(h.hostname, h.datacenter, h.id, h.ip);
+                }
+                this.#classifier.ids(this.#hostnames.map(h => h.id));
+            })();
+            this.#hostnames = [];
+        } catch (error) {
+            console.error('[clicks] hostname update failed', error);
         }
     }
 
@@ -503,7 +540,7 @@ export class ClickBuffer implements ClickSink {
         if (busy && failed && performance.now() < failed.retryAt) return;
         const ids = [id];
         this.#lookups.set(ip, ids);
-        void reverseDns(ip)
+        void Promise.try(reverseDns, ip)
             .then(
                 hostname => {
                     if (this.#hostnameCache.size >= MAX_HOSTNAMES) this.#hostnameCache.clear();
@@ -524,6 +561,7 @@ export class ClickBuffer implements ClickSink {
     }
 
     #queueHostname(id: number, ip: string, hostname: string): void {
+        if (this.#hostnames.length >= this.#opts.maxBuffered) return;
         this.#hostnames.push({
             id,
             ip,
@@ -532,9 +570,19 @@ export class ClickBuffer implements ClickSink {
         });
     }
 
-    stop(): void {
+    async stop(): Promise<void> {
         if (this.#timer) clearInterval(this.#timer);
         this.#timer = null;
-        this.flush();
+        const deadline = performance.now() + SHUTDOWN_RETRY_MS;
+        for (let delay = 50; ; delay *= 2) {
+            this.flush();
+            if (this.unsaved === 0) return;
+            if (performance.now() + delay > deadline) break;
+            await Bun.sleep(delay);
+        }
+        const { pendingClicks, pendingSignals, pendingEventBatches } = this.stats;
+        throw new Error(
+            `Unsaved at shutdown (clicks=${pendingClicks}, device reports=${pendingSignals}, event batches=${pendingEventBatches})`
+        );
     }
 }

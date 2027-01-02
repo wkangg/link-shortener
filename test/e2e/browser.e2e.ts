@@ -290,8 +290,6 @@ const focused = (page: Page) =>
         `document.activeElement === document.body ? 'BODY' : document.activeElement.getAttribute('aria-label') || document.activeElement.textContent || document.activeElement.placeholder`
     );
 
-const contentWidth = (page: Page) => page.evaluate<number>('document.documentElement.scrollWidth');
-
 /** An error clears as soon as a retry starts, so tests also check that the retry worked. */
 const loaded = (res: Response) => res.ok() && res.url().endsWith('/api/webhooks');
 
@@ -314,7 +312,15 @@ describe('dashboard on a small screen', () => {
                     await page.goto(`${dashOrigin}${path}`);
                     await page.locator('main').waitFor();
                     await page.waitForLoadState('networkidle');
-                    expect({ path, width: await contentWidth(page) }).toEqual({ path, width: 320 });
+                    // A stable scrollbar gutter can leave less than the full viewport for content.
+                    const overflow = await page.evaluate(() => {
+                        window.scrollTo({
+                            left: document.documentElement.scrollWidth,
+                            behavior: 'instant'
+                        });
+                        return window.scrollX;
+                    });
+                    expect({ path, overflow }).toEqual({ path, overflow: 0 });
                 }
 
                 const dialog = page.getByRole('dialog');

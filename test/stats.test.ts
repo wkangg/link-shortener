@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { csvCell, Stats, whereClause } from '../src/analytics/stats.ts';
+import { topSearchTerm } from '../src/dashboard/client/components/Analytics.tsx';
+import { toggleTerm } from '../src/dashboard/client/components/SearchBox.tsx';
 import { openDatabase } from '../src/db/client.ts';
 import type { StatsQuery } from '../src/shared/types.ts';
 import { addLink } from './helpers.ts';
@@ -132,6 +134,37 @@ describe('top', () => {
         expect(stats.top(q(), 'param:ref').rows.map(r => r.value)).toEqual(['ig', 'tw']);
         expect(stats.top(q(), 'param:e').rows.map(r => [r.value, r.label])).toEqual([
             ['', '(empty)']
+        ]);
+    });
+
+    test('short links and pixels stay separate in overview panels and their filters', () => {
+        using mixed = openDatabase(':memory:');
+        mixed.run(`INSERT INTO links (id, kind, slug, url, created_at, updated_at) VALUES
+            (1, 'link', 'sale', 'https://example.org', 0, 0), (2, 'pixel', 'sales', '', 0, 0);
+            INSERT INTO clicks (link_id, ts, via_qr, via) VALUES
+            (1, 1, 1, NULL), (1, 2, 0, NULL), (2, 3, 0, 'email'), (2, 4, 0, 'script'),
+            (2, 5, 0, NULL)`);
+        const overview = new Stats(mixed);
+        const query = { from: 0, to: 6, tz: 0, q: 'link:sale' };
+        expect(overview.summary(query).clicks).toBe(5);
+        const panel = (dim: string) =>
+            overview.top(query, dim).rows.map(row => {
+                const term = topSearchTerm(dim, row);
+                const filtered = toggleTerm(query.q, term);
+                const { clicks } = overview.history({ ...query, q: filtered });
+                expect(clicks).toHaveLength(row.clicks);
+                expect(toggleTerm(filtered, term)).toBe(query.q);
+                return [row.label, clicks.map(c => c.id)];
+            });
+        expect(panel('link')).toEqual([['sale', [2, 1]]]);
+        expect(panel('qr')).toEqual([
+            ['Link', [2]],
+            ['QR', [1]]
+        ]);
+        expect(panel('via')).toEqual([
+            ['Email image', [3]],
+            ['Script tag', [4]],
+            ['Unknown', [5]]
         ]);
     });
 

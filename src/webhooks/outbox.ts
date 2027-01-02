@@ -16,16 +16,12 @@ export const SETTLE_DELAY_MS = 10_000;
  */
 export const SIGNALS_DELAY_MS = 5000;
 
-// Limits on what pages can queue, since anyone can post events as a page. A site's server
-// (with EVENTS_KEY) has none.
+// Authenticated reports bypass these limits but still share the global queue cap.
 /** Site events sent to one endpoint per page view. */
 export const MAX_PER_VIEW = 50;
 /** Events of one site waiting for their first try at one endpoint. */
 export const MAX_NEW_PER_SITE = 1000;
-/**
- * The same with those waiting for a retry: enough for hours of a failing endpoint, and far
- * from the deliverer's MAX_PENDING, past which purchases are dropped too.
- */
+/** Retries count toward the per-site limit at each endpoint. */
 export const MAX_PENDING_PER_SITE = 3000;
 const FULL_LOG_INTERVAL_MS = 60_000;
 

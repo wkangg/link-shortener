@@ -34,6 +34,12 @@ export interface AboutResponse {
     /** Unix ms the server process started. */
     startedAt: number;
     database: DatabaseInfo;
+    writer: {
+        pendingClicks: number;
+        pendingSignals: number;
+        pendingEventBatches: number;
+        lastFailureAgeMs: number | null;
+    };
 }
 
 export type RedirectType = 301 | 302 | 307 | 308;
@@ -197,6 +203,8 @@ export interface CheckoutFunnel {
     abandoned: number;
     /** Started checkout within the last hour; may still complete it. */
     inProgress: number;
+    /** Orders on views without a session, included in sales but not in the steps above. */
+    unmatchedOrders: number;
     revenue: { currency: string; amount: number; orders: number }[];
 }
 
@@ -461,16 +469,16 @@ export interface RawClick {
     view?: string | null;
 }
 
+/** True for accepted reports, false for retryable failures, null for an unknown view. */
+export type EventResult = boolean | null;
+
 export interface ClickSink {
     /** False when there was no room for it, so it won't be saved. */
     push(click: RawClick): boolean;
     /** Browser-side signals for the click with this token (raw, unvalidated JSON body). */
-    pushSignals(token: string, body: string, ts: number): void;
-    /**
-     * What a visitor did on a site's page. False when there's no room for it, or when a
-     * server's report couldn't be saved: those are written before this returns or resolves.
-     */
-    pushEvents(batch: EventBatch): boolean | Promise<boolean>;
+    pushSignals(token: string, body: string, ts: number): boolean;
+    /** Server reports require a committed write or a verified duplicate. Browser reports only need queue space. */
+    pushEvents(batch: EventBatch): EventResult | Promise<EventResult>;
 }
 
 export type WebhookKind = 'standard' | 'discord';

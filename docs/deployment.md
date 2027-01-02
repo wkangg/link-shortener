@@ -11,9 +11,11 @@ All settings are environment variables. Copy [`.env.example`](../.env.example) t
 | Variable                | Description                                                              |
 | ----------------------- | ------------------------------------------------------------------------ |
 | `SHORT_ORIGIN`          | Public URL of the short-link domain, e.g. `https://s.example`            |
-| `DASH_ORIGIN`           | Public URL of the dashboard, e.g. `https://dash.example`                 |
+| `DASH_ORIGIN`           | Dashboard origin without a path, e.g. `https://dash.example`             |
 | `CF_ACCESS_TEAM_DOMAIN` | Your Cloudflare Access team domain, e.g. `yourteam.cloudflareaccess.com` |
 | `CF_ACCESS_AUD`         | Application Audience (AUD) tag of the dashboard's Access application     |
+
+The two origins must differ in production. Only `SHORT_ORIGIN` supports a path prefix. Adding a prefix to the short URL does not make it a separate origin.
 
 ### Optional
 
@@ -26,13 +28,13 @@ All settings are environment variables. Copy [`.env.example`](../.env.example) t
 | `VISITOR_SALT`          | random per process          | Set a stable random string of at least 16 characters to keep unique visitor counts consistent across restarts.                |
 | `ABUSEIPDB_API_KEY`     | none                        | Turns on IP reputation lookups ([free key](https://www.abuseipdb.com/account/api))                                            |
 | `ABUSEIPDB_MIN_SCORE`   | `25`                        | Abuse confidence (1–100) at which a click is hidden                                                                           |
-| `ABUSEIPDB_DAILY_LIMIT` | `1000`                      | Maximum lookups per day (the free plan allows 1,000)                                                                          |
+| `ABUSEIPDB_DAILY_LIMIT` | `1000`                      | Maximum request attempts per UTC day, including failures. The count survives restarts.                                        |
 | `EVENTS_KEY`            | none                        | Lets your sites' servers report purchases (16+ characters). See [Sessions and events](./site-tracking.md#sessions-and-events) |
 | `STATS_WORKERS`         | one per spare core, up to 4 | Most dashboard stats queries to run at once. In a container with a CPU limit, set it to one less than the limit (at least 1)  |
 | `BACKUP_DIR`            | `backups` beside `DB_PATH`  | Where `bun run backup` writes (`/data/backups` in the Docker image)                                                           |
 | `BACKUP_KEEP`           | `14`                        | Number of backups to keep                                                                                                     |
 
-With AbuseIPDB on, each IP is checked at most once a week. Clicks from the last 30 days are checked at startup and every 6 hours, busiest IPs first.
+Successful AbuseIPDB lookups are cached for seven days. At startup and every six hours, Linklytica repairs up to 5,000 stale clicks from the cache and queues lookups for IPs seen in the last 30 days, busiest first.
 
 ## Docker
 

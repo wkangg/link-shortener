@@ -27,8 +27,14 @@ async function shutdown(signal: string) {
     if (stopping) return;
     stopping = true;
     console.log(`[linklytica] ${signal} received, shutting down`);
-    await app.stop(); // stops both servers, then writes any buffered clicks
-    db.close();
+    try {
+        await app.stop();
+    } catch (error) {
+        console.error('[linklytica] shutdown failed', error);
+        process.exitCode = 1;
+    } finally {
+        db.close();
+    }
 }
 
 process.on('SIGTERM', () => void shutdown('SIGTERM'));

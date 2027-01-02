@@ -59,7 +59,8 @@ export function startRedirectService({ db, port, signalsUrl, eventsKey, clicks }
         } else if (reply === 'synced') {
             waiting.shift()?.resolve();
         } else if (Array.isArray(reply)) {
-            clicks.accept(reply);
+            clicks.accept(reply, { reserved: true });
+            // This acknowledges receipt only. The writer owns the slots until commit.
             send(reply.length);
         } else if ('purchase' in reply) {
             send({ saved: clicks.pushEvents(reply.purchase) });
@@ -88,7 +89,7 @@ export function startRedirectService({ db, port, signalsUrl, eventsKey, clicks }
     worker.addEventListener('close', () => {
         failed(new Error('Redirect worker exited unexpectedly'));
     });
-    send({ file, port, signalsUrl, eventsKey });
+    send({ file, port, signalsUrl, eventsKey, slots: clicks.slots });
 
     return {
         ready: ready.promise,

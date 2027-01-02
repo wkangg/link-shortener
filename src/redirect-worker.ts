@@ -1,21 +1,26 @@
-// The public listener owns its cache and a read-only WAL connection. Nothing on
-// this thread waits for the dashboard, enrichment, or the SQLite writer.
 import { Database } from 'bun:sqlite';
 
-import type { ClickRecord } from './analytics/clicks.ts';
+import { type ClickRecord, reserve } from './analytics/click-queue.ts';
 import { parseUserAgent } from './analytics/ua.ts';
 import { tuneReads } from './db/client.ts';
 import { LinkCache } from './redirect/cache.ts';
 import { createLinkLookup } from './redirect/lookup.ts';
 import { startRedirectServer } from './redirect/server.ts';
 import type { EventBatch } from './shared/events.ts';
+import type { EventResult } from './shared/types.ts';
 
 declare const self: Worker;
 
 export type Command =
-    | { file: string; port: number; signalsUrl: string; eventsKey: string | null }
+    | {
+          file: string;
+          port: number;
+          signalsUrl: string;
+          eventsKey: string | null;
+          slots: Int32Array;
+      }
     | { invalidate: string }
-    | { saved: boolean }
+    | { saved: EventResult }
     | number
     | 'sync'
     | 'stop';
@@ -24,6 +29,7 @@ export type Reply =
 
 const cache = new LinkCache();
 let db: Database;
+let slots: Int32Array;
 let server: ReturnType<typeof startRedirectServer>;
 
 // A message per click would put serialization and scheduling on the hot path.
@@ -41,7 +47,7 @@ let timeout: ReturnType<typeof setTimeout> | undefined;
 let batch: ClickRecord[] = [];
 let inFlight = 0;
 let dropped = 0;
-const purchases: ((saved: boolean) => void)[] = [];
+const purchases: ((saved: EventResult) => void)[] = [];
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 function send(message: Reply) {
@@ -62,8 +68,9 @@ function push(record: ClickRecord): boolean {
         pressure = Promise.withResolvers<void>();
         timeout = setTimeout(resume, MAX_WAIT_MS);
     }
-    if (inFlight + batch.length >= MAX_IN_FLIGHT) {
-        dropped++;
+    if (inFlight + batch.length + purchases.length >= MAX_IN_FLIGHT || !reserve(slots, record)) {
+        // When every record is rejected, no batch acknowledgment can trigger the drop report.
+        if (++dropped === 1) setTimeout(reportDropped, 1000);
         return false;
     }
     batch.push(record);
@@ -73,11 +80,11 @@ function push(record: ClickRecord): boolean {
 }
 
 /** A purchase is on disk before its sender is told so, so this one waits for the writer. */
-function savePurchase(purchase: EventBatch): boolean | Promise<boolean> {
-    if (inFlight + batch.length >= MAX_IN_FLIGHT) return false;
+function savePurchase(purchase: EventBatch): EventResult | Promise<EventResult> {
+    if (inFlight + batch.length + purchases.length >= MAX_IN_FLIGHT) return false;
     // The page view it belongs to may still be in this batch.
     flush();
-    const { promise, resolve } = Promise.withResolvers<boolean>();
+    const { promise, resolve } = Promise.withResolvers<EventResult>();
     purchases.push(resolve);
     send({ purchase });
     return promise;
@@ -110,7 +117,6 @@ self.addEventListener('message', (event: MessageEvent<Command>) => {
     if (typeof command === 'number') {
         inFlight -= command;
         if (pressure && inFlight + batch.length < HIGH_WATER) resume();
-        reportDropped();
     } else if (command === 'stop') {
         void stop();
     } else if (command === 'sync') {
@@ -121,6 +127,7 @@ self.addEventListener('message', (event: MessageEvent<Command>) => {
     } else if ('saved' in command) {
         purchases.shift()?.(command.saved);
     } else {
+        slots = command.slots;
         db = new Database(command.file, { readonly: true, strict: true });
         try {
             tuneReads(db);
