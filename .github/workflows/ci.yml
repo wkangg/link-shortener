@@ -29,6 +29,11 @@ jobs:
               run: bun run typecheck
             - name: Test
               run: bun test
+            - name: Check Worker dependencies
+              working-directory: cloudflare/asn-headers
+              run: |
+                  bun install --frozen-lockfile --ignore-scripts
+                  bun audit
 
     e2e:
         if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
