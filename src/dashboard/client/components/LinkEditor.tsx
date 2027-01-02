@@ -16,6 +16,7 @@ interface LinkEditorProps {
     shortOrigin: string;
     onClose: () => void;
     onSavingChange: (saving: boolean) => void;
+    onConflict: () => Promise<void>;
     onSaved: (link: Link) => void;
     onDeleted: (link: Link) => void;
 }
@@ -58,6 +59,7 @@ export function LinkEditor({
     shortOrigin,
     onClose,
     onSavingChange,
+    onConflict,
     onSaved,
     onDeleted
 }: LinkEditorProps) {
@@ -132,6 +134,7 @@ export function LinkEditor({
             if (error instanceof ApiRequestError) {
                 if (error.status === 412) {
                     setErrors({ conflict: error.message });
+                    await onConflict();
                     return;
                 }
                 const fieldErrors: Record<string, string> = { form: error.message };

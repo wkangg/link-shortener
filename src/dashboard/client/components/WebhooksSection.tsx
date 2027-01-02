@@ -5,6 +5,7 @@ import type { WebhookEndpoint } from '../../../shared/types.ts';
 import { api, ApiRequestError, errorMessage } from '../api.ts';
 import { formatCount, formatDateTime, formatRelative } from '../format.ts';
 import { useApi } from '../useApi.ts';
+import { BusyButton } from './BusyButton.tsx';
 import { useToast } from './Toast.tsx';
 import { KIND_LABELS, SecretDialog, WebhookEditor } from './WebhookEditor.tsx';
 import { WebhookLog } from './WebhookLog.tsx';
@@ -67,6 +68,7 @@ export function WebhooksSection() {
                         <WebhookRow
                             key={endpoint.id}
                             endpoint={endpoint}
+                            editDisabled={endpoints.loading}
                             onEdit={() => setOpen({ kind: 'editor', endpoint })}
                             onLog={() => setOpen({ kind: 'log', endpoint })}
                             onToggle={enabled =>
@@ -126,7 +128,7 @@ export function WebhooksSection() {
                         if (!open.endpoint && document.activeElement === document.body)
                             addButton.current?.focus();
                     }}
-                    onSaved={reload}
+                    onRefresh={reload}
                 />
             )}
             {open?.kind === 'log' && (
@@ -147,6 +149,7 @@ export function WebhooksSection() {
 
 interface WebhookRowProps {
     endpoint: WebhookEndpoint;
+    editDisabled: boolean;
     onEdit: () => void;
     onLog: () => void;
     onToggle: (enabled: boolean) => void;
@@ -281,9 +284,13 @@ function WebhookRow(props: WebhookRowProps) {
                     <button type="button" className="button small" onClick={props.onLog}>
                         Delivery log
                     </button>
-                    <button type="button" className="button small" onClick={props.onEdit}>
+                    <BusyButton
+                        disabled={props.editDisabled}
+                        className="button small"
+                        onClick={props.onEdit}
+                    >
                         Edit
-                    </button>
+                    </BusyButton>
                     {endpoint.kind === 'standard' && (
                         <button
                             type="button"

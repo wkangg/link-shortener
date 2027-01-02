@@ -47,7 +47,7 @@ export function LinkWebhooks({ link, onClose }: { link: Link; onClose: () => voi
                 endpoint={null}
                 forLink={{ id: link.id, slug: link.slug }}
                 onClose={() => setAdding(false)}
-                onSaved={() => setVersion(v => v + 1)}
+                onRefresh={() => setVersion(v => v + 1)}
             />
         );
     }

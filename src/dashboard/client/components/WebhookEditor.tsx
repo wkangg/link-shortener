@@ -36,10 +36,10 @@ interface WebhookEditorProps {
     endpoint: WebhookEndpoint | null;
     forLink?: PickedLink;
     onClose: () => void;
-    onSaved: () => void;
+    onRefresh: () => void;
 }
 
-export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEditorProps) {
+export function WebhookEditor({ endpoint, forLink, onClose, onRefresh }: WebhookEditorProps) {
     // A Discord URL comes back masked, so editing starts blank and keeps the old one.
     const [url, setUrl] = useState(endpoint?.kind === 'standard' ? endpoint.url : '');
     const [description, setDescription] = useState(endpoint?.description ?? '');
@@ -108,12 +108,12 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
                 );
                 if (Object.keys(patch).length > 0) {
                     await api.updateWebhook(endpoint, patch);
-                    onSaved();
+                    onRefresh();
                 }
                 dialog.current?.close();
             } else {
                 const created = await api.createWebhook({ url: url.trim(), ...fields });
-                onSaved();
+                onRefresh();
                 if (created.secret) setSecret(created.secret);
                 else dialog.current?.close();
             }
@@ -124,6 +124,7 @@ export function WebhookEditor({ endpoint, forLink, onClose, onSaved }: WebhookEd
             if (error instanceof ApiRequestError) {
                 if (error.status === 412) {
                     setErrors({ conflict: error.message });
+                    onRefresh();
                     return;
                 }
                 const fieldErrors: Record<string, string> = {};

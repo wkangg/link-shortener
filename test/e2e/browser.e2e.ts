@@ -537,6 +537,7 @@ describe('dashboard keyboard focus', () => {
 
                 // Saved: back to Edit, though the page is reloading the link.
                 await dialog.getByLabel('Short link').fill('renamed');
+                await dialog.getByLabel('Title').fill('Updated title');
                 await page.route('**/api/links/by-slug*', async route => {
                     await Bun.sleep(200);
                     await route.continue();
@@ -823,6 +824,10 @@ describe('dashboard recovery', () => {
             expect(await dialog.getByRole('alert').textContent()).toContain('changed elsewhere');
             expect(await destination.inputValue()).toBe(`${siteOrigin}/draft`);
             expect(await t.get<Link>(path)).toMatchObject({ url });
+            await dialog.getByRole('button', { name: 'Cancel' }).click();
+            await dialog.waitFor({ state: 'detached' });
+            await edit.click();
+            expect(await destination.inputValue()).toBe(url);
         }));
 
     test('a stale webhook edit preserves IP and scope changes and keeps a conflicting draft', () =>
@@ -873,13 +878,17 @@ describe('dashboard recovery', () => {
             await save.click();
             expect(await dialog.getByRole('alert').textContent()).toContain('changed elsewhere');
             expect(await dialog.getByLabel('Description').inputValue()).toBe('My draft');
-            // Comparing descriptions must not advance the revision under this draft.
-            await dialog.getByLabel(/Include IP address/).check();
-            const refused = page.waitForResponse(r => r.request().method() === 'PATCH');
+            await dialog.getByRole('button', { name: 'Cancel' }).click();
+            await dialog.waitFor({ state: 'detached' });
+            await edit.click();
+            expect(await dialog.getByLabel('Description').inputValue()).toBe(other.description);
+            await dialog.getByLabel('Description').fill('Reviewed');
             await save.click();
-            const response = await refused;
-            expect(response.status()).toBe(412);
-            expect(await t.get<WebhookEndpoint>(path)).toMatchObject({ ...privacy, ...other });
+            await dialog.waitFor({ state: 'detached' });
+            expect(await t.get<WebhookEndpoint>(path)).toMatchObject({
+                ...privacy,
+                description: 'Reviewed'
+            });
         }));
 
     test('a tag filter can be cleared once no link has the tag', () =>
