@@ -154,7 +154,6 @@ export class IpReputation implements ClickAnnotator {
             opts.onUpdate?.(ip);
         });
         this.#applyToId = db.query(`UPDATE clicks SET ${set} WHERE id = ?`);
-        // Reserve before dispatch, independently of whether a result is ever stored.
         this.#reserve = db.query(
             `INSERT INTO ip_reputation_usage (day, attempts) VALUES (?, 1)
              ON CONFLICT (day) DO UPDATE SET attempts = attempts + 1 WHERE attempts < ?`
@@ -185,13 +184,13 @@ export class IpReputation implements ClickAnnotator {
      */
     backfill(reclassify?: (ids: number[]) => void): number {
         const now = this.#now();
-        // Startup reclassifies all clicks. Later passes only revisit the repaired ones.
+        // Startup handles classification separately because it must revisit every click.
         const repaired = this.#db.transaction(() => {
             const ids = this.#repair();
             if (ids.length > 0) reclassify?.(ids);
             return ids.length;
         })();
-        // A full batch may leave clicks that still need an old result on the next pass.
+        // Unrepaired clicks may still need expired cache entries after a full batch.
         if (repaired < REPAIR_BATCH) this.#prune(now - KEEP_MS);
         const rows = this.#db
             .query<{ ip: string }, [number, number, number]>(
@@ -207,8 +206,7 @@ export class IpReputation implements ClickAnnotator {
     }
 
     #repair(): number[] {
-        // Older versions could save a result without updating the clicks. Drive the join
-        // from the cache through clicks_ip, including stale non-null scores and ISPs.
+        // Older versions could save a reputation result without updating its clicks.
         const marks = DATACENTER_USAGE.map(() => '?').join(', ');
         return this.#db
             .query<{ id: number }, string[]>(

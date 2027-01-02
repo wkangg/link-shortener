@@ -279,7 +279,6 @@ describe('IpReputation', () => {
             await settle();
             expect(t.checked).toEqual([ABUSER]);
 
-            // The next day starts with a database error, so no attempt can be reserved.
             now += 24 * HOUR;
             t.db.run('PRAGMA query_only = ON');
             expect(resume).not.toThrow();

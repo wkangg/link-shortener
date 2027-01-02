@@ -14,7 +14,7 @@ const config = loadConfig({
     ...process.env,
     DB_PATH: process.env.DB_PATH?.trim() || './data/demo.db'
 });
-// Reserve the path before opening SQLite. Even opening an existing file can migrate it.
+// Opening an existing SQLite file can migrate it.
 if (config.dbPath !== ':memory:') {
     mkdirSync(path.dirname(config.dbPath), { recursive: true });
     try {

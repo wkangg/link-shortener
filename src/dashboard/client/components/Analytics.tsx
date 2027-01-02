@@ -70,7 +70,7 @@ const PANELS: { title: string; tabs: Tab[]; drill?: boolean; linksOnly?: boolean
 ];
 
 export function topSearchTerm(dim: string, row: TopRow): string {
-    // Keep the panel's scope and row together as one removable filter.
+    // The filter editor removes a parenthesized group as one unit.
     if (dim === 'qr') return row.value === 'QR' ? '(is:link is:qr)' : '(is:link -is:qr)';
     // The label is the slug, with the root link as "/".
     if (dim === 'link') return `(is:link ${exactTerm('link', row.label)})`;

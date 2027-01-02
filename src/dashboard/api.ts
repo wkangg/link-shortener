@@ -45,7 +45,7 @@ export interface ApiDeps {
     reputation: boolean;
     abuseMinScore: number;
     writerStats: () => AboutResponse['writer'];
-    /** Drain clicks, device reports and event batches. False if any couldn't be saved. */
+    /** Exports must include pending device reports and events as well as clicks. */
     flushClicks: () => Promise<boolean>;
     syncRedirects: () => Promise<void>;
 }

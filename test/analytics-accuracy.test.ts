@@ -387,7 +387,6 @@ test('checkout steps count only tracked sessions while sales include unmatched o
         unmatchedOrders: 1,
         revenue: [{ currency: 'USD', amount: 500, orders: 1 }]
     });
-    // A delayed browser report can still associate the order with its own visit.
     visit('unreported', 'buyer', 2000, ts);
     expect(stats.behavior(range).funnel).toMatchObject({
         sessions: 2,

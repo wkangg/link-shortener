@@ -29,7 +29,6 @@ export const RETRY_DELAYS_MS = [60_000, 300_000, 1_800_000, 7_200_000, 21_600_00
  */
 export const AUTO_DISABLE_AFTER_MS = 3 * 86_400_000;
 export const KEEP_FINISHED_MS = 7 * 86_400_000;
-/** Shared by all endpoints. Purchases have first claim on the available space. */
 const MAX_PENDING = 100_000;
 const QUEUE_CAP_ERROR = 'Dropped: too many pending events';
 
@@ -269,8 +268,7 @@ export class WebhookDeliverer {
         this.#db
             .query("DELETE FROM webhook_events WHERE status != 'pending' AND finished_at < ?")
             .run(now - KEEP_FINISHED_MS);
-        // Only rank the queue on overflow. Keep purchases first, then other events.
-        // Within each group keep each endpoint's newest row, then its second newest, etc.
+        // One busy endpoint must not crowd out purchases for other endpoints.
         const dropped = this.#db
             .query<{ endpoint_id: number; attempts: number }, [number, number, string]>(
                 `UPDATE webhook_events SET status = 'failed', last_error = ?3, finished_at = ?1

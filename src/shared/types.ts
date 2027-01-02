@@ -477,10 +477,7 @@ export interface ClickSink {
     push(click: RawClick): boolean;
     /** Browser-side signals for the click with this token (raw, unvalidated JSON body). */
     pushSignals(token: string, body: string, ts: number): boolean;
-    /**
-     * A server's report is accepted only after its events have been saved or verified
-     * as duplicates. A browser's report only waits for room in the queue.
-     */
+    /** Server reports require a committed write or a verified duplicate. Browser reports only need queue space. */
     pushEvents(batch: EventBatch): EventResult | Promise<EventResult>;
 }
 

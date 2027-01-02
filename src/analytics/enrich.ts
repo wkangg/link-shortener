@@ -341,7 +341,7 @@ export function enrichClick(click: RawClick, opts: EnrichOptions): ClickRow {
         token: click.token,
         latitude: coordinate(click.latitude, 90),
         longitude: coordinate(click.longitude, 180),
-        // Only a detailed redirect or site script gets a token. Signals refine the hash later.
+        // Only detailed redirects and site scripts receive a device token.
         fingerprint: click.token
             ? computeFingerprint({ ua: click.ua, language: lang, timezone: tz })
             : null,

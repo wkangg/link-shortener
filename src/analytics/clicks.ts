@@ -159,7 +159,7 @@ const SHUTDOWN_RETRY_MS = 2_000;
 
 interface ClickBufferOptions extends EnrichOptions {
     intervalMs?: number;
-    /** Per-queue limit across the listener and writer while SQLite is stuck. */
+    /** Each queue shares its limit across the listener and writer until commit. */
     maxBuffered?: number;
     reverseDns?: ReverseDns | null;
     reputation?: ClickAnnotator | null;
@@ -458,7 +458,6 @@ export class ClickBuffer implements ClickSink {
             console.error('[clicks] flush failed', this.stats, error);
             return { written: 0, saved: false };
         }
-        // Only a successful COMMIT frees capacity and makes the report's result final.
         if (signals.length > 0 || expire) this.#lastExpiry = now;
         this.#pending = [];
         this.#signals = [];
@@ -562,7 +561,6 @@ export class ClickBuffer implements ClickSink {
     }
 
     #queueHostname(id: number, ip: string, hostname: string): void {
-        // Required writes can keep succeeding while hostname updates fail.
         if (this.#hostnames.length >= this.#opts.maxBuffered) return;
         this.#hostnames.push({
             id,

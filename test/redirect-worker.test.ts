@@ -347,7 +347,7 @@ test('a full writer withholds new view IDs until commit and keeps an issued view
         db.run('PRAGMA query_only = ON');
         expect(await buy()).toBe(503);
         expect(db.query('SELECT id FROM events').get()).toBeNull();
-        expect(await buy()).toBe(503); // The first failed report still occupies the only slot.
+        expect(await buy()).toBe(503);
         expect(await script()).toBe('');
         const report = () => post(service.url, 'signals', { t: view, screen: '800x600' });
         expect(await report()).toBe(204);
@@ -384,7 +384,7 @@ test('an ignored order or a failed commit cannot acknowledge a trusted batch', a
                   BEGIN SELECT RAISE(IGNORE); END`);
         expect(await buy()).toBe(503);
         expect(orders()).toEqual([]);
-        // Both inserts return an id, then SQLite rejects COMMIT.
+        // SQLite can return IDs for both inserts before rejecting the commit.
         t.db.run(`DROP TRIGGER skip;
                   CREATE TABLE deferred_check (id INTEGER REFERENCES links(id) DEFERRABLE INITIALLY DEFERRED);
                   CREATE TRIGGER fail_commit AFTER INSERT ON events

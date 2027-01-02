@@ -49,8 +49,7 @@ function checkoutFunnel(
     const cutoff = now - ABANDONED_AFTER_MS;
     const steps = db
         .query<Omit<CheckoutFunnel, 'sessions' | 'revenue'>, (string | number)[]>(
-            // COUNT(session) skips the null group on each pixel. Keep every order in that
-            // group for sales, even if several came from the same page.
+            // Orders without a session still count toward sales, even on the same page.
             `SELECT COUNT(session) FILTER (WHERE cart) AS addedToCart,
                     COUNT(session) FILTER (WHERE started IS NOT NULL OR orders > 0) AS reachedCheckout,
                     COUNT(session) FILTER (WHERE orders > 0) AS completed,
@@ -161,7 +160,7 @@ function eventRows(db: Database, where: Condition, name?: string): EventRow[] {
         .query<EventRow, (string | number)[]>(
             `SELECT ${name === undefined ? 'e.name' : 'e.label'} AS value, ${url} AS url,
                     COUNT(*) AS count,
-                    -- Pixels can share a session id. Null sessions count only as events.
+                    -- Pixels on the same origin can share a session ID.
                     COUNT(DISTINCT c.link_id || ':' || c.session) AS sessions
              FROM clicks c JOIN events e ON e.click_id = c.id
              WHERE ${where.sql} ${name === undefined ? '' : 'AND e.name = ?'}

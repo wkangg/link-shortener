@@ -9,8 +9,7 @@ export interface PendingSignals {
 
 export type ClickRecord = RawClick | PendingSignals | EventBatch;
 
-// A slot covers the whole trip from the listener's batch through SQLite commit.
-// Keep the three limits independent so a flood of reports can't crowd out views.
+// Reports must never consume capacity reserved for views.
 const CLICKS = 0;
 const SIGNALS = 1;
 const EVENTS = 2;

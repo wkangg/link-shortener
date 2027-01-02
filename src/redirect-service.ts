@@ -60,7 +60,7 @@ export function startRedirectService({ db, port, signalsUrl, eventsKey, clicks }
             waiting.shift()?.resolve();
         } else if (Array.isArray(reply)) {
             clicks.accept(reply, { reserved: true });
-            // Only acknowledges transit. The writer releases slots after commit.
+            // This acknowledges receipt only. The writer owns the slots until commit.
             send(reply.length);
         } else if ('purchase' in reply) {
             send({ saved: clicks.pushEvents(reply.purchase) });

@@ -1,5 +1,3 @@
-// The public listener owns its cache and a read-only WAL connection. Only
-// trusted event reports wait for SQLite to commit.
 import { Database } from 'bun:sqlite';
 
 import { type ClickRecord, reserve } from './analytics/click-queue.ts';
@@ -71,7 +69,7 @@ function push(record: ClickRecord): boolean {
         timeout = setTimeout(resume, MAX_WAIT_MS);
     }
     if (inFlight + batch.length + purchases.length >= MAX_IN_FLIGHT || !reserve(slots, record)) {
-        // A full writer can leave us without any batches to acknowledge.
+        // When every record is rejected, no batch acknowledgment can trigger the drop report.
         if (++dropped === 1) setTimeout(reportDropped, 1000);
         return false;
     }
