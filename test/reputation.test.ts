@@ -370,17 +370,17 @@ describe('IpReputation', () => {
             .run(HOME, old);
         t.db
             .query(
-                "INSERT INTO clicks (link_id, ts, ip, abuse_score, isp) VALUES (1, ?, ?, 80, 'Old ISP')"
+                "INSERT INTO clicks (link_id, ts, ip, abuse_score, isp, scraper, user_agent, language, js) VALUES (1, ?, ?, 80, 'Old ISP', 'stale', 'Mozilla/5.0', 'en', 1)"
             )
             .run(T0, HOME);
-        t.db.run(`CREATE TRIGGER interrupted BEFORE UPDATE ON clicks
+        t.db.run(`CREATE TRIGGER interrupted BEFORE UPDATE OF scraper ON clicks
                   BEGIN SELECT RAISE(ABORT, 'interrupted'); END`);
-        const updates: boolean[] = [];
+        const classifier = new ClickClassifier(t.db, { now: () => T0 });
         const start = () =>
             new IpReputation(t.db, {
                 now: () => T0,
                 check: () => Promise.resolve(parseCheck({ isp: 'New ISP' })),
-                onUpdate: () => updates.push(t.db.inTransaction)
+                onUpdate: ip => classifier.ip(ip)
             });
         const first = start();
         const errors = spyOn(console, 'error').mockImplementation(() => {});
@@ -388,7 +388,9 @@ describe('IpReputation', () => {
             first.request(HOME);
             await settle();
             expect(errors).toHaveBeenCalledTimes(1);
-            expect(updates).toEqual([]);
+            expect(t.db.query('SELECT scraper FROM clicks WHERE id = 1').get()).toEqual({
+                scraper: 'stale'
+            });
             expect(
                 t.db.query('SELECT abuse_score, isp, checked_at FROM ip_reputation').get()
             ).toEqual({ abuse_score: 80, isp: 'Old ISP', checked_at: old });
@@ -405,7 +407,9 @@ describe('IpReputation', () => {
         const restarted = start();
         expect(restarted.backfill()).toBe(1);
         await settle();
-        expect(updates).toEqual([false]);
+        expect(t.db.query('SELECT scraper FROM clicks WHERE id = 1').get()).toEqual({
+            scraper: null
+        });
         const current = { ip: HOME, abuse_score: 0, isp: 'New ISP', dc: 0 };
         expect(t.rows()).toEqual([current, current]);
         restarted.stop();

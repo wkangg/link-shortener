@@ -103,7 +103,6 @@ export class IpReputation implements ClickAnnotator {
     readonly #check: CheckIp;
     readonly #dailyLimit: number;
     readonly #now: () => number;
-    readonly #onUpdate: (ip: string) => void;
     readonly #known = new Map<string, Known>();
     /** Waiting IPs, oldest first (a Set keeps insertion order). */
     readonly #queued = new Set<string>();
@@ -121,7 +120,6 @@ export class IpReputation implements ClickAnnotator {
         this.#check = opts.check;
         this.#dailyLimit = opts.dailyLimit ?? 1000;
         this.#now = opts.now ?? Date.now;
-        this.#onUpdate = opts.onUpdate ?? (() => {});
 
         const rows = db
             .query<Known & { ip: string }, []>(
@@ -152,6 +150,8 @@ export class IpReputation implements ClickAnnotator {
                 result.checkedAt
             );
             applyToIp.run(...values(result), ip);
+            // Backfill skips matching facts, so their verdicts must commit with them.
+            opts.onUpdate?.(ip);
         });
         this.#applyToId = db.query(`UPDATE clicks SET ${set} WHERE id = ?`);
         // Reserve before dispatch, independently of whether a result is ever stored.
@@ -311,7 +311,6 @@ export class IpReputation implements ClickAnnotator {
             const result = { ...reputation, checkedAt: this.#now() };
             this.#save(ip, result);
             this.#known.set(ip, result);
-            this.#onUpdate(ip);
         } catch (error) {
             this.#log(error);
         }
