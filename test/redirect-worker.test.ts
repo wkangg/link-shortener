@@ -5,11 +5,33 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
+import { ClickBuffer } from '../src/analytics/clicks.ts';
+import { openDatabase } from '../src/db/client.ts';
+import { startRedirectService } from '../src/redirect-service.ts';
 import type { Link } from '../src/shared/types.ts';
 import { testApp } from './helpers.ts';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'redirect-worker-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+const browser = {
+    'user-agent':
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15',
+    'accept-language': 'en-US'
+};
+const eventsKey = 'test-events-key-1';
+const shop = `INSERT INTO links (slug, url, kind, created_at, updated_at)
+              VALUES ('shop', 'https://shop.example/', 'pixel', 0, 0)`;
+const order = (i: string) => ({ i, n: 'checkout_completed', p: { value: 4998, currency: 'usd' } });
+
+async function post(base: URL, path: 'signals' | 'events', body: object, trusted = false) {
+    const response = await fetch(new URL(`/_/${path}`, base), {
+        method: 'POST',
+        headers: trusted ? { authorization: `Bearer ${eventsKey}` } : {},
+        body: JSON.stringify(body)
+    });
+    return response.status;
+}
 
 test('a cold redirect completes while the dashboard thread is blocked in a write transaction', async () => {
     const t = testApp({ file: path.join(dir, 'blocked.db') });
@@ -138,31 +160,18 @@ test('a failed bind rejects startup and releases the database on stop', async ()
 });
 
 test('a purchase is saved before its sender is told, along with the view and events before it', async () => {
-    const eventsKey = 'test-events-key-1';
     const t = testApp({ file: path.join(dir, 'events.db'), env: { EVENTS_KEY: eventsKey } });
     try {
         await t.app.short.ready;
-        t.db.run(`INSERT INTO links (slug, url, kind, created_at, updated_at)
-                  VALUES ('shop', 'https://shop.example/', 'pixel', 0, 0)`);
-        const script = await t.click('/_/t.js?id=shop&u=https%3A%2F%2Fshop.example%2Fcart', {
-            'user-agent':
-                'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15'
-        });
+        t.db.run(shop);
+        const script = await t.click(
+            '/_/t.js?id=shop&u=https%3A%2F%2Fshop.example%2Fcart',
+            browser
+        );
         const view = /"([\da-f-]{36})"/.exec(await script.text())?.[1];
         expect(view).toBeDefined();
-        const send = async (event: object, headers: Record<string, string> = {}) => {
-            const res = await fetch(new URL('/_/events', t.app.short.url), {
-                method: 'POST',
-                headers,
-                body: JSON.stringify({ v: view, e: [event] })
-            });
-            return res.status;
-        };
-        const buy = (id: string) =>
-            send(
-                { i: id, n: 'checkout_completed', p: { value: 4998, currency: 'usd' } },
-                { authorization: `Bearer ${eventsKey}` }
-            );
+        const buy = (id: string, v = view) =>
+            post(t.app.short.url, 'events', { v, e: [order(id)] }, true);
         const names = () =>
             t.db
                 .query<{ name: string; event_id: string }, []>(
@@ -171,10 +180,13 @@ test('a purchase is saved before its sender is told, along with the view and eve
                 .all()
                 .map(e => `${e.name} ${e.event_id}`);
 
-        expect(await send({ i: 'e1', n: 'link_click', p: {} })).toBe(204);
+        const report = { v: view, e: [{ i: 'e1', n: 'link_click', p: {} }] };
+        expect(await post(t.app.short.url, 'events', report)).toBe(204);
         expect(await buy('order-1')).toBe(204);
         // Read straight away: nothing here waits for a flush.
         expect(names()).toEqual(['link_click e1', 'checkout_completed order-1']);
+        expect(await Promise.all([buy('order-1'), buy('order-1', 'unknown')])).toEqual([204, 404]);
+        expect(names()).toHaveLength(2);
 
         t.db.run(
             "CREATE TRIGGER full BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'disk full'); END"
@@ -184,6 +196,83 @@ test('a purchase is saved before its sender is told, along with the view and eve
         // The sender retries, and the order still counts once.
         expect(await buy('order-2')).toBe(204);
         expect(names()).toHaveLength(3);
+    } finally {
+        await t.close();
+    }
+});
+
+test('a full writer withholds new view IDs until commit and keeps an issued view for retry', async () => {
+    using db = openDatabase(path.join(dir, 'pressure.db'));
+    db.run(shop);
+    const clicks = new ClickBuffer(db, { salt: 'test', shortHost: 's.example', maxBuffered: 1 });
+    const service = startRedirectService({
+        db,
+        clicks,
+        eventsKey,
+        port: 0,
+        signalsUrl: 'https://s.example/_/signals'
+    });
+    try {
+        await service.ready;
+        const script = async () => {
+            const response = await fetch(new URL('/_/t/shop.js', service.url), {
+                headers: browser
+            });
+            return response.text();
+        };
+        const view = /"([\da-f-]{36})"/.exec(await script())?.[1];
+        expect(view).toBeDefined();
+        const buy = () => post(service.url, 'events', { v: view, e: [order('order-1')] }, true);
+        db.run('PRAGMA query_only = ON');
+        expect(await buy()).toBe(503);
+        expect(db.query('SELECT id FROM events').get()).toBeNull();
+        expect(await buy()).toBe(503); // The first failed report still occupies the only slot.
+        expect(await script()).toBe('');
+        const report = () => post(service.url, 'signals', { t: view, screen: '800x600' });
+        expect(await report()).toBe(204);
+        expect(await report()).toBe(503);
+        await service.sync();
+        expect(clicks.unsaved).toBe(3);
+        db.run('PRAGMA query_only = OFF');
+        expect(clicks.flush()).toBe(1);
+        expect(await buy()).toBe(204);
+        expect(
+            db
+                .query(
+                    `SELECT view, screen, event_id FROM clicks c
+                         JOIN events e ON e.click_id = c.id`
+                )
+                .all()
+        ).toEqual([{ view, screen: '800x600', event_id: 'order-1' }]);
+        expect(await script()).not.toBe('');
+    } finally {
+        await service.stop();
+        clicks.stop();
+    }
+});
+
+test('an ignored order or a failed commit cannot acknowledge a trusted batch', async () => {
+    const t = testApp({ env: { EVENTS_KEY: eventsKey } });
+    try {
+        t.db.run(shop);
+        t.db.run("INSERT INTO clicks (link_id, ts, view) VALUES (1, 1, 'cart')");
+        const buy = () =>
+            post(t.app.short.url, 'events', { v: 'cart', e: [order('one'), order('two')] }, true);
+        const orders = () => t.db.query('SELECT event_id FROM events ORDER BY id').all();
+        t.db.run(`CREATE TRIGGER skip BEFORE INSERT ON events WHEN NEW.event_id = 'two'
+                  BEGIN SELECT RAISE(IGNORE); END`);
+        expect(await buy()).toBe(503);
+        expect(orders()).toEqual([]);
+        // Both inserts return an id, then SQLite rejects COMMIT.
+        t.db.run(`DROP TRIGGER skip;
+                  CREATE TABLE deferred_check (id INTEGER REFERENCES links(id) DEFERRABLE INITIALLY DEFERRED);
+                  CREATE TRIGGER fail_commit AFTER INSERT ON events
+                  BEGIN INSERT INTO deferred_check VALUES (-1); END`);
+        expect(await buy()).toBe(503);
+        expect(orders()).toEqual([]);
+        t.db.run('DROP TRIGGER fail_commit');
+        expect(await buy()).toBe(204);
+        expect(orders()).toEqual([{ event_id: 'one' }, { event_id: 'two' }]);
     } finally {
         await t.close();
     }
