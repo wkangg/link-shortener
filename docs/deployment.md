@@ -32,7 +32,7 @@ All settings are environment variables. Copy [`.env.example`](../.env.example) t
 | `BACKUP_DIR`            | `backups` beside `DB_PATH`  | Where `bun run backup` writes (`/data/backups` in the Docker image)                                                           |
 | `BACKUP_KEEP`           | `14`                        | Number of backups to keep                                                                                                     |
 
-With AbuseIPDB on, each IP is checked at most once a week. Clicks from the last 30 days are checked at startup and every 6 hours, busiest IPs first.
+Successful AbuseIPDB lookups are cached for seven days. At startup and every six hours, Linklytica repairs up to 5,000 stale clicks from the cache and queues lookups for IPs seen in the last 30 days, busiest first.
 
 ## Docker
 

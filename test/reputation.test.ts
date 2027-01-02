@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 
+import { ClickClassifier } from '../src/analytics/classify.ts';
 import { ClickBuffer, type ReverseDns } from '../src/analytics/clicks.ts';
 import { backfillDatacenterHostnames } from '../src/analytics/datacenter.ts';
 import {
@@ -305,6 +306,114 @@ describe('IpReputation', () => {
         expect(t.checked).toEqual([ABUSER, HOME]);
         expect(t.rows().map(r => r.abuse_score)).toEqual([87, 87, 0, null, null]);
         expect(t.reputation.backfill()).toBe(0);
+    });
+
+    test('an interrupted refresh keeps the previous result in SQLite and memory until a retry commits', async () => {
+        const t = setup();
+        const old = T0 - 8 * 24 * HOUR;
+        t.db
+            .query(
+                "INSERT INTO ip_reputation (ip, abuse_score, reports, isp, checked_at) VALUES (?, 80, 1, 'Old ISP', ?)"
+            )
+            .run(HOME, old);
+        t.db
+            .query(
+                "INSERT INTO clicks (link_id, ts, ip, abuse_score, isp) VALUES (1, ?, ?, 80, 'Old ISP')"
+            )
+            .run(T0, HOME);
+        t.db.run(`CREATE TRIGGER interrupted BEFORE UPDATE ON clicks
+                  BEGIN SELECT RAISE(ABORT, 'interrupted'); END`);
+        const updates: boolean[] = [];
+        const start = () =>
+            new IpReputation(t.db, {
+                now: () => T0,
+                check: () => Promise.resolve(parseCheck({ isp: 'New ISP' })),
+                onUpdate: () => updates.push(t.db.inTransaction)
+            });
+        const first = start();
+        const errors = spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            first.request(HOME);
+            await settle();
+            expect(errors).toHaveBeenCalledTimes(1);
+            expect(updates).toEqual([]);
+            expect(
+                t.db.query('SELECT abuse_score, isp, checked_at FROM ip_reputation').get()
+            ).toEqual({ abuse_score: 80, isp: 'Old ISP', checked_at: old });
+            t.db.run('DROP TRIGGER interrupted');
+            t.db.query('INSERT INTO clicks (link_id, ts, ip) VALUES (1, ?, ?)').run(T0, HOME);
+            first.annotate(2, HOME);
+            const previous = { ip: HOME, abuse_score: 80, isp: 'Old ISP', dc: 0 };
+            expect(t.rows()).toEqual([previous, previous]);
+        } finally {
+            first.stop();
+            errors.mockRestore();
+        }
+
+        const restarted = start();
+        expect(restarted.backfill()).toBe(1);
+        await settle();
+        expect(updates).toEqual([false]);
+        const current = { ip: HOME, abuse_score: 0, isp: 'New ISP', dc: 0 };
+        expect(t.rows()).toEqual([current, current]);
+        restarted.stop();
+    });
+
+    test('backfill repairs stale scores and nullable ISPs without rewriting matching clicks', () => {
+        const t = setup();
+        t.db
+            .query(
+                `INSERT INTO ip_reputation (ip, abuse_score, reports, isp, checked_at)
+                    VALUES (?, 0, 0, NULL, ?), (?, 5, 1, 'New ISP', ?)`
+            )
+            .run(HOME, T0, ABUSER, T0);
+        t.db
+            .query(
+                `INSERT INTO clicks (link_id, ts, ip, abuse_score, isp, is_datacenter) VALUES
+                    (1, 0, ?, 80, NULL, 0), (1, 0, ?, 0, 'Old ISP', 1),
+                    (1, 0, ?, 5, NULL, 0), (1, 0, ?, 5, 'New ISP', 0)`
+            )
+            .run(HOME, HOME, ABUSER, ABUSER);
+        t.db.run(`CREATE TRIGGER unchanged BEFORE UPDATE ON clicks WHEN OLD.id = 4
+                  BEGIN SELECT RAISE(ABORT, 'already correct'); END`);
+        expect(t.reputation.backfill()).toBe(0);
+        expect(t.rows()).toEqual([
+            { ip: HOME, abuse_score: 0, isp: null, dc: 0 },
+            { ip: HOME, abuse_score: 0, isp: null, dc: 1 },
+            { ip: ABUSER, abuse_score: 5, isp: 'New ISP', dc: 0 },
+            { ip: ABUSER, abuse_score: 5, isp: 'New ISP', dc: 0 }
+        ]);
+    });
+
+    test('a full repair batch keeps expired results for the remaining clicks', () => {
+        const t = setup();
+        const classifier = new ClickClassifier(t.db, { now: () => T0 });
+        t.db
+            .query(
+                'INSERT INTO ip_reputation (ip, abuse_score, reports, checked_at, usage_type) VALUES (?, 0, 0, 0, ?)'
+            )
+            .run(HOSTING, REPUTATIONS[HOSTING]?.usageType ?? null);
+        t.db
+            .query(
+                `WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x < 5001)
+                    INSERT INTO clicks (link_id, ts, ip, abuse_score, user_agent, language, js)
+                    SELECT 1, 0, ?, 80, 'Mozilla/5.0', 'en', 0 FROM n`
+            )
+            .run(HOSTING);
+        const stale = t.db.query('SELECT COUNT(*) AS n FROM clicks WHERE abuse_score = 80');
+        t.reputation.backfill();
+        classifier.all();
+        expect(stale.get()).toEqual({ n: 1 });
+        t.reputation.backfill(ids => classifier.ids(ids));
+        expect(stale.get()).toEqual({ n: 0 });
+        expect(
+            t.db
+                .query(
+                    "SELECT COUNT(*) AS n FROM clicks WHERE scraper = 'Skipped JavaScript on a hosting IP'"
+                )
+                .get()
+        ).toEqual({ n: 5001 });
+        expect(t.db.query('SELECT * FROM ip_reputation').get()).toBeNull();
     });
 
     test('backfill forgets results older than 90 days, after copying them onto clicks', () => {

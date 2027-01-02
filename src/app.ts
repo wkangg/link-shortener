@@ -63,7 +63,7 @@ export function startApp(opts: AppOptions) {
     const backfill = reputation
         ? setInterval(() => {
               try {
-                  reputation.backfill();
+                  reputation.backfill(ids => classifier.ids(ids));
               } catch (error) {
                   // Uncaught, a database error here would end the process.
                   console.error('[reputation] backfill failed, will retry:', error);
