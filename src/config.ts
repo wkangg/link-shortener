@@ -13,7 +13,9 @@ const schema = z.object({
     SHORT_PORT: port.default(3000),
     DASH_PORT: port.default(3001),
     SHORT_ORIGIN: origin.optional(),
-    DASH_ORIGIN: origin.optional(),
+    DASH_ORIGIN: origin
+        .refine(value => new URL(value).pathname === '/', 'The dashboard must be served at /')
+        .optional(),
     // bun:sqlite trims it too, so its folder has to match.
     DB_PATH: z.string().trim().min(1).default('./data/links.db'),
     // The bare domain, also when pasted as a URL.
@@ -73,6 +75,11 @@ export function loadConfig(env: Env = process.env): Config {
     if (isProd && (!e.SHORT_ORIGIN || !e.DASH_ORIGIN)) {
         throw new Error(
             'Invalid environment configuration: SHORT_ORIGIN and DASH_ORIGIN are required in production'
+        );
+    }
+    if (isProd && e.SHORT_ORIGIN && new URL(e.SHORT_ORIGIN).origin === e.DASH_ORIGIN) {
+        throw new Error(
+            'Invalid environment configuration: SHORT_ORIGIN and DASH_ORIGIN must have different origins in production'
         );
     }
     if (isProd && !e.CF_ACCESS_TEAM_DOMAIN) {
