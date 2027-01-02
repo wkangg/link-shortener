@@ -426,7 +426,7 @@ export class ClickBuffer implements ClickSink {
                         screen: parsed.screen,
                         touchPoints: parsed.touch_points
                     });
-                    this.#applySignals.run(
+                    const update = this.#applySignals.run(
                         ...SIGNAL_COLUMNS.map(column => parsed[column]),
                         parsed.timezone,
                         parsed.language,
@@ -439,6 +439,7 @@ export class ClickBuffer implements ClickSink {
                         s.ts,
                         click.id
                     );
+                    if (!update.changes) throw new Error('Device report was not saved');
                 }
                 for (const report of events) {
                     const found = this.#writeEvents(report, now);

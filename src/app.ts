@@ -125,9 +125,13 @@ export function startApp(opts: AppOptions) {
         syncRedirects: short.sync,
         writerStats: () => clicks.stats,
         flushClicks: async () => {
-            await short.sync();
+            try {
+                await short.sync();
+            } catch (error) {
+                console.error('[clicks] could not drain the redirect worker', error);
+                return false;
+            }
             clicks.flush();
-            // Hostnames a flush queues for the next one aren't unsaved clicks.
             return clicks.unsaved === 0;
         }
     });
