@@ -86,7 +86,7 @@ export function parseCheck(data: Record<string, unknown>): Reputation {
 
 interface IpReputationOptions {
     check: CheckIp;
-    /** Lookups per UTC day. */
+    /** Request attempts per UTC day, including failures. */
     dailyLimit?: number;
     now?: () => number;
     onUpdate?: (ip: string) => void;
@@ -108,15 +108,13 @@ export class IpReputation implements ClickAnnotator {
     /** Waiting IPs, oldest first (a Set keeps insertion order). */
     readonly #queued = new Set<string>();
     readonly #inFlight = new Set<string>();
-    #day = -1;
-    #used = 0;
     #pausedUntil = 0;
     #timer: ReturnType<typeof setTimeout> | null = null;
     #stopped = false;
     #lastErrorLog = 0;
     readonly #save;
     readonly #applyToId;
-    readonly #checkedSince;
+    readonly #reserve;
 
     constructor(db: Database, opts: IpReputationOptions) {
         this.#db = db;
@@ -156,8 +154,10 @@ export class IpReputation implements ClickAnnotator {
             applyToIp.run(...values(result), ip);
         });
         this.#applyToId = db.query(`UPDATE clicks SET ${set} WHERE id = ?`);
-        this.#checkedSince = db.query<{ n: number }, [number]>(
-            'SELECT COUNT(*) AS n FROM ip_reputation WHERE checked_at >= ?'
+        // Reserve before dispatch, independently of whether a result is ever stored.
+        this.#reserve = db.query(
+            `INSERT INTO ip_reputation_usage (day, attempts) VALUES (?, 1)
+             ON CONFLICT (day) DO UPDATE SET attempts = attempts + 1 WHERE attempts < ?`
         );
     }
 
@@ -261,9 +261,16 @@ export class IpReputation implements ClickAnnotator {
                 this.#resumeAt(this.#pausedUntil);
                 return;
             }
+            const ip = this.#queued.values().next().value;
+            if (ip === undefined) return;
+            const day = Math.floor(now / DAY);
             try {
-                if (!this.#hasQuota(now)) {
-                    this.#resumeAt((Math.floor(now / DAY) + 1) * DAY);
+                if (
+                    this.#dailyLimit <= 0 ||
+                    this.#reserve.run(day, this.#dailyLimit).changes === 0
+                ) {
+                    this.#pausedUntil = (day + 1) * DAY;
+                    this.#resumeAt(this.#pausedUntil);
                     return;
                 }
             } catch (error) {
@@ -274,11 +281,8 @@ export class IpReputation implements ClickAnnotator {
                 this.#resumeAt(this.#pausedUntil);
                 return;
             }
-            const ip = this.#queued.values().next().value;
-            if (ip === undefined) return;
             this.#queued.delete(ip);
             this.#inFlight.add(ip);
-            this.#used++;
             void this.#check(ip)
                 .then(
                     reputation => this.#store(ip, reputation),
@@ -289,16 +293,6 @@ export class IpReputation implements ClickAnnotator {
                     this.#pump();
                 });
         }
-    }
-
-    #hasQuota(now: number): boolean {
-        const day = Math.floor(now / DAY);
-        if (day !== this.#day) {
-            // Counted from the table, so a restart doesn't reset the day's usage.
-            this.#used = this.#checkedSince.get(day * DAY)?.n ?? 0;
-            this.#day = day;
-        }
-        return this.#used < this.#dailyLimit;
     }
 
     #resumeAt(at: number): void {

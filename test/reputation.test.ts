@@ -1,4 +1,7 @@
 import { describe, expect, spyOn, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
 import { ClickClassifier } from '../src/analytics/classify.ts';
 import { ClickBuffer, type ReverseDns } from '../src/analytics/clicks.ts';
@@ -191,7 +194,7 @@ describe('IpReputation', () => {
         expect(t.checked).toEqual([]);
     });
 
-    test('the daily limit holds, counting checks already stored today', async () => {
+    test('the daily limit holds across restarts after successful checks', async () => {
         const t = setup({ dailyLimit: 2 });
         for (const ip of [ABUSER, HOSTING, HOME]) t.clicks.push(click(ip));
         t.clicks.flush();
@@ -211,7 +214,56 @@ describe('IpReputation', () => {
         again.stop();
     });
 
-    test('a database error while counting the quota is retried, not thrown', async () => {
+    test('an in-flight request reserves the last attempt for all instances', async () => {
+        const t = setup({ dailyLimit: 1 });
+        const pending = Promise.withResolvers<Reputation>();
+        const first = new IpReputation(t.db, {
+            check: () => pending.promise,
+            now: () => T0,
+            dailyLimit: 1
+        });
+        first.request(HOME);
+        t.reputation.request(ABUSER);
+        await settle();
+        expect(first.stats.inFlight).toBe(1);
+        expect(t.checked).toEqual([]);
+        expect(t.reputation.stats.queued).toBe(1);
+        first.stop();
+        t.reputation.stop();
+        pending.resolve(parseCheck({}));
+    });
+
+    test('a timeout uses the last request until UTC midnight, even after reopening the database', async () => {
+        const dir = mkdtempSync(path.join(tmpdir(), 'reputation-'));
+        const attempts: number[] = [];
+        const request = async (now: number) => {
+            using db = openDatabase(path.join(dir, 'links.db'));
+            const service = new IpReputation(db, {
+                now: () => now,
+                dailyLimit: 1,
+                check: () => {
+                    attempts.push(now);
+                    return Promise.reject(new DOMException('Timed out', 'TimeoutError'));
+                }
+            });
+            service.request(HOME);
+            await settle();
+            service.stop();
+        };
+        const errors = spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const midnight = T0 + 12 * HOUR;
+            await request(T0);
+            await request(midnight - 1);
+            await request(midnight);
+            expect(attempts).toEqual([T0, midnight]);
+        } finally {
+            errors.mockRestore();
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('a database error reserving quota is retried before sending the request', async () => {
         let now = T0;
         const t = setup({ dailyLimit: 1, now: () => now });
         const timers = spyOn(globalThis, 'setTimeout');
@@ -227,15 +279,15 @@ describe('IpReputation', () => {
             await settle();
             expect(t.checked).toEqual([ABUSER]);
 
-            // The next day starts with a database error, so the new count can't be read.
+            // The next day starts with a database error, so no attempt can be reserved.
             now += 24 * HOUR;
-            t.db.run('ALTER TABLE ip_reputation RENAME TO away');
+            t.db.run('PRAGMA query_only = ON');
             expect(resume).not.toThrow();
             expect(errors).toHaveBeenCalledTimes(1);
             expect(timers.mock.calls.at(-1)?.[1]).toBe(60_000);
 
             // A new IP doesn't try again before the minute is up.
-            t.db.run('ALTER TABLE away RENAME TO ip_reputation');
+            t.db.run('PRAGMA query_only = OFF');
             t.reputation.request(HOSTING);
             await settle();
             expect(t.checked).toEqual([ABUSER]);

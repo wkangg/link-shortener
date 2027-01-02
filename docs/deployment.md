@@ -28,7 +28,7 @@ The two origins must differ in production. Only `SHORT_ORIGIN` supports a path p
 | `VISITOR_SALT`          | random per process          | Set a stable random string of at least 16 characters to keep unique visitor counts consistent across restarts.                |
 | `ABUSEIPDB_API_KEY`     | none                        | Turns on IP reputation lookups ([free key](https://www.abuseipdb.com/account/api))                                            |
 | `ABUSEIPDB_MIN_SCORE`   | `25`                        | Abuse confidence (1–100) at which a click is hidden                                                                           |
-| `ABUSEIPDB_DAILY_LIMIT` | `1000`                      | Maximum lookups per day (the free plan allows 1,000)                                                                          |
+| `ABUSEIPDB_DAILY_LIMIT` | `1000`                      | Maximum request attempts per UTC day, including failures. The count survives restarts.                                        |
 | `EVENTS_KEY`            | none                        | Lets your sites' servers report purchases (16+ characters). See [Sessions and events](./site-tracking.md#sessions-and-events) |
 | `STATS_WORKERS`         | one per spare core, up to 4 | Most dashboard stats queries to run at once. In a container with a CPU limit, set it to one less than the limit (at least 1)  |
 | `BACKUP_DIR`            | `backups` beside `DB_PATH`  | Where `bun run backup` writes (`/data/backups` in the Docker image)                                                           |
